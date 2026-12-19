@@ -144,8 +144,7 @@ and each forgets this.")
   (multiple-value-bind (v found) (%role (theme-metrics (themed (active))) key)
     (if found v default)))
 
-(define-theme
-  :ef-dream
+(defparameter +dream-palette+
   '(bg        "#232025"   bg-dim    "#322f34"   bg-alt "#3b393e"
     bg-active "#5b595e"   fg        "#efd5c5"   fg-dim "#8f8886"
     fg-alt    "#b0a0cf"   border    "#635850"   accent "#675072"
@@ -159,7 +158,10 @@ and each forgets this.")
     green-cooler  "#3fc489"
     region "#544a50" shadow "#0a0a10"
     bg-well "#19171b" edge-dark "#0b0a0c" edge-light "#3a373c"
-    ground "#141216")
+    ground "#141216"))
+
+(defun workspace-theme (name palette)
+  (define-theme name palette
   '(radius 8 border 2 opacity 0.4 font "Maple Mono NF" font-px 15)
   '((:default   :fg fg)
     (:window    :bg bg)
@@ -227,4 +229,32 @@ and each forgets this.")
     (:ring-ram   :fg blue)
     (:ring-disk  :fg green)
     (:ring-temp  :fg yellow)
-    (:ring-track :fg bg-active)))
+    (:ring-track :fg bg-active))))
+
+(workspace-theme :ef-dream +dream-palette+)
+
+(workspace-theme
+  :harbor
+  '(bg "#152432" bg-dim "#1c3141" bg-alt "#253e50" bg-active "#35586a"
+    fg "#e2f2f3" fg-dim "#a3bec9" fg-alt "#c2bde9" border "#628496"
+    accent "#285960" accent-fg "#e6ffff" red "#ff9289" green "#8adbad"
+    yellow "#ffcc7a" blue "#86caff" magenta "#c6b0fc" cyan "#64e6d8"
+    red-faint "#de9c97" blue-faint "#99bdd9" yellow-faint "#cbb991"
+    yellow-cooler "#d8a568" magenta-faint "#cea8d0" blue-warmer "#9cbcea"
+    cyan-warmer "#8fcfd0" cyan-faint "#89b5c8" green-faint "#95c6ae"
+    cyan-cooler "#69d5c7" red-cooler "#ec8c9c" magenta-cooler "#b4b9ff"
+    green-cooler "#5bc8a3" region "#325160" shadow "#071018"
+    bg-well "#101e29" edge-dark "#09131c" edge-light "#355366" ground "#0c1924"))
+
+(workspace-theme
+  :paper
+  '(bg "#fffaf0" bg-dim "#f4eddf" bg-alt "#ebe2cf" bg-active "#d8d1bf"
+    fg "#302e2a" fg-dim "#615e54" fg-alt "#694d72" border "#857762"
+    accent "#715182" accent-fg "#fffaf0" red "#a33330" green "#286645"
+    yellow "#90550b" blue "#165e92" magenta "#814777" cyan "#116664"
+    red-faint "#974c4a" blue-faint "#486484" yellow-faint "#795f3d"
+    yellow-cooler "#725b42" magenta-faint "#805671" blue-warmer "#39568b"
+    cyan-warmer "#22635a" cyan-faint "#446666" green-faint "#516c44"
+    cyan-cooler "#196d70" red-cooler "#9d4051" magenta-cooler "#5a4793"
+    green-cooler "#21664b" region "#dbd4c6" shadow "#bcb19b"
+    bg-well "#f1e8d7" edge-dark "#9d927d" edge-light "#fffdf6" ground "#e8dfcd"))

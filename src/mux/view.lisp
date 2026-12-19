@@ -57,6 +57,11 @@ one found changed."
                                    (setf (gethash (or was made) made)
                                          (let ((it (if was (term:copy-face was) (term:make-face))))
                                            (setf (term:face-bg it) ground)
+                                           ;; A light pane on a dark host cannot inherit
+                                           ;; the host's default (often white) text.
+                                           (when (and (eq (atty/ui:active) :paper)
+                                                      (null (term:face-fg it)))
+                                             (setf (term:face-fg it) (bar-face :fg)))
                                            it)))))
              last-made))
       (loop :for y :from (max 0 top) :below (min (+ top height) (atty/cells:cells-rows m))

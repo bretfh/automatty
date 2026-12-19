@@ -136,6 +136,7 @@
                              (:file "user")
                              (:file "readers")
                              (:file "bench")
+                             (:file "setup")
                              (:file "main")))
 
 (asdf:defsystem #:atty/all
