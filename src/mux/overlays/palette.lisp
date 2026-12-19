@@ -170,10 +170,10 @@ what it is doing."
                                   :face (if current :find-hit-current :find-hit))
                    (atty/ui:label (subseq text (min end (length text))))))))
 
-(declaim (ftype (function (watcher integer list (or null integer)) t) found-in-pane))
-(defun found-in-pane (watcher n hits current)
+(declaim (ftype (function (watcher integer list (or null integer) integer) t) found-in-pane))
+(defun found-in-pane (watcher n hits current from)
   "WATCHER's find found N, HITS near the one gone to, CURRENT among them."
-  (setf (watcher-found watcher) (list :n n :hits hits :current current)
+  (setf (watcher-found watcher) (list :n n :hits hits :current current :from from)
         (watcher-behind watcher) t)
   (let ((top (first (watcher-overlays watcher))))
     (if (and (typep top 'prompt) (eql #\/ (prompt-kind top)))
@@ -198,8 +198,10 @@ is found as it is typed."
        :narrow nil
        :query (or (watcher-find-text watcher) "")
        :text #'hit-line
-       :foot (hints 'prompt-mode "↑↓" "hit, the pane follows" 'prompt-accept "keep it and leave"
-                    'prompt-accept-alternate "copy its line")
+       :foot (atty/ui:row :spacing 0
+                          (hint "↑" "older" :runs "prompt previous")
+                          (hint "↓" "newer" :runs "prompt next")
+                          (hints 'prompt-mode 'prompt-accept "keep" 'prompt-accept-alternate "copy line"))
        :live (lambda (typed watcher)
                (setf (watcher-find-text watcher) typed)
                (search-pane (watcher-server watcher) watcher nil nil typed :here))
@@ -210,7 +212,8 @@ is found as it is typed."
               (when (consp hit)
                 (select-pane-rows watcher (list :line (first hit)))))
        :dropped (lambda (watcher)
-                  (search-pane (watcher-server watcher) watcher nil nil nil :clear))))
+                  (search-pane (watcher-server watcher) watcher nil nil nil :clear)))
+  (search-pane (watcher-server watcher) watcher nil nil (or (watcher-find-text watcher) "") :resume))
 
 (defun open-palette (watcher kind)
   "Open the palette on KIND: :commands, :windows, :clients or :find."

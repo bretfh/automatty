@@ -54,7 +54,7 @@
       (is-true (pump seer :want "◆ here") "# did not open the clients: ~S" (seen seer))
       ;; TAB is the next kind round
       (type-at seer (string #\Tab))
-      (is-true (pump seer :want "hit, the pane follows") "TAB did not open find: ~S" (seen seer))
+      (is-true (pump seer :want "↑ older") "TAB did not open find: ~S" (seen seer))
       (type-at seer (string #\Tab))
       (is-true (pump seer :want "bar off") "TAB did not come round to the commands: ~S" (seen seer))
       ;; a click on a tab opens it too
@@ -77,6 +77,28 @@
       (is (search "▲  1 impl claude-code  Bash command" all) "~A" all)
       (is (search "·  2 ctl shell  atty agent wait" all) "~A" all))))
 
+(test find-tracks-the-global-hit-across-wheel-click-and-reopen
+  (with-server (path :command "seq -f hit-%g 1 330; sleep 30" :rows 28 :cols 110)
+    (with-seer (seer path :rows 28 :cols 110)
+      (flet ((expect (s) (is-true (pump seer :want s) "Missing ~A in ~A" s (seen seer)))
+             (up () (type-at seer (format nil "~C[<64;20;8M" #\Escape))))
+        (expect "hit-330")
+        (type-at seer (format nil "~C/hit-" mux:+prefix+))
+        (expect "1 of 330")
+        (up)
+        (expect "2 of 330")
+        (expect "▶     329 hit-329")
+        (type-at seer (string #\Return))
+        (expect "SCROLL")
+        (up)
+        (expect "3 of 330")
+        (type-at seer "/")
+        (expect "▶     328 hit-328")
+        (multiple-value-bind (x y) (where-on seer "326 hit-326")
+          (click-at seer x y))
+        (expect "5 of 330")
+        (expect "SCROLL")))))
+
 (test find-lists-its-hits-as-you-type-and-the-pane-follows-the-one-chosen
   (with-server (path :command "cat" :rows 14 :cols 90)
     (with-seer (seer path :rows 14 :cols 90)
@@ -84,7 +106,7 @@
       (type-at seer (format nil "~{line-~D~%~}" (loop :for i :from 1 :to 40 :collect i)))
       (is-true (pump seer :want "line-40"))
       (type-at seer (format nil "~C/" mux:+prefix+))
-      (is-true (pump seer :want "hit, the pane follows") "find did not open: ~S" (seen seer))
+      (is-true (pump seer :want "↑ older") "find did not open: ~S" (seen seer))
       (type-at seer "line-1")
       (is-true (pump seer :want "of 22" :seconds 3) "the hits are not counted: ~S" (seen seer))
       (is-true (pump seer :want "line-19") "the hits are not listed: ~S" (seen seer))

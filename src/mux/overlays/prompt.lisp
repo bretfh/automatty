@@ -75,7 +75,14 @@ FOOT a line under the items saying what the keys do."
                      :collect (prompt-row p item i (funcall (prompt-text p) item))))
          (chosen (prompt-chosen p))
          (preview (and (prompt-preview p) chosen (funcall (prompt-preview p) chosen watcher)))
-         (count (if (prompt-free p) "" (format nil "~D of ~D" (length showing) (length all))))
+         (found (and (eql #\/ (prompt-kind p)) (watcher-found watcher)))
+         (offset (getf found :from 0))
+         (total (getf found :n (length showing)))
+         (count (cond ((prompt-free p) "")
+                      ;; The list runs oldest to newest. The pane counts
+                      ;; matches back from live, across the entire history.
+                      (found (format nil "~D of ~D" (- total offset (prompt-index p)) total))
+                      (t (format nil "~D of ~D" (length showing) (length all)))))
          (kind (find (prompt-kind p) +palette-kinds+ :key #'first)))
     (sheet (prompt-sheet-kind p)
            (if kind
@@ -90,7 +97,7 @@ FOOT a line under the items saying what the keys do."
                           :align :stretch :spacing 0 :expand 1
                           (apply #'atty/ui:column :align :stretch :expand 2
                                  (or rows (list (atty/ui:label "   nothing matches that" :face :quiet))))
-                          (rail from (max 1 room) (max 1 (length showing)))
+                          (rail (+ offset from) (max 1 room) (max 1 total))
                           (if preview
                               (atty/ui:row :align :stretch :spacing 0 :expand 1
                                            (atty/ui:rule :upright t :face :card)
@@ -263,7 +270,7 @@ what it says; on the field, nothing."
               (when hit
                 (cond
                  ((and (consp runs) (eq :pick (first runs)))
-                  (setf (prompt-index p) (second runs))
+                  (prompt-moved p (second runs))
                   (prompt-accept))
                  ;; A palette tab replaces this prompt. Its own Run, Close
                  ;; and alternate actions still need the prompt on the stack.

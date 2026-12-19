@@ -280,13 +280,19 @@ else has its pane read back.
 
 #+begin_src sh
 ^-b [                   # read back from the keys: arrows or j k, PageUp PageDown, ^-u ^-d, g G; q leaves
-^-b /                   # find in the pane's history; n and N move between the hits, which are lit
+^-b /                   # find in pane history, newest hit first
 v  y                    # in reading back: mark the top line; copy from the mark to here (or the screen) to the clipboard
 #+end_src
 
 While a pane is read back its frame says how far from live, which hit this is,
 and carries a =⌕ find= button; a click on the =↓ N to live= chip is back to
 live.
+
+In Find, wheel up for an older match and down for a newer one. The
+counter starts at the newest match and counts across the entire search.
+Return keeps the match. In that pane, the wheel and =n= or =N= move by match,
+Shift-wheel scrolls by line, and =/= reopens the list at the kept row.
+Press =q= to return to live input.
 
 ** Trying the split desk
 

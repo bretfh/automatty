@@ -230,10 +230,15 @@ and the watcher is told how many there are and which this is."
         (flet ((at (n) (list :query (getf find :query) :hits (getf find :hits) :at n)))
           (ecase (if (consp way) (first way) way)
             (:clear (setf (look-find look) nil (look-selecting look) nil))
-            (:here
-             (let ((hits (search-hits pane query)))
+            ((:here :resume)
+             ;; A result index is local to the displayed slice. Reopen by
+             ;; row in this pane, even if the slice or the focus changed.
+             (let* ((old (and (eq way :resume) (equal query (getf find :query))
+                              (getf find :at) (nth (getf find :at) (getf find :hits))))
+                    (hits (and (plusp (length query)) (search-hits pane query)))
+                    (at (and old (position (first old) hits :key #'first))))
                (setf (look-find look)
-                     (cond (hits (list :query query :hits hits :at (1- (length hits))))
+                     (cond (hits (list :query query :hits hits :at (or at (1- (length hits)))))
                            ((plusp (length query)) (list :query query :hits nil :at nil))))))
             ((:next :back)
              (when (and find (getf find :hits))
@@ -262,7 +267,7 @@ and the watcher is told how many there are and which this is."
                                     (loop :for h :in (subseq hits from to)
                                           :collect (list (first h) (second h) (third h)
                                                          (string-right-trim " " (pane-row-text pane (first h)))))))))
-              (found-in-pane watcher n said (and at (- at from))))))))))
+              (found-in-pane watcher n said (and at (- at from)) from))))))))
 
 (defun select-pane-rows (watcher what)
   "Lines out of the pane with WATCHER's focus. :START marks the top row shown

@@ -16,10 +16,14 @@
                  (leave (car (find #'exit-scroll-mode
                                    (atty/mode:keys-in-force (atty/mode:mode-named 'scroll-mode))
                                    :key #'cdr))))
-             (atty/cells:draw (atty/ui:label (format nil " reading back~@[ · ~A leaves~] " leave)
-                                             :face :chip-scrolled)
-                              (tty:screen-grid screen) cols rows
-                              :left (chrome-left *client*) :top (max 0 (- rows (chrome-bottom *client*) 1)))
+             ;; The desk has one shared footer. Leave the pane's own
+             ;; search counter intact and let a prompt own the input row.
+             (when (or (not +desk+) (eq r (first (watcher-overlays *client*))))
+               (atty/cells:draw (atty/ui:label (format nil " reading back~@[ · ~A leaves~] " leave)
+                                               :face :chip-scrolled)
+                                (tty:screen-grid screen) cols rows
+                                :left (max (if +desk+ +mode-chip-width+ 0) (chrome-left *client*))
+                                :top (max 0 (- rows (if +desk+ 1 (1+ (chrome-bottom *client*)))))))
              (setf (tty:screen-cursor-visible screen) nil)))
 
 (defun current-scroll-view ()

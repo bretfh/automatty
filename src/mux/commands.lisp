@@ -290,7 +290,18 @@ windows), the window shown being WATCHER's."
     (scroll-pane *client* (or (and x y (pane-at *client* x y)) (watcher-focus *client*)) amount)))
 
 (defun wheel (way)
-  (handle-wheel *client* way (car *mouse-position*) (cdr *mouse-position*) (mouse-modifiers)))
+  (let* ((x (car *mouse-position*)) (y (cdr *mouse-position*))
+         (pane (watcher-focus *client*))
+         (find (and (eq (watcher-mode *client*) 'scroll-mode)
+                    (member way '(:up :down)) pane (eq pane (pane-at *client* x y))
+                    (look-find (watcher-look *client* pane))))
+         (at (getf find :at)))
+    ;; After Return the same wheel gesture still follows matches. Stop at
+    ;; the ends like the picker. Shift-wheel remains ordinary scrollback.
+    (if at
+        (when (if (eq way :up) (plusp at) (< (1+ at) (length (getf find :hits))))
+          (search-pane (here-server) *client* nil nil nil (if (eq way :up) :next :back)))
+        (handle-wheel *client* way x y (mouse-modifiers)))))
 
 (defcommand natural-scroll-up () (wheel :up))
 (defcommand natural-scroll-down () (wheel :down))
