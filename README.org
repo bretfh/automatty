@@ -1,286 +1,41 @@
 #+TITLE: Automatty
 #+OPTIONS: toc:nil num:nil
 
-*Keep your terminals running. See which jobs need you.*
+*A persistent terminal workspace for coding agents, shells and services.*
 
-Automatty is a persistent terminal multiplexer for shells, services and
-coding agents. Detach from a build, open another session, and review
-a question from a hidden pane without losing your place.
+[[file:docs/images/automatty.png]]
 
-[[file:docs/install.org][Install]] · [[file:docs/guide.org][User guide]] · [[file:docs/agents.org][Agent API]] · [[file:docs/verification.org][Test results]] · [[file:docs/roadmap.org][Roadmap]]
+/Codex is ready. Claude Code needs permission in another window./
 
-*Preview on test-ui.* The screenshots below use Desk in Alacritty.
-[[file:docs/releases/v0.1.7.md][v0.1.7]] predates the new layout, templates and server directory.
+Automatty keeps your programs running when you disconnect. One review
+queue collects questions from local and remote panes over SSH. Inspect
+the live terminal and choose what to send. Each server keeps its own sessions.
 
-** Four deliveries, three orders
+[[file:docs/install.org][Install]] · [[file:docs/guide.org][User guide]] · [[file:docs/agents.org][Agent API]] · [[file:docs/verification.org][Benchmarks and tests]]
 
-A Python worker writes a receipt to S3 for each order it receives from
-SQS. Order 1042 arrives twice. The queue drains, every write succeeds,
-and the integration test fails. Can you see why?
+** Start here
 
-[[file:docs/images/desk.png]]
+The screenshot shows Desk on =test-ui=. [[file:docs/install.org][Build this branch]] for the preview.
+Run =atty setup= to choose a theme, then =atty workspace agents= to open
+two shells and a test window. Repeat the workspace command to reattach.
 
-The worker used the message ID for the filename. The second delivery
-had a different ID. Click *Patch review* in the sidebar or press =C-b N=
-to review the proposed change while the failing test stays visible.
+** Under load
 
-[[file:docs/images/review.png]]
+| Linux x86-64, SBCL | Measured locally |
+|--------------------+------------------|
+| 16 panes, 15 streaming logs | 1.13–1.53 ms p95 key echo |
+| 40 idle panes | 94–96 MiB server PSS |
+| 100 idle panes | 150 MiB server PSS |
 
-Choosing *Yes* stages the answer. Press *Send* to confirm or Escape to
-back out. In this run, confirming switched the worker to order IDs and
-reran the batch. [[file:docs/images/fixed.png][See the passing test and three stored receipts.]]
+Server memory excludes the programs in the panes. Both Linux builds passed
+cursor and resize checks on *16 terminal hosts*. Live shell recovery runs
+in CI on Linux and macOS. [[file:docs/verification.org][Reproduce the measurements.]]
 
-These are captures of a [[file:tools/receipts.py][working Python example]] using MiniStack's local
-SQS and S3 APIs. A scripted agent presents the decision. The two worker
-implementations are provided. No model or cloud account is required.
+** Make it yours
 
-From a [[file:docs/install.org][source checkout with build dependencies]], try either exercise.
-
-#+begin_src sh
-make demo        # Guided release drill, Python 3.11+
-make demo-aws    # Receipt worker, also needs ministack on PATH
-#+end_src
-
-Both demos use temporary workspaces. [[file:docs/guide.org][Run the drill or start a persistent workspace.]]
-
-** Two servers, one waiting list
-
-Press =C-b S= and choose *Waiting* or run =atty servers --waiting=.
-Here the build on =west= needs a decision and =east= wants permission
-to replay the batch. Both are local daemons in the example.
-
-[[file:docs/images/waiting.png]]
-
-Open a row to see the live request on the owning server. Press =C-b d=
-from its terminal to return to the list. [[file:docs/images/inspector.png][Inspect the evidence behind a state]]
-or [[file:docs/agents.org][add a remote server over SSH]].
-
-** Start a workspace
-
-On =test-ui=, run =atty setup= to select Desk and a theme. Without a
-configuration Automatty opens in Classic. Try =atty workspace ops oncall=
-to open console, log and check panes. Repeat the command to resume them.
-
-With =atty= on your PATH,
-start a shell and a separate window for an agent you have installed.
-
-#+begin_src sh
-atty agent spawn work --name tests -- sh
-atty agent spawn work --new-window --name impl -- codex
-atty attach work
-#+end_src
-
-Press Ctrl-b, release it, then press one of these keys.
-
-| Key | What you can do |
-|-----+-----------------|
-| =m= | Open the menu and discover shortcuts in Desk |
-| =h= | Search the user guide, see examples and check this server's settings |
-| =S= | Browse servers and waiting jobs |
-| =w= | See every session and window on this server |
-| =N= | Review questions, including those in hidden panes |
-| =a= | Go to the pane that has waited longest |
-| =e= | Inspect the focused pane and how its state was inferred |
-| =/= | Find text in the pane's history |
-| =d= | Detach and leave the programs running |
-
-From another terminal, the same panes are available to scripts.
-
-#+begin_src sh
-atty read-pane impl
-atty agent explain impl
-atty agent list --blocked --json
-atty agent list --all-servers --json
-#+end_src
-
-Read =state_source= alongside =state=. A program can report its own
-state, a reader can recognize the screen, and an unfamiliar program
-can fall back to activity. A quiet terminal alone tells you little
-about the job. [[file:docs/agents.org][Inspect the evidence before automating a decision.]]
-
-** Ask Automatty how it works
-
-Press =C-b h= or choose *Help → User guide*. Type =persistence= to see
-what survives a restart, then follow a link to the restore settings.
-You can compare this server's values with the defaults without leaving
-your pane. Opening the guide during Review keeps your staged answer.
-
-[[file:docs/images/guide.png][See the guide in Alacritty]] · [[file:docs/guide.org][Navigation and examples]]
-
-Use =C-b := to run a command. From a shell, you can search the same
-built-in descriptions offline or export them for a script.
-
-#+begin_src sh
-atty help split-right           # What does C-b 3 do?
-atty help persistence           # What survives a reboot?
-atty help review --json         # Find related commands and an example
-atty help init                  # What settings does my server use?
-atty help --json                # Give an agent the built-in reference
-atty update --check --json      # Is a newer release available?
-#+end_src
-
-** Reproduce the checks
-
-On Linux, both the SBCL build and the Miser preview passed *325 checks
-each across 13 terminal hosts*. We tested 11 terminal applications
-plus tmux and GNU Screen. The [[file:docs/measurements/terminal-hosts-linux.json][raw replies]] include every cursor position,
-host executable and client frame check. Several applications share an
-engine. [[file:docs/verification.org][See the versions and exactly what was tested.]]
-
-| Question | Run from a source checkout |
-|----------+----------------------------|
-| Can a shell survive a live restart? What returns from disk? | =make test-recovery= |
-| Can two clients accidentally answer the same question? | =make test-ops= |
-| Can I disconnect and reconnect through OpenSSH? | =make test-ssh= |
-| Can I get back to a live shell after another VM goes down? | =make test-guests= |
-| Can one server recover while another keeps running? | =make test-aws= |
-| Do terminal cursor positions agree inside and outside a pane? | =make -s test-terminals > terminals.json= |
-
-The guest test boots two Linux kernels under KVM, connects over SSH and
-takes one VM down while attached. The AWS exercise uses local MiniStack
-records and processes. Separately, a pinned SBCL build passed the recovery
-test in an Amazon Linux 2023 x86-64 filesystem. [[file:docs/verification.org][Repeat the platform tests]]
-with a Linux release binary or run the native recovery check on a Mac.
-
-** A measured comparison with Herdr
-
-We ran Automatty on SBCL and Herdr 0.9.5 on the same Linux machine.
-One foreground terminal echoed input while eight background jobs wrote
-colored logs. All nine panes had the same size in both programs.
-
-[[file:docs/images/comparison.png]]
-
-Automatty returned the 95th percentile echo sooner in all four pairs.
-Herdr used less CPU and memory and listed panes faster. Both kept the
-foreground usable when a worker failed. This test measures terminal
-response under load. It does not measure model speed or network latency.
-
-[[file:docs/verification.org][Method and limits]] · [[file:docs/measurements/herdr-0.9.5-linux.jsonl][Raw samples]] · [[file:bench/herdr.py][Repeat the comparison]]
-
-** Try an on-call handoff
-
-Two operators see the same approval request. One answers while the
-other is still reading. A minute later, the agent asks the same question
-again. How do you keep the first answer out of the new prompt?
-
-On =test-ui= the server gives each observed question an ID. Pass that
-ID back with the answer. The pane accepts one guarded claim and rejects stale
-or duplicate claims with exit status 3. [[file:docs/agents.org][See the protocol and its limits.]]
-
-Run the exercise from a Linux checkout with the [[file:docs/install.org][build dependencies]]
-and Python 3.11 or newer. It uses temporary homes, local servers and
-controlled terminal programs. No agent account or infrastructure access
-is needed.
-
-#+begin_src sh
-make test-ops
-#+end_src
-
-| What happens | What the test checks |
-|--------------+----------------------|
-| [[file:tests/agents.py][Two sockets stop responding]] | Healthy rows survive. The inventory names failed endpoints and exits 1. |
-| [[file:tests/agents.py][Two clients answer at once]] | One choice reaches the PTY. Repeating the prompt invalidates the old ID. |
-| [[file:tests/servers.py][A client presents an old server generation]] | A stale generation is refused even if the target name exists. |
-| [[file:tests/lifecycle.py][An operator detaches mid-command]] | A daemon restart preserves both shells and the unfinished line. |
-
-Use =atty servers= to visit a pane on another daemon and detach back to
-the list. The exercise uses a local SSH stand-in. Test your own routes
-and permissions before relying on them. [[file:docs/agents.org][Configure server connections.]]
-
-** When a CLI changes
-
-A title can keep spinning after a job stops. In our [[file:readers/codex/0.177.1/expect.lisp][Codex 0.177.1 recording]],
-Escape returned to the prompt while the title still contained a spinner
-and the word =interrupted=. The [[file:readers/codex/0.177.1/reader.lisp][Codex reader]] recognized the working footer
-and then the input prompt. Replay gives =idle → working → idle=.
-This recording used an offline provider and covers interruption.
-
-Readers describe screens and the actions available on each one.
-They combine text patterns with [[file:src/agent/widgets.lisp][terminal widgets]] that inspect layout
-and cell attributes. A reader can spot selected text in reverse video
-or distinguish a faint suggestion from typed input.
-
-- *Reuse a reader.* The [[file:readers/cursor-agent/2026.09.18-9a7762b/reader.lisp][newer Cursor reader]] inherits the earlier version
-  and adds a prompt for explaining a denial.
-- *Check a change.* Replay feeds recorded PTY bytes through the emulator
-  and checks expected screens, choices and keystrokes where recorded.
-- *Update running servers.* =atty readers update= fetches the catalog
-  and sends the definitions to reachable running servers. A new kind
-  of widget still needs an implementation in the engine.
-
-On =test-ui=, try the change that taught Automatty about Cursor's
-follow-up question. The older reader misses it at byte 35,266. The
-candidate recognizes it and offers to submit a reply.
-
-#+begin_src sh
-dir=readers/cursor-agent/2026.09.18-9a7762b
-./atty readers check "$dir" "$dir/reader.lisp"
-#+end_src
-
-The checker compares inherited rules, shows the first mismatch on a
-masked grid and replays one byte at a time. It leaves running servers
-alone. You can also [[file:docs/agents.org][guard an answer with the question ID]] so two
-scripts racing to answer the same dialog cannot both send their choice.
-
-The checkout includes recordings for Claude Code, Codex, Cursor Agent
-and Qwen Code. Gemini CLI and OpenCode have provisional screen rules.
-Their entries stay unverified until we have recordings for specific versions.
-An exact version match is reported as =verified=. Other versions may
-use a nearby reader. [[file:docs/agents.org][Learn how to adapt and test a reader.]]
-
-** Customize a workspace with Common Lisp
-
-Put this in =~/.config/atty/init.lisp= and run =atty -L lab work=.
-Start with a shell in place of =codex= if you prefer.
-
-#+begin_src lisp
-(defserver lab :directory "~/" :env '("APP_ENV=dev")
-  (session "work"
-    (window "pair"
-      (columns (pane "codex" :name "impl")
-               (pane "sh" :name "tests"))))
-  (session "ops"
-    (window "hosts" (pane "sh" :name "console"))))
-#+end_src
-
-Edit the file and press =C-b R=. The server creates missing sessions
-and windows by name and leaves existing windows alone. Define commands
-in the same language and invoke them from a key binding or the CLI.
-[[file:examples/init.lisp][The example configuration]] opens a Git worktree with Claude beside a shell.
-
-Each attached client has its own focus, zoom and scroll position.
-The switchboard covers one server, including any SSH panes it owns.
-On =test-ui=, =atty servers= lists panes from several daemons. Select a
-pane and press Return to attach. Detaching brings you back to the list.
-For a remote daemon, supply its socket path on the remote machine.
-
-#+begin_src sh
-atty servers --ssh build buildbox /run/user/1000/atty/default
-#+end_src
-
-[[file:docs/agents.org][Declare endpoints, reconnect and handle stale rows.]]
-
-** Use the terminal engine on its own
-
-=libatty= is the Common Lisp terminal emulator behind the multiplexer.
-It has no ASDF dependencies. Feed it a progress update that rewrites
-the same line, then inspect what remains on screen.
-
-#+begin_src lisp
-(require :asdf)
-(asdf:load-asd (truename "libatty.asd"))
-(asdf:load-system :libatty)
-
-(let ((screen (libatty:make-term :width 20 :height 2)))
-  (libatty:term-process-output
-   screen (format nil "building 10%~Cbuilding 90%" #\Return))
-  (string-right-trim " " (libatty:row-chars (libatty:term-grid-row screen 0))))
-;; => "building 90%"
-#+end_src
-
-Explore the [[file:src/term/package.lisp][library API]], [[file:docs/install.org][build and test targets]], [[file:docs/verification.org][terminal matrix and performance measurements]]
-or the [[file:docs/roadmap.org][development plan]]. See [[file:docs/install.org][the optional Linux memory setting]] for large workspaces. Releases use SBCL.
-The [[file:docs/install.org][experimental Miser build]] runs the multiplexer and client on Linux.
-[[file:docs/verification.org][See measured memory use and input latency]] before choosing a runtime.
+[[file:examples/init.lisp][Declare servers and layouts]] in Common Lisp. [[file:docs/agents.org][Drive panes from scripts]] with
+JSON. When an agent changes its interface, [[file:readers/][update its screen reader]]
+and replay a recorded session to check the fix. The [[file:src/term/package.lisp][terminal emulator]]
+also works as a standalone library.
 
 [[file:LICENSE][GPL-3.0-or-later]]

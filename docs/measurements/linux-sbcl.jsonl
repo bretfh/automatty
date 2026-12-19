@@ -1,0 +1,10 @@
+{"binary": "baseline", "panes": 40, "bytes": 45946424, "startup_ms": 203.6, "inventory_ms": 12.07, "base_pss_rss_mib": [188.21, 191.09], "end_pss_rss_mib": [226.46, 229.34], "idle_cpu_pct": 8.5, "shutdown_s": 0.51, "burst_cpu_seconds": 0.79}
+{"binary": "compact", "panes": 40, "bytes": 46143096, "startup_ms": 20.7, "inventory_ms": 12.52, "base_pss_rss_mib": [96.42, 99.18], "end_pss_rss_mib": [154.53, 157.28], "idle_cpu_pct": 7.5, "shutdown_s": 1.11, "burst_cpu_seconds": 0.78}
+{"binary": "compact", "panes": 40, "bytes": 46143096, "startup_ms": 20.5, "inventory_ms": 11.26, "base_pss_rss_mib": [94.42, 97.3], "end_pss_rss_mib": [151.93, 154.8], "idle_cpu_pct": 8.0, "shutdown_s": 0.59, "burst_cpu_seconds": 0.68}
+{"binary": "baseline", "panes": 40, "bytes": 45946424, "startup_ms": 30.7, "inventory_ms": 11.18, "base_pss_rss_mib": [194.04, 196.92], "end_pss_rss_mib": [254.95, 257.82], "idle_cpu_pct": 7.0, "shutdown_s": 0.58, "burst_cpu_seconds": 0.62}
+{"binary": "baseline", "panes": 100, "bytes": 45946424, "startup_ms": 21.0, "inventory_ms": 13.51, "base_pss_rss_mib": [317.29, 320.18], "end_pss_rss_mib": [399.72, 402.61], "idle_cpu_pct": 16.0, "shutdown_s": 1.13, "burst_cpu_seconds": 1.54}
+{"binary": "compact", "panes": 100, "bytes": 46143096, "startup_ms": 20.6, "inventory_ms": 12.8, "base_pss_rss_mib": [149.99, 152.79], "end_pss_rss_mib": [261.6, 264.4], "idle_cpu_pct": 16.5, "shutdown_s": 1.66, "burst_cpu_seconds": 1.77}
+{"binary": "baseline", "panes": 16, "echo_ms_p50_p95_p99_max": [0.641, 1.504, 1.775, 11.598]}
+{"binary": "compact", "panes": 16, "echo_ms_p50_p95_p99_max": [0.283, 1.126, 2.269, 6.386]}
+{"binary": "compact", "panes": 16, "echo_ms_p50_p95_p99_max": [0.666, 1.526, 2.824, 12.331]}
+{"binary": "baseline", "panes": 16, "echo_ms_p50_p95_p99_max": [0.323, 0.606, 0.881, 13.445]}

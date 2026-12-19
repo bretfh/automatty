@@ -53,11 +53,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -107,6 +154,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/3pvv72x9mb47mapgsqsphhdyak0r7v5f-tmux-3.6b/bin/tmux",
@@ -168,11 +247,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -222,6 +348,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/x9m26vr8bv72g9biif748xcaivn4mgrj-screen-5.0.1/bin/screen-5.0.1",
@@ -283,11 +441,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        19,
+        85
+      ],
+      [
+        17,
+        81
+      ],
+      [
+        19,
+        85
+      ]
     ],
     "nested": {
       "absolute": [
@@ -337,6 +542,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/hr4dp92b35zw9aimsm1xkas6f70n9ssm-alacritty-0.17.0/bin/alacritty",
@@ -398,11 +635,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        12,
+        68
+      ],
+      [
+        10,
+        64
+      ],
+      [
+        12,
+        68
+      ]
     ],
     "nested": {
       "absolute": [
@@ -452,6 +736,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/g6hg8spp9c18z331j3h42kri9zcdsxg2-kitty-0.46.2/bin/kitty",
@@ -513,11 +829,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -567,6 +930,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/7i7yx0da4mdgn5hxa58azrklz19i3hsp-vte-0.82.3/bin/vte-2.91-gtk4",
@@ -628,11 +1023,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -682,6 +1124,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/9j89x9hqcrzs5fsdmgj1qkrfpqnshb6k-wezterm-20260117.154428.05343b38/bin/wezterm",
@@ -743,11 +1217,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -797,6 +1318,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/am0pnbbin1v4lk8n0ihj35wc81m1v49y-xterm-397/bin/xterm",
@@ -858,11 +1411,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -912,6 +1512,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/zzf4a3pnz30rlanailrdmpwk8fh8xr9a-rxvt-unicode-9.31/bin/urxvt",
@@ -973,11 +1605,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -1027,6 +1706,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/rvd22kmx5qml460spwhvdmbw5wkvwq01-st-0.9.3/bin/st",
@@ -1088,11 +1799,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -1142,6 +1900,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/zqfka25xqcxvscj8zw3p30kydch831v0-xfce4-terminal-1.2.0/bin/xfce4-terminal",
@@ -1203,11 +1993,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        35,
+        210
+      ],
+      [
+        33,
+        206
+      ],
+      [
+        35,
+        210
+      ]
     ],
     "nested": {
       "absolute": [
@@ -1257,6 +2094,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/1l0ini9qqmyfc1nf8p66rhmvjs0vwz8c-foot-1.27.0/bin/foot",
@@ -1318,11 +2187,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
     ],
     "nested": {
       "absolute": [
@@ -1372,9 +2288,623 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/yxzv2s70dk7aj3fm2p0pq07vla6cfjw6-lxterminal-0.4.1/bin/lxterminal",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "sakura": {
+    "term": "xterm-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
+      ]
+    },
+    "executable": "/gnu/store/xpxnjxwmffwnf2dyw5kz9zx38kvd2195-sakura-3.8.9/bin/sakura",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "terminator": {
+    "term": "xterm-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        16,
+        77
+      ],
+      [
+        14,
+        73
+      ],
+      [
+        16,
+        77
+      ]
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
+      ]
+    },
+    "executable": "/gnu/store/gfm1yw2qzdszp67pzar76ym1l92n4wnr-terminator-2.1.5/bin/terminator",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "konsole": {
+    "term": "xterm-256color",
+    "size": [
+      28,
+      110
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        20,
+        107
+      ],
+      [
+        18,
+        103
+      ],
+      [
+        20,
+        107
+      ]
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
+      ]
+    },
+    "executable": "/gnu/store/84f52r5d627y2cbddxj5ickryq8ks1hw-konsole-25.12.3/bin/konsole",
     "native_failures": [],
     "nested_failures": [],
     "pass": true
@@ -1433,11 +2963,58 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "frame": [
       2,
       3
+    ],
+    "cursor_restored": true,
+    "resize": [
+      [
+        8,
+        55
+      ],
+      [
+        6,
+        51
+      ],
+      [
+        8,
+        55
+      ]
     ],
     "nested": {
       "absolute": [
@@ -1487,6 +3064,38 @@
       "insert": [
         3,
         4
+      ],
+      "erase_chars": [
+        4,
+        3
+      ],
+      "delete_chars": [
+        2,
+        6
+      ],
+      "insert_line": [
+        3,
+        1
+      ],
+      "delete_line": [
+        3,
+        1
+      ],
+      "reverse_index": [
+        2,
+        2
+      ],
+      "index": [
+        3,
+        4
+      ],
+      "scroll_region": [
+        4,
+        3
+      ],
+      "clamp": [
+        1,
+        1
       ]
     },
     "executable": "/gnu/store/86gd408rprdfgp4jjr050kmci46dkxrr-qterminal-2.4.0/bin/qterminal",

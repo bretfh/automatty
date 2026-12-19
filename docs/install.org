@@ -117,14 +117,19 @@ disk can install only the chosen executable and its dependencies.
 
 *** Smaller Linux servers on test-ui
 
-For a new named server, try the opt-in memory setting.
+On Linux x86-64 the SBCL build uses a 1 MiB control stack per thread
+and a 16 MiB allocation interval between collections. This leaves the
+memory policy of pane programs alone. For deeply recursive Lisp code,
+build with =make -B atty ATTY_STACK="--control-stack-size 2"=.
+
+For a new named server, you can also opt into small pages.
 
 #+begin_src sh
 ATTY_SMALL_PAGES=1 atty -L compact work
 #+end_src
 
-On SBCL it requests small pages for future allocations on Linux and reduces the
-SBCL allocation interval between collections from 64 to 16 MiB. Linux
+On Linux with SBCL this requests small pages for future allocations
+and sets the allocation interval to 16 MiB on other Linux architectures too. Linux
 passes the transparent huge page setting to processes started in panes.
 Consider this when running databases, compilers or other memory-intensive
 programs. The setting leaves system defaults and existing servers alone.

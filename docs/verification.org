@@ -1,5 +1,50 @@
 #+TITLE: Verifying Automatty
 
+** What the README measures
+
+On 2026-12-19 we compared two Linux x86-64 builds using SBCL 2.6.4.
+The baseline used SBCL's default control stack and a 64 MiB collection
+interval. The compact build used a 1 MiB control stack and a 16 MiB
+interval, now the defaults on this platform. Transparent huge pages
+were set to =always= on the host. Neither build set =ATTY_SMALL_PAGES=.
+See the [[file:measurements/linux-sbcl.jsonl][individual samples]].
+
+| Workload | Baseline | Compact |
+|----------+----------+---------|
+| 40 idle panes, server PSS in MiB | 188.21, 194.04 | 96.42, 94.42 |
+| Same server after 80,000 lines | 226.46, 254.95 | 154.53, 151.93 |
+| 100 idle panes, server PSS in MiB | 317.29 | 149.99 |
+| Same server after 200,000 lines | 399.72 | 261.60 |
+| 16 panes, p95 key echo in ms | 1.504, 0.606 | 1.126, 1.526 |
+| 16 panes, p99 key echo in ms | 1.775, 0.881 | 2.269, 2.824 |
+
+The 40-pane and echo trials alternated build order. The 100-pane trial
+ran once per build. The smaller build used less memory. Its p99 echo
+times were higher in these short runs. Results depend on the workload,
+CPU scheduling and kernel memory policy.
+
+[[file:../bench/implementations.py][The harness]] reads server PSS from =smaps_rollup= after the panes settle
+and ten seconds after starting 2,000 colored lines per pane. It checks
+each pane's final marker. PSS apportions shared memory and excludes
+the client and pane processes. The echo test times 200 alternating
+Unicode replies after warmup while 15 background PTYs print logs.
+It stops the clock when the client emits the reply, before display refresh.
+
+Build =6d41ed7= and this revision on the same host with different output
+names. To measure only the current build, omit =./baseline=.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./baseline ./atty --panes 40 --repeat 2
+python3 -B bench/implementations.py ./baseline ./atty --panes 100
+python3 -B bench/implementations.py ./baseline ./atty --echo --panes 16 --repeat 2
+#+end_src
+
+The README image is an Alacritty capture of Desk. Codex ran a local
+Git command on the branch changes. Claude Code was waiting for workspace
+permission in another window. The right panes show the Python diff and
+a summary of the saved Linux host report. The review text is an unsent
+draft. No model call was needed.
+
 ** What a release has to demonstrate
 
 Run these from the checkout. The Guix build uses =manifest.scm= for Lisp
@@ -34,7 +79,7 @@ in the opposite direction in a fresh home. The initial client reads the
 new server runtime from the socket, checks the changed generation and
 finishes the shell command it began before detaching. Both directions
 passed on Linux x86-64. It also exercises the Desk menu before and after
-the handoff. The 13-host matrix below measures terminal behavior separately.
+the handoff. The 16-host matrix below measures terminal behavior separately.
 
 ** Verify persistence, SSH and Linux compatibility
 
@@ -87,9 +132,9 @@ done
 #+end_src
 
 Use native Guix builds. The harness boots the system kernel twice.
-It puts the =e1000= driver (plain or zstd), the programs and the
+It puts =e1000= and =sch_netem= (plain or zstd), the programs and the
 libraries they need into two temporary RAM disks. It expects a system profile with =sh=, =mount=,
-=mkdir=, =insmod=, =ip= and OpenSSH's =sshd=. Put =qemu-system-x86_64=,
+=mkdir=, =insmod=, =ip=, =tc=, =sleep= and OpenSSH's =sshd=. Put =qemu-system-x86_64=,
 =ssh=, =ssh-keygen=, Python 3.11+ and =zstd= on PATH. Guix supplies =cpio=.
 Each guest gets 768 MiB of RAM. No disk image or cloud account is needed.
 
@@ -98,13 +143,17 @@ different loopback port. QEMU restricts outbound networking. Each SSH
 server accepts public keys and forwards sockets with shell sessions disabled.
 
 1. Open west from the directory. Set a shell variable and check a calculation.
-2. Detach, visit east and read its update setting in the guide over SSH.
+2. Detach and visit east. Inside that guest, =tc netem= drops 100% of
+   outbound packets for two seconds and then applies a 60 ms delay.
+   Check the kernel drop count, the shell variable and the live guide
+   over the original SSH connection. The host interface is untouched.
 3. Stop the east VM while attached. Wait for the directory to reappear.
 4. Return to west and read the variable. Exit and check that the client
    removed its private forwarding directory.
 
 On 2026-12-19 all four combinations of SBCL 2.6.4 and Miser dev passed
-on x86-64 Linux. The harness checked that Linux reported different boot
+on x86-64 Linux. Each run recorded 7 or 8 dropped packets. The harness
+checked that Linux reported different boot
 IDs and both servers assigned the same pane address. The local client
 used the same build as east. The test ends with east offline. Recovery
 from disk and WAN latency are separate questions.
@@ -126,7 +175,9 @@ networking inside the container and uses a temporary filesystem for state.
 Set =AMAZON_LINUX_IMAGE= to select a particular image or digest. A Guix
 build normally needs its own store paths. Use a generic Linux binary here.
 
-[[file:../.github/workflows/ci.yml][CI]] runs the recovery check on Linux and macOS and adds the Amazon Linux
+The [[https://github.com/bretfh/automatty/actions/runs/50540514944][native CI run for 6d41ed7]] passed on Apple silicon with SBCL 2.6.8.
+It ran 3,502 suite checks, 442 terminal checks, agent tests, live shell
+handoff and disk restore. [[file:../.github/workflows/ci.yml][CI]] runs the recovery check on Linux and macOS and adds the Amazon Linux
 container on Linux. The [[file:../.github/workflows/release.yml][release workflow]] repeats the container test
 with the unpacked x86-64 and ARM64 Linux archives. A workflow definition
 alone provides no evidence for a particular revision. Check the run for
@@ -143,15 +194,18 @@ independent sockets for tmux and GNU Screen. The Screen adapter explicitly
 enables =altscreen on=. Screen's default setting did not restore the cursor
 in the alternate-screen probe on the Linux test host.
 
-Each program first runs twelve cursor checks directly in its host. It repeats
+Each program first runs twenty cursor checks directly in its host. It repeats
 them inside an attached =atty run= pane. The checks cover absolute and
 relative movement, styled text, wide and combining characters, cursor save
 and restore, the alternate screen, line erasure, carriage-return progress
-updates, tabs, backspace and insert mode. Each result is compared
-to an expected position. Finally the relay forwards two real client frames
-and queries the outer terminal for the cursor displacement between markers.
-This last check catches placement errors beyond the emulated PTY. Measuring
-the delta accommodates different rail widths.
+updates, tabs, backspace, insertion, deletion, scrolling regions and
+movement at screen edges. Each reply is compared with an expected position.
+
+The final three checks measure cursor displacement between two real client
+frames, the foreground program's PTY size after shrinking the client by two
+rows and four columns and restoring it, and the outer cursor position after
+restoration. The sidebar is off so that it cannot collapse across a size
+threshold. The host window stays fixed while the client PTY changes size.
 
 A missing executable, timeout, unexpected position or missing frame fails
 the run. JSON includes each resolved executable, geometry, TERM, native and
@@ -161,9 +215,9 @@ vector that launches a separate instance to =HOSTS=. Keep the test program
 as the trailing argv. If the host needs a compositor or session service,
 isolate it in =run= and document the settings.
 
-Both Linux x86-64 builds passed all 25 checks on each of 13 hosts on
+Both Linux x86-64 builds passed all 43 checks on each of 16 hosts on
 2026-12-19. The SBCL and Miser runs produced byte-identical [[file:measurements/terminal-hosts-linux.json][JSON reports]].
-That is 325 checks per build. To check a subset, run
+That is 688 checks per build. To check a subset, run
 =make -s test-terminals HOSTS='tmux alacritty foot'=. The runner
 reports progress and the total on standard error. It allows three seconds for the first
 cursor report during startup. A missing reply ends that probe so a late
@@ -184,6 +238,9 @@ response cannot be counted against the following case.
 | foot | Foot 1.27.0 |
 | lxterminal | LXTerminal 0.4.1 |
 | qterminal | QTerminal 2.4.0 |
+| sakura | Sakura 3.8.9 |
+| terminator | Terminator 2.1.5 |
+| konsole | Konsole 25.12.3 |
 
 Several hosts share a rendering engine. These checks say where the cursor
 landed. An accent can disappear while its width stays correct. Glyphs,
@@ -276,7 +333,7 @@ skipped. The library suite also checks chunks of seven and 513 bytes.
 Testing the earlier Cursor definition against the September recording
 fails first at byte 35,266. The inherited reader with the new rule passes.
 
-Both Linux builds passed the 13-host terminal matrix. The lifecycle
+Both Linux builds passed the 16-host terminal matrix. The lifecycle
 test detaches with a command half typed, restarts the daemon, checks
 the original shell PIDs and finishes the command after reattachment.
 The server picker passed with both same-runtime and mixed-runtime
@@ -461,8 +518,8 @@ See the [[file:roadmap.org][development plan]] for the follow-up experiments.
 
 ** Opt-in Linux memory experiment
 
-The new =ATTY_SMALL_PAGES= mode requests small pages inside the server
-after the SBCL runtime starts and sets a 16 MiB collection interval.
+In the earlier build, =ATTY_SMALL_PAGES= requested small pages inside the server
+after the SBCL runtime started and set a 16 MiB collection interval.
 These figures include the runtime's existing mappings. No forced GC
 or diagnostic thread was used. Compare the two modes within each row.
 

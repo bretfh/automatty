@@ -33,7 +33,8 @@ each tell us something different.
 - Offline candidate comparison, fragmented replay, batch validation and
   one level of reader rollback per server.
 - Question IDs, guarded CLI answers and a race test on a real PTY.
-- An optional Linux memory mode and an expanded 13-host terminal matrix.
+- A smaller default SBCL stack and collection interval on Linux x86-64,
+  a 16-host resize matrix and a two-second SSH packet outage test.
 - Concurrent CLI inventory and a client directory with guarded pane
   attachment, private SSH forwards, reconnect and endpoint declarations.
 - A Linux Miser server and client, mixed-runtime attachment tests, live
@@ -133,7 +134,7 @@ tail latency. Keep full-grid diffs as an oracle for dirty-row optimization.
 ** 6. Supervise independent servers in one view
 
 The two-guest test covers overlapping pane addresses and a lost SSH
-peer. Next, introduce packet loss and reconnect the failed host while
+peer, including packet loss before shutdown. Next, reconnect the failed host while
 another server has a staged answer. Check that the healthy endpoint stays
 usable and that the answer can reach only the original question. Show
 whether a restored pane has a new process or the original shell.

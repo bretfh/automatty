@@ -2,8 +2,8 @@
 
 [[file:../README.org][Automatty]] · [[file:install.org][Installation]] · [[file:agents.org][Driving panes]]
 
-The first section describes Classic. Guided setup, Desk and the new Find
-controls are available on the =test-ui= branch.
+Run =atty setup= to choose Desk and a theme on =test-ui=. Classic is
+the default without an init file. Press =C-b h= for the built-in guide.
 
 ** Try a guided workspace on test-ui
 
@@ -17,6 +17,8 @@ For an integration test with a Python worker, install MiniStack and run
 This exercise uses a private home and a fresh loopback port. It creates a
 local SQS queue and S3 bucket with MiniStack. No AWS credentials are read.
 
+[[file:images/desk.png]]
+
 1. Check the failed receipt assertion. Compare the two deliveries of
    order 1042 with the four keys in =s3://shop-receipts/baseline/=.
 2. Open =C-b N=, press =1= and Return, then Escape. The worker runs
@@ -26,6 +28,8 @@ local SQS queue and S3 bucket with MiniStack. No AWS credentials are read.
    =replay/= prefix. The Events window under =orders= shows the batches.
 4. Close Review with Escape. From a visited terminal, =C-b d= goes
    back to the list. Quit the directory with =q= to end the exercise.
+
+[[file:images/review.png][Stage the answer]] · [[file:images/fixed.png][Check the result]] · [[file:images/waiting.png][See requests across servers]] · [[file:images/inspector.png][Inspect a pane]]
 
 The demo launcher stops its servers and drops the temporary state when
 it exits. In regular use, detach keeps the processes alive.
@@ -407,4 +411,22 @@ atty agent list --blocked                      # or --json, --session <name>; ea
 atty agent answer work:1.2 1                   # exits 3 if it is asking nothing
 atty agent prompt impl 'run the suite'         # a pane by its name alone, from its own session
 atty agent wait work:1.2 idle --after-prompt   # only once it has taken the prompt up
+#+end_src
+
+** Use the terminal engine on its own
+
+=libatty= is the Common Lisp terminal emulator behind the multiplexer.
+It has no ASDF dependencies. Feed it a progress update that rewrites
+the same line, then inspect what remains on screen.
+
+#+begin_src lisp
+(require :asdf)
+(asdf:load-asd (truename "libatty.asd"))
+(asdf:load-system :libatty)
+
+(let ((screen (libatty:make-term :width 20 :height 2)))
+  (libatty:term-process-output
+   screen (format nil "building 10%~Cbuilding 90%" #\Return))
+  (string-right-trim " " (libatty:row-chars (libatty:term-grid-row screen 0))))
+;; => "building 90%"
 #+end_src
