@@ -45,6 +45,35 @@ permission in another window. The right panes show the Python diff and
 a summary of the saved Linux host report. The review text is an unsent
 draft. No model call was needed.
 
+** Tracking slow keystrokes during v0.1.9 development
+
+On Linux x86-64 with SBCL 2.6.4, we ran the 16-pane echo workload
+eight times per build, reversing the order after each pair. Both were
+local Guix builds. The first four pairs overlapped with the test suite.
+The last four ran separately. The table shows the median of each run’s
+percentiles and the slowest individual reply across all eight runs.
+See the [[file:measurements/linux-echo-v019-dev.jsonl][per-run measurements]].
+
+| Build | p50 (ms) | p95 (ms) | p99 (ms) | Slowest (ms) |
+|-------+----------+----------+----------+--------------|
+| v0.1.8 | 0.596 | 1.374 | 1.836 | 39.608 |
+| 0f921ea | 0.442 | 0.986 | 2.913 | 949.600 |
+
+The development build had a higher p99 and one unusually long delay.
+The aggregate data cannot identify its cause. To inspect individual
+replies, run the same workload with tracing enabled on both builds.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./baseline ./atty --panes 16 --repeat 4 --trace-echo
+#+end_src
+
+Each JSON record includes =echo_trace=. The first ten keys are marked
+=warmup= and excluded from the summary. =gap_ms= includes the requested
+12 ms pause after the prior reply. =write_ms= measures writing the key
+to the PTY. =reply_ms= runs from that write returning until the client
+emits the expected character. It includes scheduling delays. The harness
+buffers the trace until all 210 keys are complete.
+
 ** What a release has to demonstrate
 
 Run these from the checkout. The Guix build uses =manifest.scm= for Lisp

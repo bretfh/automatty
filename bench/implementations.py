@@ -37,7 +37,7 @@ def batch(echo=False):
     time.sleep(180)
 
 
-def echo_trial(exe, root, env, count):
+def echo_trial(exe, root, env, count, trace_echo):
     master, slave = pty.openpty()
     termios.tcsetwinsize(slave, (44, 120))
     client = subprocess.Popen([exe, "attach", "work"], cwd=root, env=env, stdin=slave,
@@ -56,15 +56,31 @@ def echo_trial(exe, root, env, count):
         expect(b"READY-FOR-ECHO")
         (root/"go").touch()
         samples = []
+        trace = []
+        origin = previous = time.monotonic()
         for i in range(210):
             start = time.monotonic()
             os.write(master, (b"a", b"b")[i % 2])
+            if trace_echo:
+                written = time.monotonic()
             expect(("λ", "Ж")[i % 2].encode())
-            samples.append((time.monotonic() - start)*1000)
+            end = time.monotonic()
+            samples.append((end - start)*1000)
+            if trace_echo:
+                # Keep the trace in memory so disk writes cannot delay the next key.
+                trace.append(dict(index=i, warmup=i < 10, start_ms=round((start-origin)*1000, 3),
+                                  gap_ms=round((start-previous)*1000, 3),
+                                  write_ms=round((written-start)*1000, 3),
+                                  reply_ms=round((end-written)*1000, 3),
+                                  echo_ms=round(samples[-1], 3)))
+                previous = end
             time.sleep(.012)
         latency = sorted(samples[10:])
-        print(json.dumps(dict(binary=exe.name, panes=count, echo_ms_p50_p95_p99_max=
-                              [round(latency[i], 3) for i in (99, 189, 197, 199)])), flush=True)
+        report = dict(binary=exe.name, panes=count, echo_ms_p50_p95_p99_max=
+                      [round(latency[i], 3) for i in (99, 189, 197, 199)])
+        if trace_echo:
+            report["echo_trace"] = trace
+        print(json.dumps(report), flush=True)
     finally:
         os.close(master)
         if client.poll() is None:
@@ -72,7 +88,7 @@ def echo_trial(exe, root, env, count):
             client.wait(5)
 
 
-def trial(exe, count, small, echo):
+def trial(exe, count, small, echo, trace_echo=False):
     with tempfile.TemporaryDirectory(prefix="atty-bench-") as home:
         root = Path(home)
         env = dict(PATH=os.environ["PATH"], HOME=home, SHELL="/bin/sh",
@@ -119,7 +135,7 @@ def trial(exe, count, small, echo):
             wait(lambda: len(list(root.glob("*.ready"))) == count-int(echo))
             time.sleep(1)
             if echo:
-                return echo_trial(exe, root, env, count)
+                return echo_trial(exe, root, env, count, trace_echo)
             sizes = {p.read_text() for p in root.glob("*.ready")}
             assert sizes == {"os.terminal_size(columns=119, lines=40)"}, sizes
             base = memory()
@@ -169,9 +185,11 @@ if __name__ == "__main__":
         parser.add_argument("--panes", nargs="+", type=int, default=[1, 16, 40])
         parser.add_argument("--repeat", type=int, default=1)
         parser.add_argument("--echo", action="store_true", help="measure attached prompt echo instead of bursts")
+        parser.add_argument("--trace-echo", action="store_true",
+                            help="run echo with per-key write, reply and scheduling gap times in milliseconds")
         parser.add_argument("--small-pages", action="store_true")
         args = parser.parse_args()
         for n in args.panes:
             for i in range(args.repeat):
                 for binary in args.executables[::(-1 if i % 2 else 1)]:
-                    trial(binary.resolve(), n, args.small_pages, args.echo)
+                    trial(binary.resolve(), n, args.small_pages, args.echo or args.trace_echo, args.trace_echo)

@@ -21,6 +21,7 @@ has a repeatable test in the development tree.
    - [ ] Keep the healthy host interactive while a second reconnects.
      Verify the original question before sending a staged answer.
 3. Performance
+   - [X] Capture [[file:verification.org][per-key timing]] and compare with the v0.1.8 tag.
    - [ ] Reduce 40-pane memory, fresh inventory time and p99 echo latency
      under load. Report both SBCL and Miser on the same workloads.
 4. Terminal fidelity
