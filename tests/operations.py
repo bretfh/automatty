@@ -9,6 +9,7 @@ import subprocess
 import sys
 import termios
 import time
+from pty_client import wait_for_exit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tools"))
 from lab import lab
@@ -35,7 +36,7 @@ def terminal(*args):
 
     try:
         yield exchange
-        assert proc.wait(10) == 0
+        wait_for_exit(fd, proc, 10)
     finally:
         os.close(fd)
         if proc.poll() is None:

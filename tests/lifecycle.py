@@ -9,6 +9,7 @@ import termios
 import sys
 import tempfile
 import time
+from pty_client import wait_for_exit
 
 
 def check(exe, home, successor):
@@ -51,7 +52,7 @@ def check(exe, home, successor):
             os.write(master, typing)
             see(expected)
             os.write(master, b"\x02d")
-            assert client.wait(8) == 0
+            wait_for_exit(master, client, 8)
         finally:
             os.close(master)
             if client.poll() is None:
