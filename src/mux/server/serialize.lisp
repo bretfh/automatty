@@ -136,6 +136,14 @@ face at the end is left off."
                 (setf from x)))
     (list width (nreverse spans))))
 
+(defun encode-scrollback (term n faces table)
+  "Copy saved spans directly from the ring without expanding a temporary grid row."
+  (let ((spans nil))
+    (multiple-value-bind (width tails)
+        (term:map-scrollback-spans term n
+          (lambda (face text) (push (cons (face-index face faces table) text) spans)))
+      (values (list width (nreverse spans)) tails))))
+
 (defun decode-row (said seen)
   "A fresh row from what ENCODE-ROW answered, SEEN being the faces as objects."
   (destructuring-bind (width spans) said
@@ -202,9 +210,9 @@ log, and every row it holds, oldest first, with the faces said once."
          ;; Store only rows that have extra code points, indexed per grid.
          (behind-tails nil) (screen-tails nil) (over-tails nil)
          (behind (loop for i from from below kept
-                       for row = (term:term-scrollback-row term i)
-                       when (term:row-tails row) do (push (cons (- i from) (term:row-tails row)) behind-tails)
-                       collect (encode-row row faces table)))
+                       collect (multiple-value-bind (row tails) (encode-scrollback term i faces table)
+                                 (when tails (push (cons (- i from) tails) behind-tails))
+                                 row)))
          (shown (loop for y from 0 to (last-shown-row term)
                       for row = (main-row term y)
                       when (term:row-tails row) do (push (cons y (term:row-tails row)) screen-tails)

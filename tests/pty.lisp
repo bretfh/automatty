@@ -3,6 +3,16 @@
 (def-suite pty :in all)
 (in-suite pty)
 
+#+linux
+(test linux-process-stat-delimiters-and-short-reads
+  (let* ((bytes (sb-ext:string-to-octets (format nil "21 (a)~%β b)) S 123 456 78 9")))
+         (end (length bytes)))
+    (is (equal '(456 123) (multiple-value-list (pty::stat-groups bytes end))))
+    (is (null (pty::stat-groups bytes (- end 5))))
+    (is (null (pty::stat-groups bytes 1)))
+    (is (eql (sb-posix:getpgrp) (pty::group-of (sb-posix:getpid))))
+    (is (member (sb-posix:getpid) (gethash (sb-posix:getpgrp) (pty::scan-groups))))))
+
 (defmacro with-pty ((fd pid command &rest args) &body body)
   `(multiple-value-bind (,fd ,pid) (pty:spawn-pty-process ,command ,@args)
      (unwind-protect (progn ,@body)

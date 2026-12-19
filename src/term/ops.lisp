@@ -322,11 +322,29 @@ nothing more."
               (term-scrollback-size term) (- size drop))
         drop))))
 
+(defun scrollback-line (term n)
+  (let ((ring (term-scrollback term)))
+    (when (and ring (<= 0 n) (< n (term-scrollback-size term)))
+      (aref ring (mod (+ (term-scrollback-head term) n) (length ring))))))
+
 (defun term-scrollback-row (term n)
-  (let ((ring (term-scrollback term))
-        (size (term-scrollback-size term)))
-    (when (and ring (<= 0 n) (< n size))
-      (thaw-line term (aref ring (mod (+ (term-scrollback-head term) n) (length ring)))))))
+  (let ((line (scrollback-line term n)))
+    (when line (thaw-line term line))))
+
+(defun map-scrollback-spans (term n function)
+  "Call FUNCTION with the face and a copy of the text of each stored run.
+Return the original width and glyph suffixes. Missing rows return nil."
+  (let ((line (scrollback-line term n)))
+    (when line
+      (let ((runs (line-runs line))
+            (count (line-count line))
+            (table (term-face-table term)))
+        (dotimes (i count)
+          (let* ((run (aref runs i))
+                 (from (logand run #xFFFF))
+                 (to (if (< (1+ i) count) (logand (aref runs (1+ i)) #xFFFF) (line-end line))))
+            (funcall function (aref table (ash run -16)) (subseq (line-chars line) from to))))
+        (values (line-width line) (line-tails line))))))
 
 (defun term-scroll-up (term &optional (n 1) (keep t))
   "Move the scroll region up N lines.

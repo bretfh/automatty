@@ -138,6 +138,7 @@
    #:term-trim-scrollback
    #:term-scrollback-pushed
    #:term-scrollback-row
+   #:map-scrollback-spans
    #:term-scrollback-row-string
    #:push-scrollback
    #:term-main-grid

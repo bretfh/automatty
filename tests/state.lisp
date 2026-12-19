@@ -53,6 +53,19 @@ so most of them are behind the screen."
 (defun shown-row (pane y)
   (string-right-trim " " (mux::with-term (term pane) (term:term-dump-row-string term y))))
 
+(test saved-scrollback-keeps-only-the-requested-suffix-without-trimming-live-history
+  (let* ((pane (coloured-pane 12 :rows 3 :cols 8))
+         (live (rows-behind pane)))
+    (is (= 9 (length live)))
+    (dolist (limit '(0 1 4 9 30))
+      (let* ((mux:+saved-scrollback+ limit)
+             (form (mux:encode-pane pane 100))
+             (saved (getf (cddr form) :behind))
+             (expected (last live (min limit (length live)))))
+        (is (= (length expected) (length saved)))
+        (is (equal expected (subseq (rows-behind (mux:decode-pane form 100)) 0 (length saved))))
+        (is (equal live (rows-behind pane)))))))
+
 (test a-pane-comes-back-showing-what-it-showed-with-the-rule-under-it
   (with-state-home (dir)
     (let* ((pane (coloured-pane 12 :rows 3 :cols 8))

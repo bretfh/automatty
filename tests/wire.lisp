@@ -58,6 +58,18 @@
                             (string (char bytes (1- (length bytes)))))
       (is (equal '(:cursor 3 4 t :block) (taken reader))))))
 
+(test growing-a-partly-read-frame-keeps-the-prefix
+  (with-wires (sender reader)
+    (let* ((payload (make-string 9200 :initial-element #\x))
+           (bytes (message-bytes (list :keys payload))))
+      (loop for start from 0 below (length bytes) by 3000
+            for end = (min (+ start 3000) (length bytes))
+            do (pty:pty-write-string (mux:wire-fd sender) (subseq bytes start end))
+               (mux:wire-receive reader)
+               (if (< end (length bytes))
+                   (is (null (mux:wire-read-message reader)))
+                   (is (equal (list :keys payload) (mux:wire-read-message reader))))))))
+
 (test a-message-may-not-evaluate-anything
   (with-wires (sender reader)
     (pty:pty-write-string (mux:wire-fd sender)
