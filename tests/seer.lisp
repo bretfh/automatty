@@ -112,10 +112,13 @@ already failing."
        (term:term-process-output
         (seer-host seer)
         (term:decode-utf-8 (seer-decoder seer) said)))
-     (when (and want (search want (term:term-dump-to-string (seer-host seer))))
-       (return t))
-     (when (and until (funcall until))
-       (return t))
+     ;; A PTY read can end between the title and footer of a synchronized
+     ;; frame. Only inspect frames that the terminal can present to a user.
+     (unless (term:term-synchronized-output (seer-host seer))
+       (when (and want (search want (term:term-dump-to-string (seer-host seer))))
+         (return t))
+       (when (and until (funcall until))
+         (return t)))
      (when (> (get-internal-real-time) deadline)
        (return (and (null want) (null until)))))))
 
