@@ -47,6 +47,20 @@ def write(path, text, mode=0o644):
     path.chmod(mode)
 
 
+def driver(tree, name):
+    modules = (KERNEL/"lib/modules").glob(f"*/kernel/**/{name}.ko*")
+    module = next(modules, None)
+    if not module:
+        raise RuntimeError(f"Cannot find the {name} network driver under {KERNEL}")
+    if module.suffix == ".ko":
+        shutil.copyfile(module, tree/f"{name}.ko")
+    elif module.suffix == ".zst":
+        with (tree/f"{name}.ko").open("wb") as out:
+            sp.run(["zstd", "-dc", module.resolve()], check=True, stdout=out)
+    else:
+        raise ValueError(f"Expected an uncompressed or zstd-compressed driver: {module}")
+
+
 def ramdisk(home, name, binary):
     tree = home/name
     tree.mkdir()
@@ -59,17 +73,22 @@ def ramdisk(home, name, binary):
     install(tree, sshd, "/bin/sshd")
     for helper in (sshd.parents[1]/"libexec").glob("sshd-*"):
         install(tree, helper, str(helper))
-    modules = (KERNEL/"lib/modules").glob("*/kernel/drivers/net/ethernet/intel/e1000/e1000.ko*")
-    module = next(modules, None)
-    if not module:
-        raise RuntimeError(f"Cannot find the e1000 network driver under {KERNEL}")
-    if module.suffix == ".ko":
-        shutil.copyfile(module, tree/"e1000.ko")
-    elif module.suffix == ".zst":
-        with (tree/"e1000.ko").open("wb") as out:
-            sp.run(["zstd", "-dc", module.resolve()], check=True, stdout=out)
-    else:
-        raise ValueError(f"Expected an uncompressed or zstd-compressed driver: {module}")
+    driver(tree, "e1000")
+    if name == "east":
+        driver(tree, "sch_netem")
+        for command in ("bin/sleep", "sbin/tc"):
+            install(tree, PROFILE/command, "/bin/"+Path(command).name)
+        # Runs inside the VM only. Keep the shell and the established SSH
+        # connection alive through a full two-second outbound packet outage.
+        write(tree/"outage", """#!/bin/sh
+set -eu
+tc qdisc replace dev eth0 root netem loss 100%
+echo transmission-paused
+sleep 2
+tc -s qdisc show dev eth0 > /dev/ttyS0
+tc qdisc replace dev eth0 root netem delay 60ms
+echo connection-resumed
+""", 0o755)
     write(tree/"etc/passwd", "root:x:0:0:root:/root:/bin/sh\nsshd:x:74:74:sshd:/var/empty:/bin/sh\n")
     write(tree/"etc/group", "root:x:0:\ntty:x:5:\nsshd:x:74:\n")
     write(tree/"etc/hosts", "127.0.0.1 localhost\n")
@@ -99,6 +118,7 @@ mount -n -t devpts devpts /dev/pts
 mount -n -t proc proc /proc
 mount -n -t sysfs sysfs /sys
 insmod /e1000.ko
+if [ -e /sch_netem.ko ]; then insmod /sch_netem.ko; fi
 ip link set lo up
 ip addr add 10.0.2.15/24 dev eth0
 ip link set eth0 up
@@ -201,6 +221,13 @@ def exercise(stack, home, client, east):
     # Choose the first endpoint and take it down while the client is attached.
     os.write(fd, b"\r")
     wait_for(b"guest-east")
+    os.write(fd, b"CHECK=east; /outage\r")
+    wait_for(b"transmission-paused", b"connection-resumed")
+    drops = re.search(r"dropped (\d+)", (home/"east.log").read_text(errors="replace"))
+    assert drops and int(drops[1]) > 0, "No packet loss observed by the guest kernel"
+    os.write(fd, b"echo resumed-$CHECK\r")
+    wait_for(b"resumed-east")
+    print("SSH resumed after 100% outbound loss for two seconds.", drops[1], "packets dropped.")
     os.write(fd, b"\x02h")
     wait_for(b"Review a request")
     os.write(fd, b"check-for-updates")

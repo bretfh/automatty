@@ -33,6 +33,9 @@ HOSTS = {
     "xfce": ["xfce4-terminal", "--disable-server", "--execute"],
     "foot": ["foot"],
     "lxterminal": ["lxterminal", "--no-remote", "-e"],
+    "sakura": ["sakura", "-e"],
+    "terminator": ["terminator", "-u", "-x"],
+    "konsole": ["konsole", "--separate", "--nofork", "-e"],
     "qterminal": ["qterminal", "-e"],
 }
 HEADLESS = {"tmux", "screen", "foot"}
@@ -49,6 +52,14 @@ CASES = {
     "tab": ("\033[3;1H\tX", [3, 10]),
     "backspace": ("\033[2;1Hab\b!", [2, 3]),
     "insert": ("\033[3;2H\033[4hXY\033[4l", [3, 4]),
+    "erase_chars": ("\033[4;3H\033[3X", [4, 3]),
+    "delete_chars": ("\033[2;3Habc\033[2P", [2, 6]),
+    "insert_line": ("\033[3;1H\033[L", [3, 1]),
+    "delete_line": ("\033[3;1H\033[M", [3, 1]),
+    "reverse_index": ("\033[3;2H\033M", [2, 2]),
+    "index": ("\033[2;4H\033D", [3, 4]),
+    "scroll_region": ("\033[2;4r\033[4;3H\033D", [4, 3]),
+    "clamp": ("\033[r\033[3;6H\033[99A\033[99D", [1, 1]),
 }
 SCRIPT = [sys.executable, str(Path(__file__).resolve())]
 
@@ -80,6 +91,7 @@ def probe():
 def pane(root):
     tty.setraw(0)
     result = probe()
+    size = termios.tcgetwinsize(0)
     (root / "pane").write_text(json.dumps(result))
     os.write(1, b"\033[2J\033[1;1HATTYBEG")
     for _ in range(100):
@@ -87,6 +99,19 @@ def pane(root):
             break
         time.sleep(0.05)
     os.write(1, b"\033[3;4HATTYEND")
+    # Confirm that a real client resize reaches the program, in both directions.
+    sizes = [size]
+    for _ in range(600):
+        current = termios.tcgetwinsize(0)
+        if current != sizes[-1]:
+            sizes.append(current)
+            if len(sizes) == 2:
+                (root / "shrunk").touch()
+            if current == size:
+                break
+        time.sleep(.01)
+    (root / "sizes").write_text(json.dumps(sizes))
+    os.write(1, b"\033[2J\033[3;4HNEWVIEW")
     for _ in range(100):
         if (root / "done").exists():
             break
@@ -102,11 +127,13 @@ def relay(root, binary):
         termios.tcsetwinsize(0, size)
         os.execv(binary, [binary, "run", "test", "exec " + shlex.join(SCRIPT + ["pane", str(root)])])
     frame = b""
-    start = None
+    start = end = None
     try:
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
             ready = select.select([master, 0], [], [], 0.12)[0]
+            if end and (root / "shrunk").exists() and termios.tcgetwinsize(master) != size:
+                termios.tcsetwinsize(master, size)
             if not ready:
                 # The surrounding rail and bar depend on terminal dimensions.
                 # Both markers are seven cells, so compare their displacement.
@@ -115,9 +142,14 @@ def relay(root, binary):
                     if not start:
                         raise TimeoutError("no host cursor report")
                     (root / "next").touch()
-                elif start and b"ATTYEND" in frame:
+                elif start and not end and b"ATTYEND" in frame:
                     end = cursor()
-                    return [b - a for a, b in zip(start, end)] if end else None
+                    if not end:
+                        raise TimeoutError("no cursor report before resize")
+                    termios.tcsetwinsize(master, (size[0]-2, size[1]-4))
+                elif end and b"NEWVIEW" in frame:
+                    after = cursor()
+                    return [b-a for a, b in zip(start, end)], after == end
             if master in ready:
                 chunk = os.read(master, 65536)
                 if not chunk:
@@ -140,7 +172,8 @@ def host(root, binary):
     try:
         tty.setraw(0)
         result["native"] = probe()
-        result["frame"] = relay(root, binary)
+        result["frame"], result["cursor_restored"] = relay(root, binary)
+        result["resize"] = json.loads((root / "sizes").read_text())
         result["nested"] = json.loads((root / "pane").read_text())
     except Exception:
         result["error"] = traceback.format_exc()
@@ -175,7 +208,8 @@ def run(name, root, binary, x11):
         return {"error": f"missing {adapter[0]}"}
     config = root / "config/atty"
     config.mkdir(parents=True)
-    (config / "init.lisp").write_text("(configure :check-for-updates nil)\n")
+    # A responsive sidebar would change pane width at the collapse threshold.
+    (config / "init.lisp").write_text("(configure :check-for-updates nil :rail-by-default nil)\n")
     env = {k: v for k, v in os.environ.items() if k.startswith(("GUIX_", "FONTCONFIG_"))
            or k in ("PATH", "XDG_DATA_DIRS", "TERMINFO_DIRS", "LOCPATH")}
     env.update(HOME=str(root), XDG_RUNTIME_DIR=str(root), XDG_STATE_HOME=str(root / "state"),
@@ -212,8 +246,12 @@ def run(name, root, binary, x11):
     for side in ("native", "nested"):
         result[side + "_failures"] = [key for key, (_, want) in CASES.items()
                                       if result.get(side, {}).get(key) != want]
-    result["pass"] = (not result.get("error") and not result["native_failures"]
-                      and not result["nested_failures"] and result.get("frame") == [2, 3])
+    sizes = result.get("resize", [])
+    resized = (len(sizes) == 3 and sizes[0] == sizes[-1] and
+               [a-b for a, b in zip(sizes[0], sizes[1])] == [2, 4])
+    result["pass"] = (resized and result.get("cursor_restored") and not result.get("error")
+                      and not result["native_failures"] and not result["nested_failures"]
+                      and result.get("frame") == [2, 3])
     return result
 
 
@@ -235,7 +273,7 @@ def main():
             print(name, "PASS" if results[name].get("pass") else "FAIL", file=sys.stderr)
     print(json.dumps(results, indent=2, ensure_ascii=False))
     passed = sum(bool(r.get("pass")) for r in results.values())
-    print(f"{passed}/{len(results)} hosts passed · {2*len(CASES)+1} checks per host", file=sys.stderr)
+    print(f"{passed}/{len(results)} hosts passed · {2*len(CASES)+3} checks per host", file=sys.stderr)
     return int(passed != len(results))
 
 

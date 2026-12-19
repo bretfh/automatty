@@ -9,9 +9,9 @@
  :save-runtime-options t
  :toplevel (lambda ()
              (sb-ext:disable-debugger)
-             ;; the heap is sized for scrollback, and the collector would take a
-             ;; twentieth of it as its nursery: a collection that holds that much
-             ;; garbage before it runs is that much memory and that long a pause
-             (setf (sb-ext:bytes-consed-between-gcs) (* 64 1024 1024))
+             ;; The heap is sized for scrollback. Bound temporary allocations
+             ;; independently so a burst of new panes triggers collection sooner.
+             (setf (sb-ext:bytes-consed-between-gcs)
+                   (* 1024 1024 #+(and linux x86-64) 16 #-(and linux x86-64) 64))
              (atty:main)
              (sb-ext:quit :unix-status 0)))

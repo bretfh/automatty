@@ -4,4 +4,4 @@
 (specifications->manifest
  '("python" "tmux" "xorg-server" "alacritty" "vte" "wezterm"
    "xterm" "kitty" "rxvt-unicode" "screen" "cage" "foot" "st" "xfce4-terminal"
-   "lxterminal" "qterminal"))
+   "lxterminal" "qterminal" "sakura" "terminator" "konsole"))

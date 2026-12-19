@@ -33,7 +33,7 @@ else
   IN   := sh -c
   DEP_TREE := (:tree \"$$PWD/ocicl/\")
 endif
-SBCL := $(SBCL_BIN) --no-userinit --eval "(require :asdf)"
+SBCL = $(SBCL_BIN) $(ATTY_STACK) --no-userinit --eval "(require :asdf)"
 ENV := CL_SOURCE_REGISTRY="$(REGISTRY)" ASDF_OUTPUT_TRANSLATIONS="/:$(FASL_DIR)"
 
 # the build says which commit it is; a tag makes that a version
@@ -119,8 +119,12 @@ latency:
 # the program. ./atty is the whole of it: run it, put it on PATH, copy it to
 # another machine. Everything it does is its own argument, not a make target.
 ATTY_OUT ?= atty
+# Keep Linux x86-64 SBCL thread stacks below the 2 MiB huge-page threshold.
+ifeq ($(OS)-$(ARCH),linux-x86_64)
+ATTY_STACK ?= --control-stack-size 1
+endif
 $(ATTY_OUT): build.lisp atty.asd libatty.asd automatty.asd $(wildcard src/*/*.lisp src/*/*/*.lisp src/*/*/*/*.lisp) $(wildcard readers/*/*/reader.lisp)
-	$(IN) '$(ENV) ATTY_OUT="$(abspath $(ATTY_OUT))" ATTY_VERSION="$(VERSION)" $(SBCL_BIN) --dynamic-space-size $(HEAP) --no-userinit --eval "(require :asdf)" --non-interactive --load build.lisp'
+	$(IN) '$(ENV) ATTY_OUT="$(abspath $(ATTY_OUT))" ATTY_VERSION="$(VERSION)" $(SBCL_BIN) --dynamic-space-size $(HEAP) $(ATTY_STACK) --no-userinit --eval "(require :asdf)" --non-interactive --load build.lisp'
 
 # the binary as a release carries it: one tarball named for the version and
 # the platform, and the sum to check it by. A tag workflow uploads these.

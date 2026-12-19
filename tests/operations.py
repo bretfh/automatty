@@ -56,7 +56,8 @@ with lab(binary) as (root, env, cli):
         send(b"\x1b[D", "workspace ops deploy")
         send(b"\x1b", "Preflight")
         print("Guide search, settings, wheel, links and back navigation passed", flush=True)
-        send(b"\x02e", "STATE SOURCE", "MiB RSS")
+        # Only the Linux inspector samples the pane leader through /proc.
+        send(b"\x02e", "STATE SOURCE", "MiB RSS" if sys.platform == "linux" else "PID ")
         send(b"\x02e", "Zoom")
         send(b"\x02S", "servers", "Traffic bot", "Release bot")
         send(b"w", "Enter Review", "Expand checkout", "Shift gateway")

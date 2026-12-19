@@ -30,10 +30,14 @@ jobs:
       - name: Check live restart and disk restore on Amazon Linux 2023
         if: runner.os == 'Linux'
         run: make FOREIGN=1 test-amazon-linux
-      - name: Test the server directory and live restart
+      - name: Test the server directory and forwarded sockets
         if: runner.os == 'Linux'
+        run: python3 -B tests/servers.py ./atty
+      - name: Test live shell handoff, Desk navigation and cross-server approvals
+        env:
+          TMPDIR: /tmp
         run: |
-          make FOREIGN=1 test-servers
+          python3 -B tests/lifecycle.py ./atty
           python3 -B tests/operations.py ./atty
       - name: Archive the tested CLI with executable permissions
         if: github.ref == 'refs/heads/main'

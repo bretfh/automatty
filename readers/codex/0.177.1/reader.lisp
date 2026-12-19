@@ -7,4 +7,4 @@
   :screens
   ((:working :widget :footer :lines 8 :match "(?i)^\\s*• Working .*esc to interrupt" :means :working)
    (:idle :widget :prompt-input :means :idle
-    :match "(?i)(?:^|\\s)\\? for shortcuts\\s*$")))
+    :match "(?i)(?:^|\\s)(?:\\? for shortcuts(?:\\s+⚠\\s+\\d+ warnings?\\s+·\\s+f2 to view)?|tab to queue message)\\s*$")))
