@@ -26,7 +26,7 @@ def check(exe, home, successor):
     init = home/"config/atty/init.lisp"
     init.parent.mkdir(parents=True)
 
-    def attach(typing, expected):
+    def attach(*steps):
         master, slave = pty.openpty()
         termios.tcsetwinsize(slave, (28, 144))
         client = subprocess.Popen([exe, "-L", "lab", "attach", "one"], cwd=home, env=env,
@@ -49,8 +49,19 @@ def check(exe, home, successor):
             see(b"Attached clients")
             os.write(master, b"\x07")
             see(b"Split")
-            os.write(master, typing)
-            see(expected)
+            # The shell can echo one line across several cursor-positioned
+            # frames. Check the composed pane while draining client output.
+            for typing, expected in steps:
+                os.write(master, typing)
+                deadline = time.monotonic() + 6
+                while True:
+                    if select.select([master], [], [], .05)[0]:
+                        os.read(master, 65536)
+                    screen = run("read-pane", "one:1.1")
+                    if expected in screen:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise AssertionError((expected, screen[-500:]))
             os.write(master, b"\x02d")
             wait_for_exit(master, client, 8)
         finally:
@@ -79,7 +90,7 @@ def check(exe, home, successor):
                 break
             time.sleep(.02)
         pids = [int(p.read_text()) for p in files]
-        attach(b"echo retained", b"retained")
+        attach((b"echo retain", b"echo retain"), (b"ed", b"echo retained"))
         # Request a restart from the successor executable. Keep using
         # the original client to prove that the daemon changed runtime.
         successor_info = subprocess.check_output(
@@ -90,7 +101,7 @@ def check(exe, home, successor):
         server_info = run("version").splitlines()[1]
         assert server_info.startswith(b"server lab ") and server_info.endswith(
             b"(" + runtime + b")"), (server_info, successor_info)
-        attach(b"-input > result; echo done-$((12+30))\r", b"done-42")
+        attach((b"-input > result; echo done-$((12+30))\r", b"done-42"))
         assert (home/"result").read_text().strip() == "retained-input"
         after = rows()
         assert sorted(r["session"] for r in after) == ["one", "two"], after
