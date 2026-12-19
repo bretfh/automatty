@@ -34,6 +34,7 @@ test ! -e "$XDG_STATE_HOME/atty/recovery/pid.sexp"
 atty list | grep deploy
 atty start
 atty read-pane console | grep saved-42
+atty agent list --json | grep -q '"origin":"disk"'
 atty send-keys console 'echo $$ > restored.pid' RET
 wait_file restored.pid
 test "$(cat restored.pid)" != "$(cat old.pid)"

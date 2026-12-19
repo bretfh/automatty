@@ -41,6 +41,7 @@
   (format s "  :<id> follows a pane across window and session changes on this server~%")
   (format s "  a pane is <session>:<window>.<pane> by number or by name, or a pane's name alone~%")
   (format s "  atty agent list [--all-servers] [--blocked] [--session <s>] [--json]   what every pane is doing~%")
+  (format s "  atty agent events [--after CURSOR] [--follow]   read state changes as JSON~%")
   (format s "  atty agent spawn <session> [--name <n>] [--directory <d>] [--window <n> | --new-window] -- <command>   a new pane~%")
   (format s "  atty agent wait <pane> [<state>...] [--after-prompt]   until it is~%")
   (format s "                       blocked or idle; after a prompt, only once it took it up~%")

@@ -52,6 +52,7 @@ alone is looked for in the caller's session first."
                           (list :address (row-address r)
                                 :server (or (getf r :server) (file-namestring (server-path (here-server))))
                                 :generation (getf r :generation)
+                                :origin (getf r :origin) :restore-action (getf r :restore-action)
                                 :known (if (getf r :known) t :json-false)
                                 :identity-source (getf r :identity-source)
                                 :state-source (getf r :state-source)

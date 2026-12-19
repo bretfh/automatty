@@ -79,6 +79,8 @@ def check(exe, home, successor):
         run("start")
         before = rows()
         assert [r["session"] for r in before] == ["one"], before
+        assert before[0]["origin"] == "new"
+        cursor = json.loads(run("agent", "events"))["cursor"]
         configure(["one", "two"])
         run("reload-init")
         updated = rows()
@@ -110,7 +112,9 @@ def check(exe, home, successor):
             b"(" + runtime + b")"), (server_info, successor_info)
         attach((b"-input > result; echo done-$((12+30))\r", b"done-42"))
         assert (home/"result").read_text().strip() == "retained-input"
+        assert json.loads(run("agent", "events", "--after", cursor))["gap"] == "restart"
         after = rows()
+        assert all(r["origin"] == "live-handoff" for r in after)
         assert sorted(r["session"] for r in after) == ["one", "two"], after
         assert all(r["generation"] != before[0]["generation"] for r in after)
         time.sleep(.25)

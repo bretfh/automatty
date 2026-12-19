@@ -175,7 +175,7 @@ follows it when it is drawn."
 (defcommand (switchboard-read :unlisted) ()
   "read the cursor's pane whole"
   (let* ((b (current-board)) (row (and b (board-row b *client*))))
-    (when row (read-pane (here-server) *client* (getf row :session) (getf row :id)))))
+    (when row (show-pane-text (here-server) *client* (getf row :session) (getf row :id)))))
 
 (defcommand (switchboard-name :unlisted) ()
   "name the cursor's window; TAB names its pane instead"

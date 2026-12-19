@@ -241,11 +241,10 @@ is marked when it comes up is copied."
              (lambda ()
                (format nil "~{~A~^~%~}"
                        (loop :for a :from (car from) :to (car to)
-                             :for text := (pane-row-text pane a)
                              :collect (string-right-trim
-                                       " " (subseq text
-                                                   (min (length text) (if (= a (car from)) (cdr from) 0))
-                                                   (if (= a (car to)) (min (length text) (1+ (cdr to))) (length text))))))))))
+                                       " " (pane-row-text pane a
+                                                          (if (= a (car from)) (cdr from) 0)
+                                                          (when (= a (car to)) (1+ (cdr to)))))))))))
 
 (defun unmark (watcher)
   (dolist (it (view-looks (watcher-view watcher)))

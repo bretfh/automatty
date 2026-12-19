@@ -34,7 +34,7 @@ thing that acted on it was one."
   (let ((newest (find :keys (pane-log pane) :key #'third :test-not #'eq)))
     (and newest (eq :pane (first (second newest))) (second (second newest)))))
 
-(defun pane-row (session pane now &optional drives watcher)
+(defun pane-row (session pane now watcher order window number at)
   "What a client is told about PANE of SESSION, as a plist; :focus is whether
 it has WATCHER's keys."
   (let* ((agent (pane-agent pane))
@@ -43,10 +43,9 @@ it has WATCHER's keys."
     (list :session (session-name session)
           :generation (and server (server-generation server))
           :id (pane-id pane)
-          :order (and server (position session (server-sessions server)))
-          :window (nth-value 1 (window-of session pane))
-          :window-name (let ((w (window-of session pane))) (and w (window-name w)))
-          :at (let ((n (pane-number session pane))) (and n (1- n)))
+          :origin (pane-origin pane)
+          :restore-action (pane-restore-action pane)
+          :order order :window number :window-name (window-name window) :at at
           :name (pane-name pane)
           :says (pane-display-name pane)
           :command (program-display-name (pane-command pane))
@@ -64,6 +63,7 @@ it has WATCHER's keys."
           :turn (agent:agent-turn agent)
           :for (agent:agent-for agent now)
           :since-clock (agent:agent-since-clock agent)
+          :can-review (and question (cdr question) (agent:agent-reader agent) t)
           :question-id (car question)
           :asks (if question (cdr question) (agent:agent-asks agent nil))
           :doing (pane-activity pane)
@@ -75,7 +75,7 @@ it has WATCHER's keys."
           :focus (and watcher (eq session (watcher-session watcher)) (eq pane (watcher-focus watcher)))
           :queued (first (pane-pending-prompt pane))
           :driven-by (pane-driver pane)
-          :drives drives
+          :drives nil
           :last-input (encode-log-entry (first (pane-log pane)) now))))
 
 (defun all-panes (server)
@@ -83,19 +83,22 @@ it has WATCHER's keys."
         :append (mapcar (lambda (p) (cons s p)) (session-panes s))))
 
 (defun pane-rows (server now &optional watcher)
-  ;; Index drivers once. Older log entries name a position or session:id.
-  (let ((all (all-panes server))
-        (drivers (make-hash-table :test 'equal))
-        (driven (make-hash-table :test 'eq)))
-    (loop :for (s . p) :in all :do
-      (setf (gethash (pane-address-of s p) drivers) p
-            (gethash (format nil "~A:~D" (session-name s) (pane-id p)) drivers) p
-            (gethash (format nil ":~D" (pane-id p)) drivers) p))
-    (loop :for (s . p) :in all
-          :for driver := (gethash (pane-driver p) drivers)
-          :when driver :do (push (pane-address-of s p) (gethash driver driven)))
-    (loop :for (s . p) :in all
-          :collect (pane-row s p now (nreverse (gethash p driven)) watcher))))
+  "Walk the layout once. Only build the address index when a pane has a driver."
+  (let ((rows (loop for session in (server-sessions server) for order from 0
+                    append (loop for w in (session-windows session) for n from 1
+                                 append (loop for p in (window-panes w) for at from 0
+                                              collect (pane-row session p now watcher order w n at))))))
+    (when (some (lambda (row) (getf row :driven-by)) rows)
+      (let ((index (make-hash-table :test 'equal)))
+        (dolist (row rows)
+          (let ((name (getf row :session)) (id (getf row :id)))
+            (setf (gethash (row-address row) index) row
+                  (gethash (format nil "~A:~D" name id) index) row
+                  (gethash (format nil ":~D" id) index) row)))
+        (dolist (row (reverse rows))
+          (let ((driver (gethash (getf row :driven-by) index)))
+            (when driver (push (row-address row) (getf driver :drives)))))))
+    rows))
 
 (defun all-watchers (server)
   (append (server-pending-watchers server)

@@ -216,7 +216,9 @@ so most of them are behind the screen."
                  (mux::pane-typed (mux:decode-pane (pane-in-front-of '("ls") :directory home) 200)))))))
 
 (test a-resume-command-is-found-by-the-agent-it-was
+  (is (eq :resume (nth-value 1 (mux::session-command '(:words ("claude"))))))
   (is (equal "claude --continue" (mux::resume-command "node /usr/lib/cli.js" "claude")))
+  (is (eq :resume (nth-value 1 (mux::session-command '(:words ("claude"))))))
   (is (equal "claude --continue" (mux::resume-command "/opt/bin/claude --model x")))
   (is (null (mux::resume-command "vim"))))
 
@@ -233,6 +235,10 @@ so most of them are behind the screen."
            (is (equal "claude --dangerously-skip-permissions --resume abc-1"
                       (mux::session-command '(:words ("claude" "--dangerously-skip-permissions" "--continue")
                                               :session "abc-1"))))
+           (is (eq :resume-session
+                   (nth-value 1 (mux::session-command '(:words ("claude") :session "abc-1")))))
+           (is (eq :relaunch
+                   (nth-value 1 (mux::session-command '(:words ("claude") :session "missing")))))
            (is (equal "claude --resume abc-2"
                       (mux::session-command '(:words ("claude" "--resume" "old" "-c") :session "abc-2"))))
            (is (equal "claude --dangerously-skip-permissions"
@@ -240,6 +246,7 @@ so most of them are behind the screen."
                                               :session "never-said-anything")))))
       (sb-posix:unsetenv "CLAUDE_CONFIG_DIR")
       (ignore-errors (uiop:delete-directory-tree (pathname home) :validate t))))
+  (is (eq :resume (nth-value 1 (mux::session-command '(:words ("claude"))))))
   (is (equal "claude --continue" (mux::session-command '(:words ("claude")))))
   (is (null (mux::session-command '(:words ("vim" "x"))))))
 

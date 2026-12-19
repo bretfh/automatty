@@ -59,6 +59,10 @@ from a server that has no windows."
           (getf row :kind) (getf row :state)
           (getf (getf row :asks) :subject)))
 
+(defun queue-search-text (row)
+  "Include the pane path and the request details when filtering questions."
+  (format nil "~A ~A ~{~A~^ ~}" (row-text row) (row-path row) (getf (getf row :asks) :detail)))
+
 (defun log-actor-text (watcher actor)
   "WHO from a log, as this watcher would say it: ◆ here, ⌨ ttys051, ⌁ todo:1.2,
 $ cli."
@@ -88,7 +92,7 @@ filter matches."
                      (sort blocked #'string< :key #'row-path)
                    (sort blocked #'> :key (lambda (r) (or (row-duration r now) 0))))))
     (if (plusp (length (queue-query q)))
-        (matches (queue-query q) sorted #'row-text)
+        (matches (queue-query q) sorted #'queue-search-text)
       sorted)))
 
 (defun queue-chosen (q watcher)
@@ -308,7 +312,7 @@ typed is the filter."
             (let* ((q (current-queue))
                    (row (and q (queue-chosen q *client*))))
               (when row
-                (read-pane (here-server) *client* (getf row :session) (getf row :id)))))
+                (show-pane-text (here-server) *client* (getf row :session) (getf row :id)))))
 
 (defcommand (queue-prompt :unlisted) ()
             (let* ((q (current-queue))

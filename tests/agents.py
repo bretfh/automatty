@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import socket
 import subprocess
@@ -143,6 +144,10 @@ def check(binary, root):
 
         wait(question)
         first = question()
+        initial = json.loads(run("agent", "events"))
+        assert initial["gap"] is None
+        assert any(e["question_id"] == first for e in initial["events"]), initial
+        assert all(e["seq"] == i for i, e in enumerate(initial["events"], 1))
         # The deliberately dead sockets above are still present. A
         # partial inventory can show an actionable row on a healthy peer.
         snapshot = subprocess.run([binary, "agent", "list", "--all-servers", "--blocked", "--json"],
@@ -161,12 +166,33 @@ def check(binary, root):
         assert sorted(p.returncode for p in clients) == [0, 3], results
         answers = root / "answers"
         wait(lambda: answers.read_bytes() == b"1")
-        (root / "dismiss").touch()
-        wait(lambda: question() is None)
+        with subprocess.Popen([binary, "-L", "left", "agent", "events",
+                               "--after", initial["cursor"], "--follow"],
+                              cwd=root, env=env, stdout=subprocess.PIPE) as follower:
+            def next_page():
+                assert select.select([follower.stdout], [], [], 5)[0], "no event page"
+                return json.loads(follower.stdout.readline())
+
+            try:
+                assert next_page()["cursor"] == initial["cursor"]
+                (root / "dismiss").touch()
+                wait(lambda: question() is None)
+                changed = next_page()
+                assert changed["gap"] is None and changed["cursor"] != initial["cursor"]
+                assert any(e["id"] == target["id"] for e in changed["events"])
+            finally:
+                follower.terminate()
+                follower.wait(timeout=5)
         (root / "repeat").touch()
         wait(question)
         again = question()
         assert again != first
+        replay = json.loads(run("agent", "events", "--after", initial["cursor"]))
+        assert replay["gap"] is None
+        assert replay["events"][0]["seq"] == initial["events"][-1]["seq"] + 1
+        assert any(e["question_id"] == again for e in replay["events"])
+        assert all(e["question_id"] != first for e in replay["events"])
+        assert json.loads(run("agent", "events", "--after", initial["cursor"], server="right"))["gap"] == "restart"
         stale = subprocess.run([*args, first], cwd=root, env=env, timeout=5, capture_output=True)
         assert stale.returncode == 3, stale
         run("agent", "answer", address, "2", "--question", again, server=target["server"])

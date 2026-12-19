@@ -71,3 +71,14 @@
         (is (search "work:1.2" said) "a pane put in window 1 is not its second: ~S" said)
         (is (eql 2 (length (mux:window-panes (first (mux:session-windows session)))))))
       (mux:wire-close wire))))
+
+(test search-and-mouse-copy-use-whole-glyphs-and-screen-columns
+  (let ((pane (mux:make-pane "sh" :rows 2 :cols 24)))
+    (say (mux:pane-term pane) "é👩🏽‍💻漢字done")
+    (is (equal '((0 7 11 8 12)) (mux::search-hits pane "DONE")))
+    (is (equal '((0 1 3 2 6)) (mux::search-hits pane "💻")))
+    (is (equal "é👩🏽‍💻" (mux::marked-text pane '((0 . 2) 0 . 0))))
+    (is (equal "👩🏽‍💻" (mux::marked-text pane '((0 . 2) 0 . 2))))
+    (say (mux:pane-term pane) (format nil "~C~C~C~C" #\Return #\Newline #\Return #\Newline))
+    (is (equal "漢字done" (mux::marked-text pane '((0 . 3) 0 . 10))))
+    (is (equal '((0 0 1 0 2)) (mux::search-hits pane "é")))))

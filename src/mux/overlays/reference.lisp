@@ -3,7 +3,7 @@
 
 (defparameter +guide-topics+
   '((:kind :topic :name "review" :title "Review a request"
-     :description "A hidden job needs an answer. Open Review to see the oldest request first. Inspect the pane before deciding. In Desk, choosing an answer stages it. Only Send delivers it."
+     :description "A hidden job needs an answer. Review lists the oldest first. Use / to filter or r to read. In Desk, choose an answer and press Enter or click Send."
      :example "atty agent list --blocked --json"
      :related ("show-queue" "explain-pane" "server-attention"))
     (:kind :topic :name "workspace" :title "Organize your work"
@@ -15,7 +15,7 @@
      :example "atty attach deploy"
      :related ("detach" "save" "restore-command" "restore-programs"))
     (:kind :topic :name "servers" :title "Visit another server"
-     :description "Open the server directory to choose a running pane. Waiting collects questions from connected servers. Detach to return to the directory. Each server keeps its own files and sessions."
+     :description "Open the server directory to choose a running pane. Waiting collects questions from connected servers. For short requests, choose an option and check the server name. Enter sends it and Escape cancels. Open a pane for more context and detach to return."
      :example "atty servers --waiting"
      :related ("browse-servers" "server-attention" "persistence"))
     (:kind :topic :name "updates" :title "Check for updates"

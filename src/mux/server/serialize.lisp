@@ -285,7 +285,8 @@ screen and its terminal's modes as they were, and nothing started."
         (term:term-enter-alt-screen term)
         (fill-rows term (decode-saved-rows over seen over-tails)))
       (when modes (setf (term:term-modes term) (decode-modes modes)))
-      (setf (pane-fd pane) (pty:nonblocking fd)
+      (setf (pane-origin pane) :live-handoff
+            (pane-fd pane) (pty:nonblocking fd)
             (pane-pid pane) pid
             (pane-here pane) here
             (pane-name pane) (or name label)
@@ -367,11 +368,16 @@ something is known to."
 (defun session-command (front)
   (destructuring-bind (&key words session &allow-other-keys) front
     (when (string= "claude" (program-name (first words)))
-      (format nil "~{~A~^ ~}~A"
-              (mapcar #'shell-quote (without-resuming words))
-              (cond ((null session) " --continue")
-                    ((claude-conversation-p session) (format nil " --resume ~A" (shell-quote session)))
-                    (t ""))))))
+      (let ((action (cond ((null session) :resume)
+                          ((claude-conversation-p session) :resume-session)
+                          (t :relaunch))))
+        (values (format nil "~{~A~^ ~}~A"
+                        (mapcar #'shell-quote (without-resuming words))
+                        (case action
+                          (:resume " --continue")
+                          (:resume-session (format nil " --resume ~A" (shell-quote session)))
+                          (t "")))
+                action)))))
 
 (defun front-of (form)
   "What was in front of the shell in the pane FORM saved: its words and where
@@ -406,24 +412,26 @@ pane FORM saved, and whether it is entered. Nil when nothing was."
           (funcall policy form)
           (destructuring-bind (&key words directory shell-line &allow-other-keys) front
             (let* ((line (format nil "~{~A~^ ~}" words))
-                   (resume (or (unless (and shell-line (find #\Space shell-line))
-                                 (session-command front))
-                               (resume-command line kind)))
+                   (specific (unless (and shell-line (find #\Space shell-line))
+                               (multiple-value-list (session-command front))))
+                   (resume (or (first specific) (resume-command line kind)))
                    (text (format nil "~@[cd ~A; ~]~A"
                                  (and directory (not (equal directory here)) (probe-file directory)
                                       (shell-quote directory))
                                  (or resume
                                      (and shell-line (every #'graphic-char-p shell-line) shell-line)
                                      (format nil "~{~A~^ ~}" (mapcar #'shell-quote words))))))
-              (values text
-                      (case policy
-                        (:all t)
-                        (:typed nil)
-                        (t (or (and resume t)
-                               (and (if (member :alt front)
-                                        (getf front :alt)
-                                        (getf (nthcdr 2 form) :alt-screen))
-                                    t)))))))))))
+              (let ((enter (case policy
+                             (:all t)
+                             (:typed nil)
+                             (t (or (and resume t)
+                                    (and (if (member :alt front) (getf front :alt)
+                                             (getf (nthcdr 2 form) :alt-screen)) t))))))
+                (values text enter
+                        (cond ((not enter) :staged)
+                              ((second specific))
+                              (resume :resume)
+                              (t :relaunch))))))))))
 
 (defun restore-rule-text (saved command directory same &optional typed entered)
   "What the rule under a restored pane says: when, and when its program is not
@@ -492,7 +500,7 @@ it could not be as it was."
             (agent:agent-since-clock agent) since-clock)
       (agent:agent-become agent :title (or title named) :command command
                                 :programs programs)
-      (multiple-value-bind (typed entered)
+      (multiple-value-bind (typed entered action)
           (and (shell-command-p runs)
                (retyped-command form (and (agent:agent-reader agent) (agent:agent-kind agent))
                                 start))
@@ -514,7 +522,10 @@ it could not be as it was."
                         (pane-cover pane) cover
                         (pane-covered pane) t)))
               (write-rows-to-term term (append main cover-rows (list rule)))))
-        (setf (pane-here pane) start
+        (setf (pane-origin pane) :disk
+              (pane-restore-action pane) (or action (and typed (if entered :relaunch :staged))
+                                             (if (shell-command-p runs) :shell :relaunch))
+              (pane-here pane) start
               (pane-typed pane) (and typed (list typed entered))
               (pane-kept-front pane) (and typed (front-of form))
               (pane-name pane) (or name label)

@@ -64,6 +64,8 @@
   (here nil)
   (front nil)
   (kept-front nil)
+  (origin :new)
+  (restore-action nil)
   (save-soon nil)
   (typed nil)
   (cover nil)

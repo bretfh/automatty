@@ -173,6 +173,20 @@ here handles, or one that needs a session the watcher has not joined."
       (setf (server-previous-readers server) nil))
     (send-message watcher (list :readers-restored (and previous t)))))
 
+(define-message-handler :review-answer (generation name id question n)
+  ;; This is a one-shot request from the directory. Never fall back to
+  ;; typing a number into an unknown program or a replacement daemon.
+  (let ((pane (find-pane server name id)))
+    (if (and pane (equal generation (server-generation server))
+             (stringp question) (plusp (length question)) (integerp n)
+             (agent:agent-reader (pane-agent pane)))
+        (answer-pane server watcher name id n nil question)
+        (send-message watcher (list :answered name id n :stale)))))
+
+(define-message-handler :agent-events (generation after)
+  (when (and (or (null generation) (stringp generation)) (integerp after) (>= after 0))
+    (send-message watcher (list :agent-events (event-page server generation after)))))
+
 (define-message-handler :panes ()
   (send-message watcher (list :panes (pane-rows server (now-ms)))))
 

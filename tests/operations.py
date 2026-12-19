@@ -62,7 +62,9 @@ with lab(binary) as (root, env, cli):
         send(b"\x02e", "Zoom")
         send(b"\x02S", "servers", "Traffic bot", "Release bot")
         send(b"w", "Enter Review", "Expand checkout", "Shift gateway")
-        send(b"\r", "Review queue", "Do you want to proceed?")
+        send(b"\r", "Review queue", "oldest first", "Do you want to proceed?")
+        send(b"r", "Do you want to proceed?")
+        send(b" ")  # Dismiss Read. The unchanged queue title need not repaint.
         send(b"2", "Send 2")
         assert not list(root.glob("*.choice"))
         send(b"\r", "nothing needs you")
@@ -89,6 +91,37 @@ with lab(binary) as (root, env, cli):
                 assert ids == before
             before = ids
     print("Four templates reopened with their original pane IDs")
+
+# Staging on a healthy daemon survives replacement of the other daemon.
+# Replacing the owner clears the choice, even when it repeats the question.
+with lab(binary) as (root, env, cli):
+    with terminal("servers", "--waiting") as send:
+        send(None, "Expand checkout", "Shift gateway", "Stage")
+        staged = send(b"2", "Enter Send 2", "Staged on")
+        owner = "west" if b"Staged on west" in staged else "east"
+        assert ("Staged on " + owner).encode() in staged
+        other = "east" if owner == "west" else "west"
+        cli("-L", other, "restart-server")
+        time.sleep(1.5)
+        assert not list(root.glob("*.choice"))
+        send(b"\r", "Answer sent")
+        for _ in range(100):
+            if list(root.glob("*.choice")):
+                break
+            time.sleep(.02)
+        choices = list(root.glob("*.choice"))
+        assert len(choices) == 1 and choices[0].read_bytes() == b"2", choices
+        assert choices[0].stem == ("promote" if owner == "west" else "route"), choices
+        time.sleep(1.5)
+        send(b"j")
+        send(b"2", "Enter Send 2")
+        cli("-L", other, "restart-server")
+        send(None, "Staged answer cleared")
+        send(b"\r")
+        time.sleep(.3)
+        assert list(root.glob("*.choice")) == choices
+        send(b"q")
+    print("Independent reconnect, direct waiting-list decision and stale stage cancellation passed")
 
 if "--aws" in sys.argv:
     with lab(binary, cloud=True) as (root, env, cli):
