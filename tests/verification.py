@@ -45,8 +45,14 @@ def check(exe, home):
         latest.write_text(json.dumps(dict(tag_name=tag)))
         row = query("update", "--check", "--json", code=code)
         assert row["latest"] == tag and row["status"] == status, row
-    subprocess.run(["sh", Path(__file__).with_name("recovery.sh").resolve(), exe],
-                   cwd=home, env=env, timeout=60, check=True)
+    try:
+        subprocess.run(["sh", Path(__file__).with_name("recovery.sh").resolve(), exe],
+                       cwd=home, env=env, timeout=60, check=True)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        log = home/"lab/atty/recovery.log"
+        if log.is_file():
+            print(log.read_text(errors="replace")[-2000:], file=sys.stderr)
+        raise
 
 
 if __name__ == "__main__":

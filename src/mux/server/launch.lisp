@@ -43,38 +43,37 @@ aside first. It cannot be done to a server that is running."
       (when aside (format t "~&what was saved is in ~A~%" aside)))
     (start-server)))
 
-(defun restart-server ()
-  "Stop this user's server, keeping everything, and start it again from
-whatever atty is now: how a new build takes over. Whoever is attached is told,
-waits, and comes back. Answers how many sessions came back."
-  (let ((path (server-socket-path)))
-    (unless (server-alive-p path)
-      (error "no server is running"))
-    (let* ((said (request path (list (list :restart (executable-path)))
-                        :done (lambda (f) (eq :restarting (first f)))))
-           (by-itself (second (find :restarting said :key #'first))))
-      (loop repeat 3000
-            while (socket-present-p path)
-            do (sleep 0.01)
-            finally (when (socket-present-p path)
-                      (error "the server did not stop; ~A says why" (log-path))))
-      ;; a server that is a program starts its successor itself, and it is
-      ;; this atty when this is one; one in a lisp cannot, and this does
-      (if by-itself
-          (loop repeat 6000 until (server-alive-p path) do (sleep 0.01))
-          (start-server))
-      (unless (server-alive-p path)
-        (error "no server came back. ~A says why." (log-path)))
-      (length (request-sessions)))))
+(defun server-back-p (path &optional previous (timeout 60))
+  "Wait for a responsive successor, even if it already rebound the socket.
+Older servers omit the generation. A stopping server stops answering knocks."
+  (let ((deadline (+ (now-ms) (* 1000 timeout))))
+    (loop for here = (probe-socket path 1)
+          when (and here (or (not previous) (not (equal previous (sixth here)))))
+            return t
+          until (>= (now-ms) deadline)
+          do (sleep 0.01))))
 
-(defun server-back-p (path)
-  "Wait for the server at PATH to go and come back, as a restart does: first
-until its name is gone, then until it answers again. Answers whether it did."
-  (loop repeat 3000 while (socket-present-p path) do (sleep 0.01))
-  (loop repeat 6000
-        until (server-alive-p path 1)
-        do (sleep 0.01)
-        finally (return (server-alive-p path 1))))
+(defun restart-server ()
+  "Hand live terminals to the next build and return its session count."
+  (let* ((path (server-socket-path))
+         (before (probe-socket path)))
+    (unless before (error "no server is running"))
+    (let* ((said (request path (list (list :restart (executable-path)))
+                          :done (lambda (f) (eq :restarting (first f)))))
+           (reply (find :restarting said :key #'first)))
+      (unless reply (error "The server did not acknowledge the restart. Check ~A." (log-path)))
+      (if (second reply)
+          ;; Exec keeps the PID and the gap between sockets can be shorter
+          ;; than one scheduler tick. Compare server generations instead.
+          (unless (server-back-p path (sixth before))
+            (error "no server came back. ~A says why" (log-path)))
+          ;; A server loaded into Lisp cannot launch its own successor.
+          (progn
+            (loop repeat 3000 while (socket-present-p path) do (sleep 0.01))
+            (when (socket-present-p path)
+              (error "the server did not stop. ~A says why" (log-path)))
+            (start-server)))
+      (length (request-sessions)))))
 
 (defvar *self-inode* nil
   "The inode this program's file was when this process began: another file

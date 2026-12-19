@@ -114,7 +114,11 @@ here handles, or one that needs a session the watcher has not joined."
   (setf (server-running server) nil))
 
 (define-message-handler :knock ()
-  (send-message watcher (list :here (server-path server) :one-server *version* (lisp-implementation-type))))
+  ;; An attached client can reconnect as soon as it receives :bye. Do
+  ;; not let this outgoing server answer a readiness probe in that gap.
+  (when (and (server-running server) (not (server-successor server)))
+    (send-message watcher (list :here (server-path server) :one-server *version*
+                                (lisp-implementation-type) (server-generation server)))))
 
 (define-message-handler :settings ()
   (send-message watcher (list :settings (encode-settings))))

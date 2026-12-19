@@ -11,6 +11,16 @@
         (is (equal mux:*version* (fourth heard)) "~S" heard))
       (mux:wire-close wire))))
 
+(test restart-recognizes-a-successor-after-the-socket-gap
+  ;; Simulate a client resuming only after the new server is accepting
+  ;; connections. The pathname never disappears while this client polls.
+  (with-server (path)
+    (let ((current (sixth (mux:probe-socket path))))
+      (is (stringp current))
+      (is-false (mux::server-back-p path current 0))
+      (is-true (mux::server-back-p path "previous-generation" 0))
+      (is-true (mux::server-back-p path nil 0)))))
+
 (test the-platform-is-said-the-way-uname-says-it
   (let ((said (mux::platform-name)))
     (is (member said '("darwin-arm64" "darwin-x86_64" "linux-x86_64" "linux-aarch64")
