@@ -16,25 +16,35 @@ has a repeatable test in the development tree.
 1. Agent support
    - [X] Read Codex command requests at two widths and decline by ID
      in a live CLI. See [[file:verification.org][how to reproduce it]].
-   - [ ] Verify edit approvals, successful turns and more packaged CLIs.
+   - [X] Approve a harmless command once, verify its output and decline
+     a new file in Codex 0.177.1 using a loopback provider.
+   - [ ] Exercise accepted edits, multi-file changes and more packaged CLIs.
 2. One workstation across servers
-   - [ ] Keep the healthy host interactive while a second reconnects.
-     Verify the original question before sending a staged answer.
+   - [X] Stage and send an answer while a second local daemon restarts.
+     Invalidate the choice if the owning daemon restarts.
+   - [X] Disconnect a private OpenSSH forward with a choice staged.
+     Reconnect, choose again with the mouse and verify the single byte sent.
 3. Performance
    - [X] Capture [[file:verification.org][per-key timing]] and compare with the v0.1.8 tag.
+   - [X] Measure SBCL and Miser on [[file:verification.org][the same workloads]].
    - [ ] Reduce 40-pane memory, fresh inventory time and p99 echo latency
-     under load. Report both SBCL and Miser on the same workloads.
+     under load. Reproduce and explain the long echo delay.
 4. Terminal fidelity
    - [X] Preserve the [[file:verification.org][tested accents and joined emoji]] through readback,
      scrollback, redraw and recovery.
-   - [ ] Extend the same coverage to search, selection and clipboard text.
+   - [X] Check search highlights, mouse selection and the text sent for copying.
+   - [ ] Verify what reaches the desktop clipboard on each supported platform.
 5. Recovery
-   - [ ] Show whether each agent survived, resumed a saved conversation
-     or started fresh. Test retained history limits and crash recovery.
+   - [X] Distinguish live handoff from disk recovery and surface the
+     requested restart action. Check handoff in both runtime directions.
+   - [ ] Verify the conversation the CLI actually resumes after a crash
+     and the history retained under a storage limit.
 6. Programmable workflows
    - [X] Guard named actions with the same question ID as numeric answers.
-   - [ ] Expose a resumable event stream with explicit gaps on reconnect.
+   - [X] Expose a [[file:agents.org][resumable event stream]] with explicit gaps on reconnect.
 7. Everyday use
+   - [X] Show waiting panes beside the live preview on wide screens.
+     Keep a compact layout and check the Read and Send keys in a PTY.
    - [ ] Check that new users can find, review and return to a remote
      question with either keyboard or mouse, then reattach after restart.
 

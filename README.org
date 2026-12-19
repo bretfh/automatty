@@ -17,19 +17,24 @@ the shell it’s working in, with the same history, environment and
 working directory. If you name a pane =tests=, a script can read it with
 =atty read-pane tests=.
 
-Every pane has its own terminal emulator. While you’re away, Automatty
-keeps following the build and can read a question an agent leaves on
-screen. Run =atty servers --waiting= to see who needs you across
-[[file:docs/agents.org][local and SSH servers]], oldest first. Open a question, answer it in its
-own terminal and detach to go back to the list.
+Every pane has its own terminal emulator. Close your laptop and a
+build keeps scrolling on the server. When you reconnect, run
+=atty servers --waiting= to see which agents need a decision across
+[[file:docs/agents.org][local and SSH servers]], oldest first. Open a request to see the terminal
+behind it. Detach and you’re back at the list.
 
-A script can show you the command and its choices, then send your answer
-with the [[file:docs/agents.org][question ID]]. If the command changed or someone else answered
-first, Automatty refuses the write.
+** Review a request where it happened
 
-Claude Code supports command review in v0.1.8. That release recognizes
-Codex working and idle screens. The development build adds [[file:docs/agents.org][command review]]
-for Codex too.
+In Desk, press =Ctrl-b= then =N=. Pick a question, read the command
+and choose an answer. Press Return to send it. If the question changes
+or a teammate answers first, Automatty drops your choice. Scripts can
+use the same [[file:docs/agents.org][question ID]] to guard an answer.
+
+The v0.1.9 development build adds Codex command and file edit review,
+a live pane preview beside the queue and direct answers for short
+requests in the server list. The [[file:docs/verification.org][tested Codex menus]] come from CLI
+0.177.1. In v0.1.8 you can review Claude Code commands and see when
+Codex is working or idle.
 
 ** Make it yours
 

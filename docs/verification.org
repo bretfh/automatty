@@ -74,6 +74,32 @@ to the PTY. =reply_ms= runs from that write returning until the client
 emits the expected character. It includes scheduling delays. The harness
 buffers the trace until all 210 keys are complete.
 
+** Review queue development build on Linux
+
+We ran each binary twice on the same Linux machine, alternating order.
+The runs overlapped with testing. See the [[file:measurements/linux-review-queue.jsonl][individual measurements]].
+These figures describe the v0.1.9 development build with compact
+scrollback, before the final folded-edit check.
+
+| Workload | SBCL | Miser |
+|----------+------+-------|
+| 40 panes, initial server PSS (MiB) | 104.19, 104.35 | 13.97, 13.98 |
+| After 80,000 lines, server PSS (MiB) | 152.38, 168.25 | 48.72, 43.43 |
+| Server CPU for the burst (seconds) | 0.92, 0.77 | 14.42, 13.76 |
+| Fresh inventory, median of nine calls (ms) | 12.03, 12.70 | 20.99, 20.57 |
+| 16 panes, p95 key echo (ms) | 0.804, 0.838 | 9.810, 10.355 |
+| 16 panes, p99 key echo (ms) | 3.655, 2.720 | 11.690, 11.935 |
+
+SBCL used less CPU during the burst and echoed keys faster. Miser
+used less memory throughout. Two trials are too few to establish a
+change in tail latency or memory use against an earlier revision.
+To repeat after building both executables, run the following commands.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./atty ./atty-miser --panes 40 --repeat 2
+python3 -B bench/implementations.py ./atty ./atty-miser --panes 16 --echo --repeat 2
+#+end_src
+
 ** What a release has to demonstrate
 
 Run these from the checkout. The Guix build uses =manifest.scm= for Lisp
@@ -314,11 +340,25 @@ selection. The 80-column replay also checks the digit sent for denial.
 
 With =codex= on PATH, run =make test-codex=. The [[file:../tests/codex.py][test]] runs the installed
 CLI inside Automatty with a temporary home and a loopback provider.
-The provider asks to run =printf atty-probe=. The test tries an expired
-question ID, declines the real question, checks for cancellation and an
-idle screen, then retries the used ID. It exercises both =agent answer=
-and =agent act=. It needs no API key. Granting permission and completing
-a task against an external model remain untested.
+The provider asks to run =printf atty-probe=. The test moves the
+selection, tries a stale ID, checks denial by number and by name,
+and checks that a used ID cannot answer twice. It also approves the
+command once and checks the tool result. A separate request proposes
+adding =note.txt=. The test declines the edit and checks that no file
+was written. No API key or external model is involved.
+
+The [[file:../tests/operations.py][two-server exercise]] stages a decision while the other
+daemon restarts, sends it to the original pane and checks that a restart
+of the owner cancels the next staged answer. With =make test-ssh=, the
+[[file:../tests/servers.py][same directory client]] drops a private OpenSSH connection while a
+choice is staged. The test reconnects, clicks another choice and Send,
+then checks that only the new answer reached the peer.
+The [[file:../tests/lifecycle.py][handoff exercise]]
+checks the event cursor gap and the pane’s origin after a restart.
+The [[file:../tests/server/actions.lisp][selection tests]] check the text selected for copying and
+where a search match lands for wide characters, combining accents and
+joined emoji. Testing the host clipboard still requires a terminal
+that accepts clipboard writes.
 
 ** Build with Miser
 

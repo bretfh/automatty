@@ -276,11 +276,15 @@ one step. Click =‹ Terminal= to go straight to the live terminals.
   narrows the list. Click =keep= to retain the filter or =clear= to remove it.
 - *Review* (=C-b N=) collects waiting questions. You can also click
   =Review= on a waiting pane to start with that question.
+  On the development build, wide terminals show a clickable list beside
+  a live pane preview. Smaller terminals show one question at a time.
+  Use the arrows or wheel to move, =s= to sort and =/= to search the
+  pane path and request details. Press =r= to read recent output or
+  =o= to open the pane for direct input.
   Click an option or press its digit to select it, then click =Send=
   or press Return to confirm. Switching questions drops the selection.
-  =r= reads the pane and =o= opens it for direct input, including prompts without a
-  recognized set of options. These two steps apply to the desk queue.
-  Direct terminal input and =atty agent answer= still act immediately.
+  Direct terminal input and =atty agent answer= act immediately.
+  See [[file:agents.org][Scripting and SSH]] to review short requests across servers.
 
 ** Configuration
 

@@ -89,11 +89,18 @@ original session continue running.
 
 =atty servers --waiting= or =w= in the directory collects blocked panes
 from fresh snapshots across endpoints, ordered by waiting time. Check
-the online count for missing servers. Open a row to review on its owner.
-The directory only previews options. With Desk on the target, the server
-opens live Review for a still-blocked target. Other panes open directly.
-A question can change between polling and attaching. Check the live
-question before confirming. Use matching v0.1.8 builds for this feature.
+the online count for missing servers. Press Return to open the selected
+pane on its server. With Desk enabled, a waiting question opens in Review.
+Detach to return to the directory.
+
+With the v0.1.9 client and server, a request whose details and choices
+fit in the directory can be answered there. Click a choice or press its
+number. Check the server name, then press Return or click Send. Escape
+cancels the choice. A stale snapshot, changed question or restarted
+owner invalidates the selection. The owner checks the question again
+before writing to the terminal. If the reply is lost, check the pane
+before trying again. The client never retries an answer automatically.
+For a longer request or an older server, open the pane.
 
 =atty servers= discovers local sockets and accepts repeated =--ssh= and
 =--socket= options. Give each endpoint a unique label. Use a trusted SSH
@@ -129,6 +136,35 @@ them on entry. A file contains one list of declarations. The client reads it as 
   same request. Both ends need a build supporting =:visit=.
 - The directory uses private client-owned forwarding paths. Other CLI
   processes do not discover those forwards in =--all-servers=.
+
+** Follow one server’s agents (v0.1.9 development)
+
+Use =atty -L lab agent events --follow= to watch agent state, turn and
+question changes. Each line is a JSON page. The first page includes
+the available history. Later pages arrive when something changes.
+Save the =cursor= after handling each page. To pick up after a
+disconnect, run =atty -L lab agent events --after "$cursor" --follow=.
+Omit =--follow= for one page.
+
+Each daemon keeps the latest 512 observations in memory. A page contains
+=generation=, =cursor=, =events= and =gap=. A null gap means the cursor
+is usable. A gap of =restart=, =expired= or =ahead= means the server
+changed, the history rolled over or the cursor is beyond the last event.
+In those cases the page returns the available history. Refresh your
+inventory with =atty -L lab agent list --json= before taking action.
+
+Events identify the session and pane, sequence number, agent kind,
+state, turn, question ID and origin. They omit prompt text. Fetch the
+current question before answering. Several screen changes can happen
+between observations.
+
+The inventory’s =origin= is =new= for a fresh pane, =live-handoff= for
+a running terminal inherited from the previous daemon and =disk= for a
+recreated pane. On disk recovery, =restore_action= tells you whether
+Automatty opened a shell, staged a command, relaunched it or requested
+a resume (=shell=, =staged=, =relaunch=, =resume= or =resume-session=).
+A resume request can still fail inside the CLI. Check the pane to see
+which conversation opened.
 
 ** Answer the question you reviewed
 
@@ -227,19 +263,21 @@ a fresh start.
 
 ** Reader coverage
 
-Codex 0.177.1 has recordings for the idle prompt and working indicator.
-The development build also reads the command approval menu. In
-=agent list --blocked --json=, =asks.detail= starts with the command,
-followed by the environment and reason when visible. =agent observe=
-shows which choice is highlighted. Moving that highlight keeps the ID.
+Codex 0.177.1 has recordings for the idle prompt, working indicator and
+command menu. The v0.1.9 reader also recognizes the file edit menu.
+In =agent list --blocked --json=, =asks.detail= includes the command
+or the destination and visible change excerpt. Expand folded changes
+in Codex before deciding if you need to see the whole patch. The reader
+can only check text on screen.
 
-The reader requires the Action Required title, a hidden cursor, a
-complete question, a command, a known set of numbered choices with one
-selection, and the confirmation hint at the bottom. A title alone can
-flag a pane for attention. If there are no choices, open the pane.
-A custom title, a clipped menu or different CLI wording may prevent
-review. Other Codex dialogs still need their own tests. See the
-[[file:verification.org][recordings and live test]].
+The reader looks for the Action Required title, a hidden cursor,
+a complete question, recognized numbered choices, a selection and
+the confirmation hint. A command needs a visible command line. An edit
+needs a destination and a visible change. Moving the highlight keeps
+the question ID. Changing the visible diff invalidates it. See
+=agent observe= for the current selection. If the menu is clipped,
+the title is customized or the wording differs, open the pane to check.
+See the [[file:verification.org][recordings and live test]] for the exact coverage.
 
 Qwen Code 0.14.5 was captured in an isolated home at 100 × 35. Its corpus
 joins two launches with a terminal reset. The first shows the sign-in
