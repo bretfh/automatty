@@ -277,7 +277,8 @@ The index ties version evidence to the matched process in a pipeline."
       (:title (title term :match match))
       (:choice
        (let ((question (entry-question entry))
-             (attention (and (eq :permission (entry-id entry)) (entry-named reader :attention))))
+             (attention (and (member (entry-id entry) '(:permission :edit))
+                             (entry-named reader :attention))))
          ;; Pair a permission menu with its title signal. The title on
          ;; its own still matches the later, non-actionable attention rule.
          (if (and attention (eq :title (entry-widget attention)))
@@ -285,7 +286,8 @@ The index ties version evidence to the matched process in a pipeline."
                   (matches (entry-match attention) (term:term-title term))
                   (not (term:term-cursor-visible term))
                   (not (term:term-synchronized-output term))
-                  (confirmation-choice (screen-lines term :text t) question match (entry-actions entry)))
+                  (confirmation-choice (screen-lines term :text t) question match
+                                       (entry-actions entry) (entry-id entry)))
              (let ((seen (choice term lines)))
                (and seen
                     (or (null question) (matches question (getf seen :text)))

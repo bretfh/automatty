@@ -11,6 +11,12 @@
     :actions (:approve (:option "^Yes, proceed \\(y\\)$")
               :approve-always (:option "^Yes, and don't ask again for commands that start with .+ \\(p\\)$")
               :deny (:option "^No, and tell Codex what to do differently \\(esc\\)$")))
+   (:edit :widget :choice :means :blocked :choose :digits
+    :question "^Would you like to make the following edits\\?$"
+    :match "^Press enter to confirm or esc to cancel$"
+    :actions (:approve (:option "^Yes, proceed \\(y\\)$")
+              :approve-always (:option "^Yes, and don't ask again for these files \\(a\\)$")
+              :deny (:option "^No, and tell Codex what to do differently \\(esc\\)$")))
    ;; A title alone can request attention but cannot authorize a keystroke.
    (:attention :widget :title :match "^\\[ [.!] \\] Action Required \\|" :means :blocked)
    (:working :widget :footer :lines 8 :match "(?i)^\\s*• Working .*esc to interrupt" :means :working)

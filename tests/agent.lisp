@@ -587,3 +587,24 @@
       (agent:agent-look a (codex-menu (substitute "  $ printf changed" (fourth moved) moved)) 30 t)
       (is-true (agent:agent-question-id a))
       (is-false (equal id (agent:agent-question-id a))))))
+
+(test codex-file-review-needs-a-visible-change-and-destination
+  (let* ((lines '("• Added note.txt (+1 -0)" "    1 +hello" "    + Show details"
+                  "Would you like to make the following edits?"
+                  "  Description: Apply proposed file edits" "  Destination: /tmp/note.txt"
+                  "› 1. Yes, proceed (y)"
+                  "  2. Yes, and don't ask again for these files (a)"
+                  "  3. No, and tell Codex what to do differently (esc)"
+                  "  Press enter to confirm or esc to cancel"))
+         (reader (agent:reader-named "codex"))
+         (seen (agent:observe reader (codex-menu lines))))
+    (is (eq :edit (getf seen :screen)))
+    (is (equal '("3") (agent:action-keys reader seen :deny)))
+    (is (equal '("2") (agent:action-keys reader seen :approve-always)))
+    (is-false (agent:asks-of (agent:observe reader (codex-menu (rest lines)))))
+    (is-false (agent:asks-of (agent:observe reader (codex-menu (remove (second lines) lines)))))
+    (is-false (mux::same-dialog-p seen (agent:observe reader
+                                 (codex-menu (list* "• Edited main.py (+1 -0)" "  1 +run()" lines)))))
+    (is-false (agent:asks-of (agent:observe reader (codex-menu (remove (sixth lines) lines)))))
+    (is-false (mux::same-dialog-p seen (agent:observe reader
+                                 (codex-menu (substitute "    1 +different" (second lines) lines)))))))

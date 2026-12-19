@@ -259,7 +259,27 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                          unless (blank-p line) collect (string-trim +blank+ line))
         collect (format nil "~{~A~^ ~}" (cons (getf option :label) rest))))
 
-(defun confirmation-choice (lines question footer actions)
+(defparameter +changed-line-scanner+ (ppcre:create-scanner "^\\d+\\s+[+-]"))
+
+(defun confirmation-context (above start kind)
+  "Keep the displayed operation first. Bind edit decisions to the visible
+diff as well as the destination, even when the filename stays the same."
+  (when start
+    (let* ((body (nthcdr (1+ start) above))
+           (prefix (ecase kind (:permission "$ ") (:edit "Destination: ")))
+           (at (position-if (lambda (line) (and (starts line prefix) (> (length line) (length prefix))))
+                            body))
+           (diff (and (eq kind :edit)
+                      (position-if (lambda (line) (starts line "• Added " "• Edited " "• Deleted "))
+                                   above :end start)))
+           (excerpt (and diff (subseq above diff start))))
+      ;; A folded change can show only its heading and "+ Show details".
+      ;; Keep all visible hunks in the question, including earlier files.
+      (when (and at (or (eq kind :permission)
+                        (some (lambda (line) (matches +changed-line-scanner+ line)) excerpt)))
+        (append (nthcdr at body) (subseq body 0 at) excerpt)))))
+
+(defun confirmation-choice (lines question footer actions kind)
   "Read a numbered confirmation from its heading down to the last visible
 hint. Require a single selection and a known meaning for every option."
   (let* ((end (position-if-not #'blank-p lines :from-end t))
@@ -274,8 +294,7 @@ hint. Require a single selection and a known meaning for every option."
                           unless (blank-p line) collect (string-trim +blank+ line)))
              (start (position-if (lambda (line) (matches question line)) above :from-end t))
              (header (and start (nthcdr start above)))
-             (command (position-if (lambda (line) (and (starts line "$ ") (> (length line) 2)))
-                                   (rest header)))
+             (context (confirmation-context above start kind))
              (labels (confirmation-labels body options end))
              (meanings
                (loop for label in labels
@@ -284,10 +303,10 @@ hint. Require a single selection and a known meaning for every option."
                                      return name))))
         ;; Missing, duplicated, reordered or unfamiliar options require
         ;; opening the pane. Never infer an answer from its position alone.
-        (when (and command
+        (when (and context
                    (member meanings '((:approve :deny) (:approve :approve-always :deny))
                            :test #'equal))
           (list :widget :choice :question (first header)
-                :context (append (nthcdr command (rest header)) (subseq (rest header) 0 command))
-                :text (format nil "~{~A~^~%~}" header)
+                :context context
+                :text (format nil "~{~A~^~%~}" (cons (first header) context))
                 :options labels :numbered t :selected selected :hint hint))))))
