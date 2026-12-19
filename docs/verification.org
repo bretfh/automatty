@@ -186,6 +186,27 @@ the commit you plan to deploy. On a Mac, run the same native check with
 the CLI and PTYs. Terminal.app, iTerm2 and the native GUI need separate
 interactive testing.
 
+** Unicode in the v0.1.9 development build
+
+=make test-term= writes =é=, =👩🏽‍💻= and =🏳️‍🌈= one code point at a time.
+It checks cursor positions, pending wrap, overlapping moves, overwrite,
+erase, resize and scrollback. =make test= also checks repaint when only
+an accent changes, the wire format, agent snapshots and disk recovery.
+
+Run =python3 -B tests/lifecycle.py ./atty= to print a file in a real
+shell and compare both forms of =read-pane= across a live restart.
+A second executable argument runs the successor daemon. Both directions
+between SBCL and Miser passed on Linux x86-64. A rollback to a Guix build
+of the v0.1.8 tag preserved the live shells and unfinished command.
+Older builds ignore the extra code points in saved panes.
+
+For embedders, =term:row-text= returns the text of a row, skipping
+wide-character padding. =term:term-dump-row-string= keeps one character
+per terminal column for callers that index the grid. A cell retains up to
+32 extra code points. This covers selected combining marks, skin tones
+and joined emoji. Full Unicode segmentation, font rendering, search and
+clipboard behavior need separate checks.
+
 ** Host matrix
 
 [[file:../tests/terminals.py][The runner]] starts each emulator in an isolated home. It uses a private

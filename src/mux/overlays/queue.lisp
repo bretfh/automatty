@@ -26,10 +26,7 @@
                  (when (and (<= 0 y) (< y (atty/cells:cells-rows m)) (plusp cols))
                    (let ((row (svref grid y))
                          (said (tty:screen-row screen (+ from i))))
-                     (replace (term:row-chars row) (term:row-chars said)
-                              :start1 (atty/ui:left w) :end2 cols)
-                     (replace (term:row-faces row) (term:row-faces said)
-                              :start1 (atty/ui:left w) :end2 cols)))))))
+                     (term:copy-span row said (atty/ui:left w) 0 cols)))))))
 
 ;;; What the queue reads about the panes.
 

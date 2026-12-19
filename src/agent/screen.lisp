@@ -2,18 +2,20 @@
 
 (in-package #:atty/agent)
 
-(defun screen-lines (term)
+(defun screen-lines (term &key text)
   (let ((lines (loop :for y :below (term:term-height term)
-                     :collect (string-right-trim " " (term:term-dump-row-string term y)))))
+                     :collect (string-right-trim " " (if text
+                                                       (term:row-text (term:term-grid-row term y))
+                                                       (term:term-dump-row-string term y))))))
     (subseq lines 0 (1+ (or (position-if (lambda (l) (plusp (length l))) lines :from-end t)
                             -1)))))
 
 (defun last-lines (term n)
-  (let* ((screen (screen-lines term))
+  (let* ((screen (screen-lines term :text t))
          (above (max 0 (- n (length screen))))
          (size (term:term-scrollback-size term)))
     (append (loop :for i :from (max 0 (- size above)) :below size
-                  :collect (string-right-trim " " (term:term-scrollback-row-string term i)))
+                  :collect (string-right-trim " " (term:row-text (term:term-scrollback-row term i))))
             (last screen (min n (length screen))))))
 
 (defun lines-of (text)

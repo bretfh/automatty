@@ -24,8 +24,9 @@ has a repeatable test in the development tree.
    - [ ] Reduce 40-pane memory, fresh inventory time and p99 echo latency
      under load. Report both SBCL and Miser on the same workloads.
 4. Terminal fidelity
-   - [ ] Preserve decomposed accents and joined emoji through readback,
+   - [X] Preserve the [[file:verification.org][tested accents and joined emoji]] through readback,
      scrollback, redraw and recovery.
+   - [ ] Extend the same coverage to search, selection and clipboard text.
 5. Recovery
    - [ ] Show whether each agent survived, resumed a saved conversation
      or started fresh. Test retained history limits and crash recovery.
@@ -69,10 +70,12 @@ has a repeatable test in the development tree.
   PTY handoff and repeatable comparisons against SBCL.
 - A Qwen Code recording and provisional Gemini CLI and OpenCode rules.
 
+** Verification plan
+
 [[file:verification.org][Measurements and limits]] describe the current evidence. The milestones
 below give the test plan behind those goals, including earlier results.
 
-** 1. Recognize the program that is actually running
+*** Recognize the program that is actually running
 
 An early Linux demo identified the Claude pane as the dynamic
 loader and found Codex without recognizing its screen. Both bundled
@@ -92,7 +95,7 @@ Pass when every supported launch form selects the intended reader, missing
 versions stay unverified, and unrelated shell output never enables an
 agent action. Recheck the live packaged CLIs on Linux and macOS.
 
-** 2. Make a changed CLI a small, testable contribution
+*** Make a changed CLI a small, testable contribution
 
 Build a local authoring command that takes a recording and a candidate
 reader, shows the first divergent screen, and compares inherited rules
@@ -113,7 +116,7 @@ workspace, stale titles and ordinary text that quotes a permission prompt.
 Publish false positives, misses, unknown states and detection delay per
 case. Label skipped and unreachable steps separately from passes.
 
-** 3. Bind every consequential action to one observation
+*** Bind every consequential action to one observation
 
 Give a question an identity that includes server generation, pane, job,
 turn and dialog occurrence. Carry it through the UI and the JSON API.
@@ -125,7 +128,7 @@ Race two clients against changing prompts, identical repeated questions,
 reordered options, exits and reconnects. Require zero wrong deliveries
 and zero duplicate answers. Test direct keyboard input separately.
 
-** 4. Cut memory while preserving interactive latency
+*** Cut memory while preserving interactive latency
 
 Run the [[file:verification.org][Linux comparison]] early, alongside reader work. First isolate
 thread cost with sleeping threads, then real PTYs. Compare the current
@@ -143,7 +146,7 @@ on the measured Linux host. Then beat the measured reference on matched
 workloads. Require equivalent history, no lost input and no regression in
 tail latency. Keep full-grid diffs as an oracle for dirty-row optimization.
 
-** 5. Test the emulator, multiplexer and human interface independently
+*** Test the emulator, multiplexer and human interface independently
 
 - Feed =libatty= deterministic byte streams split at arbitrary offsets.
   Assert grid contents, attributes, graphemes, modes, cursor, replies,
@@ -159,7 +162,7 @@ tail latency. Keep full-grid diffs as an oracle for dirty-row optimization.
   the choices, return to work and reattach. Record wrong turns, completion
   time and failures for Classic and Desk. Use the results to choose defaults.
 
-** 6. Supervise independent servers in one view
+*** Supervise independent servers in one view
 
 The two-guest test covers overlapping pane addresses and a lost SSH
 peer, including packet loss before shutdown. Next, reconnect the failed host while
@@ -167,7 +170,7 @@ another server has a staged answer. Check that the healthy endpoint stays
 usable and that the answer can reach only the original question. Show
 whether a restored pane has a new process or the original shell.
 
-** 7. Ship and measure both implementations
+*** Ship and measure both implementations
 
 Keep SBCL as the release baseline. The Linux Miser preview runs the
 client and server. Reduce its per-frame CPU cost and check portability

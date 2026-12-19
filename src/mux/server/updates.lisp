@@ -118,8 +118,7 @@ it has WATCHER's keys."
     (dotimes (i count into)
       (let ((from (tty:screen-row screen (+ top i)))
             (row (tty:screen-row into i)))
-        (replace (term:row-chars row) (term:row-chars from))
-        (replace (term:row-faces row) (term:row-faces from))))))
+        (term:copy-span row from 0 0 w)))))
 
 (defun pane-last-rows (pane n)
   "The last N rows of PANE's screen that have anything on them, as a screen."
@@ -135,8 +134,7 @@ it has WATCHER's keys."
     (dotimes (i count screen)
       (let ((from (term:term-grid-row term (+ top i)))
             (into (tty:screen-row screen i)))
-        (replace (term:row-chars into) (term:row-chars from))
-        (replace (term:row-faces into) (term:row-faces from)))))))
+        (term:copy-span into from 0 0 w))))))
 
 ;;; Finding in a pane's history, and copying lines out of it. Rows are numbered
 ;;; from the oldest kept, so a hit has one address however far the pane is
@@ -181,11 +179,7 @@ the grey of the eight bright colours' black."
   (and face (or (term:face-faint face) (eql 8 (term:face-fg face)) (eql 90 (term:face-fg face)))))
 
 (defun plain-row (row)
-  (string-right-trim " " (coerce (loop :for x :below (term:row-width row)
-                                       :collect (if (faint-p (term:row-face row x))
-                                                    #\Space
-                                                    (term:row-char row x)))
-                                 'string)))
+  (string-right-trim " " (term:row-text row :hide-face #'faint-p)))
 
 (defun plain-lines (term n)
   "The last N lines of TERM with what is only suggested, drawn faint, left out:

@@ -37,17 +37,19 @@
           :alt-screen (and (term:term-in-alt-screen term) t)
           :rows (loop :for y :below height
                       :for row := (term:term-grid-row term y)
-                      :collect (list (copy-seq (term:row-chars row)) (row-runs row width))))))
+                      :collect (list* (copy-seq (term:row-chars row)) (row-runs row width)
+                                      (when (term:row-tails row) (list (term:row-tails row))))))))
 
 (defun snapshot-term (snapshot)
   (destructuring-bind (&key width height cursor cursor-visible title alt-screen rows
                        &allow-other-keys)
       (nthcdr 2 snapshot)
     (let ((term (term:make-term :width width :height height)))
-      (loop :for (chars runs) :in rows
+      (loop :for (chars runs tails) :in rows
             :for y :from 0
             :for row := (term:term-grid-row term y)
             :do (replace (term:row-chars row) chars)
+                (when tails (term:restore-tails row tails 0 width))
                 (loop :for (start end . face) :in runs
                       :for made := (apply #'term:make-face face)
                       :do (loop :for x :from start :below end

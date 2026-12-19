@@ -11,6 +11,12 @@
    #:row-face
    #:row-chars
    #:row-faces
+   #:row-tail
+   #:row-tails
+   #:row-text
+   #:clear-tails
+   #:restore-tails
+   #:copy-span
    #:blank-span
    #:move-span
    #:clear-row

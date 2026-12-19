@@ -181,6 +181,14 @@ moment said as how long ago it was: the clock means nothing to another process."
 (defun moments (entries now)
   (mapcar (lambda (entry) (cons (- now (first entry)) (rest entry))) entries))
 
+(defun decode-saved-rows (rows seen tails)
+  (loop for said in rows
+        for row = (decode-row said seen)
+        for i from 0
+        when (and tails (= i (caar tails)))
+          do (term:restore-tails row (cdr (pop tails)) 0 (term:row-width row))
+        collect row))
+
 (defun encode-pane (pane now)
   "PANE as it goes to disk: what it ran and where, what it was called, its
 log, and every row it holds, oldest first, with the faces said once."
@@ -190,16 +198,25 @@ log, and every row it holds, oldest first, with the faces said once."
          (table (make-array 8 :adjustable t :fill-pointer 1 :initial-element nil))
          (kept (term:term-scrollback-size term))
          (from (max 0 (- kept +saved-scrollback+)))
-         (behind (loop :for i :from from :below kept
-                       :collect (encode-row (term:term-scrollback-row term i) faces table)))
-         (shown (loop :for y :from 0 :to (last-shown-row term)
-                      :collect (encode-row (main-row term y) faces table)))
+         ;; Keep (width spans) readable by older daemons during rollback.
+         ;; Store only rows that have extra code points, indexed per grid.
+         (behind-tails nil) (screen-tails nil) (over-tails nil)
+         (behind (loop for i from from below kept
+                       for row = (term:term-scrollback-row term i)
+                       when (term:row-tails row) do (push (cons (- i from) (term:row-tails row)) behind-tails)
+                       collect (encode-row row faces table)))
+         (shown (loop for y from 0 to (last-shown-row term)
+                      for row = (main-row term y)
+                      when (term:row-tails row) do (push (cons y (term:row-tails row)) screen-tails)
+                      collect (encode-row row faces table)))
          ;; a full-screen program's screen is what was in front of somebody
          ;; when the server stopped, and the main screen is what was under it
          (in-front (or (pane-cover pane) (and (term:term-in-alt-screen term) term)))
          (over (and in-front
-                    (loop :for y :from 0 :to (last-row-on in-front)
-                          :collect (encode-row (term:term-grid-row in-front y) faces table)))))
+                    (loop for y from 0 to (last-row-on in-front)
+                          for row = (term:term-grid-row in-front y)
+                          when (term:row-tails row) do (push (cons y (term:row-tails row)) over-tails)
+                          collect (encode-row row faces table)))))
     (list :atty-pane +state-version+
           :id (pane-id pane)
           :saved (get-universal-time)
@@ -227,6 +244,9 @@ log, and every row it holds, oldest first, with the faces said once."
           :behind behind
           :screen shown
           :over over
+          :behind-tails (nreverse behind-tails)
+          :screen-tails (nreverse screen-tails)
+          :over-tails (nreverse over-tails)
           :modes (encode-modes (term:term-modes term))))))
 
 (defun encode-modes (modes)
@@ -247,25 +267,23 @@ log, and every row it holds, oldest first, with the faces said once."
         :for y :from 0 :below (term:term-height term)
         :do (let ((into (term:term-grid-row term y))
                   (n (min (term:row-width row) (term:term-width term))))
-              (replace (term:row-chars into) (term:row-chars row) :end2 n)
-              (replace (term:row-faces into) (term:row-faces row) :end2 n))))
+              (term:copy-span into row 0 0 n))))
 
 (defun adopt-pane (form now fd pid)
   "The pane FORM saved, around the program still running on FD as PID: its
 screen and its terminal's modes as they were, and nothing started."
   (destructuring-bind (&key id command directory here name label named env rows cols programs
-                            queued told since-clock states log faces behind screen over
+                            queued told since-clock states log faces behind screen over behind-tails screen-tails over-tails
                             alt-screen modes &allow-other-keys)
       (nthcdr 2 form)
     (let* ((pane (make-pane command :id id :rows rows :cols cols :directory directory))
            (term (pane-term pane))
            (seen (map 'simple-vector #'decode-face faces)))
-      (flet ((rows-of (said) (mapcar (lambda (r) (decode-row r seen)) said)))
-        (push-rows-to-scrollback term (rows-of behind))
-        (fill-rows term (rows-of screen))
-        (when alt-screen
-          (term:term-enter-alt-screen term)
-          (fill-rows term (rows-of over))))
+      (push-rows-to-scrollback term (decode-saved-rows behind seen behind-tails))
+      (fill-rows term (decode-saved-rows screen seen screen-tails))
+      (when alt-screen
+        (term:term-enter-alt-screen term)
+        (fill-rows term (decode-saved-rows over seen over-tails)))
       (when modes (setf (term:term-modes term) (decode-modes modes)))
       (setf (pane-fd pane) (pty:nonblocking fd)
             (pane-pid pane) pid
@@ -442,8 +460,7 @@ What goes off the top goes behind, the way it would have."
   (dolist (row rows)
     (let ((into (term:term-grid-row term (term:term-cursor-y term)))
           (n (min (term:row-width row) (term:term-width term))))
-      (replace (term:row-chars into) (term:row-chars row) :end2 n)
-      (replace (term:row-faces into) (term:row-faces row) :end2 n)
+      (term:copy-span into row 0 0 n)
       (setf (term:term-cursor-x term) 0)
       (term:term-line-feed term))))
 
@@ -457,7 +474,7 @@ it could not be as it was."
       (return-from decode-pane (adopt-pane form now (first kept) (second kept)))))
   (destructuring-bind (&key id saved command directory here name label named env rows cols
                             programs title queued told since-clock states log
-                            faces behind screen over &allow-other-keys)
+                            faces behind screen over behind-tails screen-tails over-tails &allow-other-keys)
       (nthcdr 2 form)
     (let* ((runs (restore-command form))
            (same (equal runs command))
@@ -479,24 +496,24 @@ it could not be as it was."
           (and (shell-command-p runs)
                (retyped-command form (and (agent:agent-reader agent) (agent:agent-kind agent))
                                 start))
-        (flet ((rows-of (said) (mapcar (lambda (r) (decode-row r seen)) said))
-               (rule () (divider-row cols (restore-rule-text saved command directory same
-                                                             typed entered))))
+        (let ((main (decode-saved-rows screen seen screen-tails))
+              (cover-rows (decode-saved-rows over seen over-tails))
+              (rule (divider-row cols (restore-rule-text saved command directory same typed entered))))
           ;; what was behind the screen goes behind it; what was on it goes on
           ;; it with the rule under it. A full-screen program started again
           ;; has its screen put back in front, as it was, until it draws its
           ;; own; one that is not has it written under the rest, since it was
           ;; what was in front
-          (push-rows-to-scrollback term (rows-of behind))
+          (push-rows-to-scrollback term (decode-saved-rows behind seen behind-tails))
           (if (and typed entered over)
               (progn
-                (write-rows-to-term term (append (rows-of screen) (list (rule))))
+                (write-rows-to-term term (append main (list rule)))
                 (let ((cover (term:make-term :width cols :height rows :max-scrollback 0)))
-                  (fill-rows cover (rows-of over))
+                  (fill-rows cover cover-rows)
                   (setf (term:term-cursor-visible cover) nil
                         (pane-cover pane) cover
                         (pane-covered pane) t)))
-              (write-rows-to-term term (append (rows-of screen) (rows-of over) (list (rule))))))
+              (write-rows-to-term term (append main cover-rows (list rule)))))
         (setf (pane-here pane) start
               (pane-typed pane) (and typed (list typed entered))
               (pane-kept-front pane) (and typed (front-of form))

@@ -108,13 +108,18 @@ first could not be picked up from a different terminal."
                      (vector-push-extend (term:row-char row x) text)))
           (unless (eq face :none)
             (push (cons (number-of face) (coerce text 'simple-string)) spans))
-          (push (list (tty:run-row run) (tty:run-start run) (nreverse spans)) out)))
+          (let ((tails (loop for pair in (term:row-tails row)
+                             when (and (<= (tty:run-start run) (car pair))
+                                       (< (car pair) (tty:run-end run)))
+                               collect pair)))
+            (push (list* (tty:run-row run) (tty:run-start run) (nreverse spans)
+                         (and tails (list tails))) out))))
       (values (nreverse out) (coerce (nreverse table) 'simple-vector)))))
 
 (defun decode-runs-into-screen (screen said faces)
   "Put what came off the wire into SCREEN, and answer the runs it covered."
   (let ((seen (map 'simple-vector #'decode-face faces)))
-    (loop for (y start spans) in said
+    (loop for (y start spans tails) in said
           collect (let ((row (tty:screen-row screen y))
                         (x start))
                     (dolist (span spans)
@@ -124,6 +129,7 @@ first could not be picked up from a different terminal."
                         (replace (term:row-chars row) text :start1 x)
                         (fill (term:row-faces row) face :start x :end (+ x n))
                         (incf x n)))
+                    (term:restore-tails row tails start x)
                     (tty:make-run y start x)))))
 
 (defun wire-send (wire form)

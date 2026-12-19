@@ -590,3 +590,19 @@ and the terminal."
                  (mux::pane-typed (mux:decode-pane (mux:encode-pane back 300) 400)))))
     (is (equal '("python3 'two words' 'a;b'" nil)
                (mux::pane-typed (mux:decode-pane (pane-in-front-of '("python3" "two words" "a;b")) 200))))))
+
+(test saved-pane-keeps-suffixes-without-changing-the-old-row-layout
+  (with-state-home (dir)
+    (let* ((pane (mux:make-pane "sh" :rows 3 :cols 12))
+           (path (merge-pathnames "glyphs" dir)))
+      (say (mux:pane-term pane) "é" (csi "2;1H") "👩‍💻" (csi "3;1H") "abc"
+           (format nil "~C~C" #\Return #\Newline) "ẍ")
+      (ensure-directories-exist path)
+      (is-true (mux:write-form-atomically path (mux:encode-pane pane 100)))
+      (let* ((form (mux::read-state-file path :atty-pane))
+             (props (nthcdr 2 form))
+             (back (mux:decode-pane form 100)))
+        (dolist (group '(:behind :screen :over))
+          (is (every (lambda (row) (= 2 (length row))) (getf props group))))
+        (is (equal '("é" "👩‍💻" "abc" "ẍ")
+                   (subseq (agent:last-lines (mux:pane-term back) 10) 0 4)))))))

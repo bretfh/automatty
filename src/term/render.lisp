@@ -52,6 +52,22 @@
           (setf prev-face face))))
     (values chars (nreverse font-changes))))
 
+(defun row-text (row &key (start 0) (end (row-width row)) hide-face)
+  "Text in [START, END) with marks and joined emoji, omitting wide-cell
+padding. For a string indexed by terminal column use TERM-DUMP-ROW-STRING."
+  (with-output-to-string (s)
+    (loop for x from start below end
+          for ch = (row-char row x)
+          do (if (and hide-face (funcall hide-face (row-face row x)))
+                 (write-char #\Space s)
+                 (progn
+                   (write-char ch s)
+                   (let ((tail (row-tail row x)))
+                     (when tail (write-string tail s)))
+                   (when (and (= 2 (char-display-width ch)) (< (1+ x) end)
+                              (char= #\Space (row-char row (1+ x))))
+                     (incf x)))))))
+
 (defun term-dump-to-string (term)
   (with-output-to-string (s)
                          (dotimes (y (term-height term))
@@ -178,5 +194,7 @@ what was there."
                                      (write-sgr face s)
                                      (setf prev-face face))
                                    (write-char (if (graphic-char-p ch) ch #\Space) s)
+                                   (let ((tail (row-tail row x)))
+                                     (when tail (write-string tail s)))
                                    (incf x (if (and (= 2 (char-display-width ch)) (< (1+ x) w)) 2 1))))
                            (write-sgr nil s))))

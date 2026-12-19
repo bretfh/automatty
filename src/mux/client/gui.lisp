@@ -178,14 +178,14 @@
                                                   (or (eq f face) (and f face (term:face-equal f face)))))
                                     :finally (return e))
                               (min cols (+ x (cell-width first-char)))))
-                     (text (subseq (term:row-chars row) x end)))
+                     (text (term:row-text row :start x :end end)))
                 (multiple-value-bind (fg bg) (face-rgbs face)
                   (unless (equal bg (hex-rgb (atty/ui:color 'atty/ui:bg)))
                     (objc:send :void (nscolor gui bg) "setFill")
                     (fill-cells (* x cw) py (* (- end x) cw) ch))
                   (unless (and (every (lambda (c) (char= c #\Space)) text)
                                (not (and face (or (term:face-underline face) (term:face-crossed face)))))
-                    (objc:send :void (objc:ns (if (< (char-code first-char) 128) text (string first-char)))
+                    (objc:send :void (objc:ns text)
                                "drawAtPoint:withAttributes:"
                                :double (* x cw) :double py
                                :id (text-attrs gui face fg (if (and face (term:face-faint face)) 0.6d0 1d0)))))
@@ -209,7 +209,7 @@
                 ((search "UNDERLINE" style) (fill-cells (* x cw) (- (* (1+ y) ch) 2d0) cw 2d0))
                 (t (fill-cells (* x cw) (* y ch) (* (cell-width c) cw) ch)
                    (unless (char= c #\Space)
-                     (objc:send :void (objc:ns (string c)) "drawAtPoint:withAttributes:"
+                     (objc:send :void (objc:ns (term:row-text row :start x :end (1+ x))) "drawAtPoint:withAttributes:"
                                 :double (* x cw) :double (* y ch)
                                 :id (text-attrs gui face bg 1d0))))))))))
 

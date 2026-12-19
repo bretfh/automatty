@@ -285,7 +285,7 @@ The index ties version evidence to the matched process in a pipeline."
                   (matches (entry-match attention) (term:term-title term))
                   (not (term:term-cursor-visible term))
                   (not (term:term-synchronized-output term))
-                  (confirmation-choice lines question match (entry-actions entry)))
+                  (confirmation-choice (screen-lines term :text t) question match (entry-actions entry)))
              (let ((seen (choice term lines)))
                (and seen
                     (or (null question) (matches question (getf seen :text)))

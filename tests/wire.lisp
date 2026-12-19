@@ -163,3 +163,25 @@
       (is (search "(:VISIT \"g1\")"
                   (sb-ext:octets-to-string (mux::wire-in reader) :end (mux::wire-have reader))))
       (is (equal (list :visit value) (mux:wire-read-message reader))))))
+
+(test a-change-to-only-a-combining-mark-crosses-the-wire
+  (let* ((pane (term:make-term :width 12 :height 2))
+         (shadow (tty:make-screen :width 12 :height 2))
+         (there (tty:make-screen :width 12 :height 2))
+         (host (host there))
+         (screen nil))
+    (dolist (text '("é👩‍💻" "ë👩‍💻" "e👩‍💻" "e👩"))
+      (say pane (csi "H") text)
+      (setf screen (tty:snapshot-screen pane screen))
+      (multiple-value-bind (said faces)
+          (mux:encode-runs screen (tty:screen-diff shadow screen))
+        (is-true said)
+        (let ((runs (mux:decode-runs-into-screen there said faces)))
+          (say host (with-output-to-string (s) (tty:encode-frame there runs s)))))
+      (is (equal text (string-right-trim " " (term:row-text (term:term-grid-row host 0)))))
+      (is (null (tty:screen-diff shadow screen))))))
+
+(test a-cell-suffix-cannot-inject-control-bytes
+  (let ((row (term:make-row 5)))
+    (signals error (term:restore-tails row (list (cons 0 (esc "[2J"))) 0 5))
+    (signals error (term:restore-tails row '((3 . "́")) 0 3))))

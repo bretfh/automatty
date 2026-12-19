@@ -252,7 +252,8 @@ nothing more."
           ((simple-array character (*))
            (replace chars from :end1 end :end2 end))))
       (replace (line-runs line) scratch :end2 n)
-      (setf (line-width line) w
+      (setf (line-tails line) (row-tails row)
+            (line-width line) w
             (line-end line) end
             (line-count line) n)
       line)))
@@ -264,6 +265,7 @@ nothing more."
          (count (line-count line))
          (table (term-face-table term))
          (end (min (line-end line) (line-width line))))
+    (setf (row-tails row) (line-tails line))
     (replace (row-chars row) chars :end2 end)
     (dotimes (i count row)
       (let* ((run (aref runs i))
@@ -468,6 +470,7 @@ programs send their own CR and expect LF to be nothing more than a line down."
   (let ((grid (term-grid term)))
     (dotimes (y (term-height term))
       (let ((row (svref grid y)))
+        (setf (row-tails row) nil)
         (fill (row-chars row) #\E)
         (fill (row-faces row) nil))))
   (setf (term-scroll-top term) 0
@@ -553,8 +556,7 @@ start, without touching what is on the screen or in the scrollback."
         (let* ((from (svref old (+ y shift)))
                (into (svref new y))
                (n (min width (row-width from))))
-          (replace (row-chars into) (row-chars from) :end1 n :end2 n)
-          (replace (row-faces into) (row-faces from) :end1 n :end2 n))))
+          (copy-span into from 0 0 n))))
     new))
 
 (defun term-resize (term width height)

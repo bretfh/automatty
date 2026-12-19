@@ -284,10 +284,11 @@
 (test a-snapshot-gives-back-the-screen-it-was-taken-of
   (let ((term (term:make-term :width 30 :height 4)))
     (say term (osc "0;a title") (csi "7m") "chosen" (csi "0m") " plain"
-         (format nil "~C~C" #\Return #\Newline) (csi "38;2;10;20;30m") "coloured")
+         (format nil "~C~C" #\Return #\Newline) (csi "38;2;10;20;30m") "coloured é👩‍💻")
     (let* ((text (with-output-to-string (s) (agent:write-snapshot (agent:snapshot term) s)))
            (back (agent:snapshot-term (with-input-from-string (s text) (agent:read-snapshot s)))))
       (is (equal (term:term-dump-to-string term) (term:term-dump-to-string back)))
+      (is (equal (agent:last-lines term 2) (agent:last-lines back 2)))
       (is (equal "a title" (term:term-title back)))
       (is-true (term:face-inverse (term:row-face (term:term-grid-row back 0) 0)))
       (is (equal '(10 20 30) (term:face-fg (term:row-face (term:term-grid-row back 1) 0)))))))
