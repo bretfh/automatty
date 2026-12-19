@@ -91,17 +91,30 @@ them again."
     (error () (client-stop client :terminal-gone) 0)))
 
 (defun client-fit (client rows cols)
+  "A hello resets the wire's diff base. Leave the host displaying the
+previous frame until the server supplies the new screen and cursor."
   (setf (client-from client) (tty:make-screen :width cols :height rows)
-        (client-shown client) (tty:make-screen :width cols :height rows)
-        (client-dirty client) t))
+        (client-shown client) nil
+        (client-dirty client) nil))
+
+(defun replacement-runs (client screen)
+  "Rewrite even blank cells. A resized host may have reflowed the old
+screen, so no part of it can be assumed to be empty."
+  (let ((cols (tty:screen-width screen)) (rows (tty:screen-height screen)))
+    (setf (client-shown client)
+          (tty:screen-copy (tty:make-screen :width cols :height rows) screen))
+    (loop :for y :below rows :collect (tty:make-run y 0 cols))))
 
 (defun client-draw (client)
-  "Put what the server sent onto the terminal: only what differs from what is
-there."
+  "Paint one synchronized replacement after a hello, then just the changes.
+Keep decoding frames for superseded sizes without painting them."
   (let ((from (client-from client))
         (shown (client-shown client)))
-    (when (and from shown)
-      (let ((runs (tty:screen-diff shown from)))
+    (when (and from (client-dirty client)
+               (= (tty:screen-width from) (min +max-pane-size+ (client-cols client)))
+               (= (tty:screen-height from) (min +max-pane-size+ (client-rows client))))
+      (let ((runs (if shown (tty:screen-diff shown from)
+                      (replacement-runs client from))))
         (host-write client
                     (with-output-to-string (s)
                       (tty:encode-frame from runs s :takes (client-takes client)))))

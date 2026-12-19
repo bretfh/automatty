@@ -48,6 +48,26 @@
     (is-true (step-until server (lambda () (eql 0 (mux:watcher-back w pane))))
              "typing did not bring it back to live")))
 
+(test pointer-motion-is-never-typed-as-text
+  (with-session (session pane server "cat -v" :watcher w)
+    (mux::session-compose session w)
+    (mux::handle-input w (csi "<35;6;6M"))
+    (mux::handle-input w (csi "<35;"))
+    (mux::handle-input w "6;6M")
+    (is (zerop (mux::watcher-keyed-at w)))
+    (mux::handle-input w "still-here")
+    (is-true (step-until server (lambda () (search "still-here" (dumped pane)))))
+    (is (null (search "[<35" (dumped pane))))))
+
+(test a-program-requesting-all-motion-gets-pane-coordinates-only
+  (with-session (session pane server "printf '\\033[?1003h\\033[?1006h'; cat -v" :watcher w)
+    (is-true (step-until server (lambda () (mux::with-term (term pane) (term:term-mouse-mode term)))))
+    (mux::session-compose session w)
+    (mux::handle-input w (csi "<35;6;1M"))
+    (mux::handle-input w (csi "<35;6;6M"))
+    (is-true (step-until server (lambda () (search "[<35;5;3M" (dumped pane)))))
+    (is (null (search "[<35;6;" (dumped pane))))))
+
 (test the-wheel-over-a-program-that-asked-for-the-mouse-is-that-programs
   (with-session (session pane server
                            "printf '\\033[?1000h\\033[?1006h'; seq 1 60; cat -v" :watcher w)

@@ -110,6 +110,8 @@ nothing more."
          (bg-face (term-current-bg-face term)))
     (case mode
       (0
+       (when (and (zerop y) (zerop (term-cursor-x term)))
+         (incf (term-display-erases term)))
        (term-erase-in-line term 0)
        (loop for row-idx from (1+ y) below h do
          (clear-row (svref grid row-idx) bg-face)))
@@ -119,6 +121,7 @@ nothing more."
        (term-erase-in-line term 1))
       ((2 3)
        ;; ED never moves the cursor, on any mode. It only erases.
+       (incf (term-display-erases term))
        (clear-grid grid bg-face)
        (when (= mode 3)
          (when (term-scrollback term)

@@ -200,7 +200,8 @@ arrived yet is kept until it has."
   "Pass what was typed to the pane, byte for byte, until the one byte that says
 a chord is starting. Once a chord has started, or while something on top takes
 the keys, bytes are read as keys and the pane does not see them. A mouse report
-this build has a name for goes to the mode; any other is passed on."
+this build has a name for goes to the mode. Motion without a button belongs
+only to a program that explicitly requested it."
   (when (watcher-reading watcher)
     (return-from handle-input (keys-into watcher said)))
   (when (and (watcher-overlays watcher)
@@ -232,16 +233,25 @@ this build has a name for goes to the mode; any other is passed on."
                         ((char= ch #\Escape)
                          (multiple-value-bind (event took)
                              (tty:escape-sequence-to-key-event said at n nil)
-                           (let ((key (and (plusp took) (consp event)
-                                           (eq (first event) :mouse)
-                                           (mouse-event-key event))))
+                           (let* ((mouse (and (plusp took) (consp event) (eq (first event) :mouse)))
+                                  (key (and mouse (mouse-event-key event))))
                              (cond
+                               ((and (zerop took) (<= (+ at 3) n)
+                                     (char= (char said (1+ at)) #\[)
+                                     (find (char said (+ at 2)) "<M"))
+                                (hold-input watcher said at n)
+                                (return))
                                (key
                                 (send)
                                 (let ((*mouse-position* (cons (getf (rest event) :x)
                                                               (getf (rest event) :y)))
                                       (*mouse-event* (rest event)))
                                   (press-chord watcher key))
+                                (incf at took))
+                               (mouse
+                                (when (getf (rest event) :drag)
+                                  (send)
+                                  (handle-motion watcher (rest event)))
                                 (incf at took))
                                ((and (watcher-overlays watcher) (<= took 1))
                                 (send)

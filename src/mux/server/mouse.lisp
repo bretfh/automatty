@@ -108,6 +108,15 @@ and so it is over the scrollbar, which is nobody's but the multiplexer's."
              (dotimes (i +wheel-rows+) (pane-write pane key))))
           (t (scroll-back-by watcher pane rows)))))))
 
+(defun handle-motion (watcher event)
+  "Never echo a host motion report as keystrokes or send it through chrome."
+  (let ((x (getf event :x)) (y (getf event :y)))
+    (multiple-value-bind (pane hit) (pane-at watcher x y)
+      (when (and (typep hit 'pane-view) (not (watcher-overlays watcher))
+                 (with-term (term pane) (eq :any-event (term:term-mouse-mode term))))
+        (send-mouse-to-program watcher pane :drag x y :shift (getf event :shift)
+                               :meta (getf event :meta) :ctrl (getf event :ctrl))))))
+
 (defun hold-scrollbar (watcher pane part line)
   "An arrow or the track of PANE's scrollbar is being held at LINE: do what one
 click of it does, and go on doing it until it is let go. The track stops when

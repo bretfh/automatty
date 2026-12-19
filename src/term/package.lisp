@@ -62,6 +62,7 @@
    #:term-reverse-video
    #:term-reverse-wraparound
    #:term-synchronized-output
+   #:term-display-erases
    #:term-mouse-mode
    #:mouse-wanted-p
    #:mouse-report

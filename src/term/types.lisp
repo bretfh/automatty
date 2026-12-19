@@ -191,6 +191,8 @@ are twelve, and clearing a line is two fills."
   (reverse-video nil :type boolean)
   (reverse-wraparound nil :type boolean)
   (synchronized-output nil :type boolean)
+  ;; Local rendering history, independent of saved terminal state.
+  (display-erases 0 :type integer)
   (mouse-mode nil :type (or null (member :normal :button-event :any-event)))
   (mouse-utf8 nil :type boolean)
   (mouse-sgr nil :type boolean)

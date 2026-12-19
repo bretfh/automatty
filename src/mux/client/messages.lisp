@@ -8,12 +8,13 @@
      (destructuring-bind (name rows cols &rest more) (rest form)
        (declare (ignore name more))
        (setf (client-greeted client) t)
-       (client-fit client rows cols)
-       (host-write client tty:+blanked+)))
+       (client-fit client rows cols)))
     (:frame
      (destructuring-bind (said faces) (rest form)
        (decode-runs-into-screen (client-from client) said faces)
-       (setf (client-dirty client) t)))
+       ;; The cursor following a hello commits the first frame, even if
+       ;; the transport split it over several reads.
+       (when (client-shown client) (setf (client-dirty client) t))))
     (:cursor
      (destructuring-bind (y x visible style) (rest form)
        (let ((screen (client-from client)))

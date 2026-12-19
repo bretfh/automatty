@@ -103,6 +103,8 @@
   (kept 0 :type fixnum)
   (written-at 0 :type integer)
   (synced-at 0 :type integer)
+  (shown-erases 0 :type integer)
+  (repaint-due 0 :type integer)
   (echoed 0 :type integer))
 
 (defun pane-roll-pulse (pane now state)
@@ -400,7 +402,9 @@ made now takes the next."
   (let* ((term (or (pane-cover pane) (pane-term pane)))
          (last (pane-shown pane))
          (screen (tty:snapshot-screen term (and last (shown-screen last)))))
-    (setf (pane-shown pane)
+    (setf (pane-shown-erases pane) (term:term-display-erases (pane-term pane))
+          (pane-repaint-due pane) 0
+          (pane-shown pane)
           (%make-shown :screen screen
                        :at (monotonic-ns)
                        :echoed (pane-echoed pane)
@@ -440,9 +444,22 @@ made now takes the next."
          +sync-patience+)
       (setf (pane-synced-at pane) 0)))
 
+(defparameter +repaint-grace+ 8000000
+  "After a display erase, allow up to 8 ms for the next write of a repaint.")
+
+(defun pane-redraw-due (pane)
+  ;; A program can clear, print its header, then write the body in another
+  ;; system call. Keep showing the previous snapshot in the meantime.
+  ;; Set the deadline once so even a continuous redraw cannot postpone it.
+  (when (and (zerop (pane-repaint-due pane))
+             (/= (pane-shown-erases pane) (term:term-display-erases (pane-term pane))))
+    (setf (pane-repaint-due pane) (+ (monotonic-ns) +repaint-grace+)))
+  (pane-repaint-due pane))
+
 (defun pane-show-due (pane)
   (let ((shown (pane-shown pane)))
     (max (pane-sync-due pane)
+         (pane-redraw-due pane)
          (if (> (pane-echoed pane) (shown-echoed shown))
              (shown-at shown)
              (+ (shown-at shown) (pane-gap pane))))))
