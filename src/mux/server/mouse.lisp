@@ -8,8 +8,7 @@ the click: the toggle on the search bar cycles which prompt it opens, another
 bar button tells WATCHER, the one who clicked, to run what it is for, and a
 pane becomes the focus. A geometry from before the first draw, or a click that
 landed on a rule, does nothing."
-  (let ((hit (let ((tree (watcher-geometry watcher)))
-               (and tree (atty/ui:under tree y x)))))
+  (let ((hit (region-at watcher x y)))
     (cond
       ((and (typep hit 'bar-button) (eq (bar-button-runs hit) :cycle-search-kind))
        (setf (watcher-field-kind watcher)
@@ -23,8 +22,11 @@ landed on a rule, does nothing."
        (setf (watcher-focus watcher) (view-pane hit))))))
 
 (defun region-at (watcher x y)
-  (let ((tree (watcher-geometry watcher)))
-    (and x y tree (atty/ui:under tree y x))))
+  (let ((tree (watcher-geometry watcher))
+        (nav (watcher-navigation watcher)))
+    (and x y (if (and nav (= y (atty/ui:top nav)))
+                 (atty/ui:under nav y x)
+                 (and tree (atty/ui:under tree y x))))))
 
 (defun pane-at (watcher x y)
   "The pane whose view, scrollbar or chip is at (X, Y), and which of them it is."

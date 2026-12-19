@@ -265,7 +265,9 @@ what it says; on the field, nothing."
                  ((and (consp runs) (eq :pick (first runs)))
                   (setf (prompt-index p) (second runs))
                   (prompt-accept))
-                 ((stringp runs)
+                 ;; A palette tab replaces this prompt. Its own Run, Close
+                 ;; and alternate actions still need the prompt on the stack.
+                 ((and (stringp runs) (find runs +palette-kinds+ :key #'third :test #'equal))
                   (close-overlay p *client*)
                   (run-command runs *client*))
                  (t (handle-button p runs *client*))))))

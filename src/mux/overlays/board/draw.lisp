@@ -232,6 +232,14 @@ when it is quiet and quiet lanes are folded and the cursor is not in it."
 ;;; The pulses, rolled up: a pane's cells are the server's; a window is its
 ;;; panes together, a session its windows, the server its sessions.
 
+(defun board-pair (back previous forward next label)
+  "Give each direction its own hit area, including the space between them."
+  (atty/ui:row :spacing 0
+               (bar-button previous (atty/ui:label (format nil " ~A " back) :face :key-hint))
+               (bar-button next (atty/ui:row :spacing 0
+                                             (atty/ui:label forward :face :key-hint)
+                                             (atty/ui:label (format nil " ~A  " label) :face :quiet)))))
+
 (defun lane-foot (b watcher session x0 wide folded)
   "The row that closes a lane: its rail, where the view is, and on the
 cursor's lane what can be pressed here. Answers the tree and the rail."
@@ -248,9 +256,12 @@ cursor's lane what can be pressed here. Answers the tree and the rail."
                      (t (let ((from (min (1- n) (floor x0 (1+ cw))))
                               (to (min (1- n) (floor (+ x0 wide -2) (1+ cw)))))
                           (format nil "windows ~D–~D of ~D" (1+ from) (1+ to) n)))))
-         (keys (and cursor (hints 'switchboard-mode "← →" "window" 'switchboard-new-window "new window"
-                                  'switchboard-rename "rename"
-                                  'switchboard-fold (if folded "unfold" "fold")))))
+         (keys (and cursor
+                    (atty/ui:row :spacing 0
+                                 (when (and (> n 1) (not folded))
+                                   (board-pair "←" "switchboard left" "→" "switchboard right" "window"))
+                                 (hints 'switchboard-mode 'switchboard-new-window "new window"
+                                        'switchboard-rename "rename" 'switchboard-fold (if folded "unfold" "fold"))))))
     (values (foot r text keys) r)))
 
 (defun lane-strip (b watcher session width height)
@@ -372,7 +383,7 @@ clients, in ROOM rows."
             (unless tree-only
               (list (section "servers")
                     (side-row "◉"
-                              (atty/ui:label (or *server-name* "default") :face :strong)
+                              (atty/ui:label (truncate-string (server-name) +side-name+) :face :strong)
                               (spark (server-cells watcher sessions))
                               (atty/ui:label (format nil "~Dw" windows) :face :quiet))
                     (atty/ui:label "")))
@@ -406,7 +417,7 @@ clients, in ROOM rows."
       (band (list (atty/ui:label " ")
                   (squeezed
                    (atty/ui:row :spacing 0
-                                (path '(:quiet "default") (first place)
+                                (path (list :quiet (server-name)) (first place)
                                       (format nil "~D~@[ ~A~]" (second place) (or (and window (second window)) (getf row :window-name)))
                                       (format nil "~D ~A" (1+ (or (getf row :at) 0)) (row-name row))
                                       (list :quiet (format nil "· ~A" (or (getf row :kind) ""))))
@@ -427,14 +438,27 @@ clients, in ROOM rows."
                                            :face :quiet))))
             :ground :bg-alt)))))
 
-(defun board-footer-hints (b)
-  "The keys that work anywhere on the board, for its footer. The lane's keys
-are on the lane's foot and the card's on the card."
-  (if (eq :one (board-zoom b))
-      (hints 'switchboard-mode "↑↓" "session" 'switchboard-next-blocked "next ▲" 'switchboard-zoom-out "every session"
-             'switchboard-filter "filter" 'switchboard-toggle-side "side pane")
-    (hints 'switchboard-mode "↑↓" "session" 'switchboard-next-blocked "next ▲" "- +" "zoom"
-           'switchboard-filter "filter" 'switchboard-toggle-side "side pane")))
+(defun board-footer-hints (b watcher)
+  (let* ((sessions (board-sessions b watcher))
+         (width (- (watcher-cols watcher) (chrome-left watcher)))
+         (room (- width (if (and +desk+ (watcher-session watcher)) 14 23))))
+    (cond
+      ((board-filtering b) (atty/ui:label " Filter sessions below" :face :quiet))
+      ((board-composing b) (atty/ui:label " Write your prompt below" :face :quiet))
+      (t
+       (atty/ui:row :spacing 0
+                    (when (and (rest sessions) (>= room 46))
+                      (board-pair "↑" "switchboard up" "↓" "switchboard down" "session"))
+                    (when (and sessions (>= room 30))
+                      (ecase (board-zoom b)
+                        (:cards (board-pair "-" "switchboard zoom out" "+" "switchboard zoom in" "zoom"))
+                        (:one (hint "-" "windows" :runs "switchboard zoom out"))
+                        (:overview (hint "+" "windows" :runs "switchboard zoom in"))))
+                    (hints 'switchboard-mode 'switchboard-filter "filter")
+                    (when sessions (hints 'switchboard-mode 'switchboard-goto "Open"))
+                    (when (and (>= room 58)
+                               (some (lambda (row) (eq :blocked (row-state row))) (pane-rows-of watcher)))
+                      (hints 'switchboard-mode 'switchboard-next-blocked "next ▲")))))))
 
 ;;; Drawing. The side pane, the header, the status and the footer are laid
 ;;; in place. Each lane's strip is drawn whole on a sheet of its own and the
@@ -497,10 +521,14 @@ card to be in sight."
                         :initial-value '(0 0 0 0)))
         (n-windows (loop :for s :in sessions :sum (length (windows-of watcher s)))))
     (destructuring-bind (asking working idle other) counts
-                        (header-band "switchboard"
+                        (header-band (if +desk+ "Switchboard" "switchboard")
                                      :path (atty/ui:row :spacing 0
+                                                        (when (plusp (length (board-query b)))
+                                                          (bar-button '(:filter)
+                                                                      (atty/ui:label (format nil "filter ~A · " (truncate-string (board-query b) 16))
+                                                                                     :face :key-hint)))
                                                         (atty/ui:label "server " :face :quiet)
-                                                        (atty/ui:label "default" :face :strong)
+                                                        (atty/ui:label (server-name) :face :strong)
                                                         (atty/ui:label (format nil " · ~D session~:P · ~D window~:P · ~D pane~:P    "
                                                                                (length sessions) n-windows (length (pane-rows-of watcher)))
                                                                        :face :quiet)
@@ -508,7 +536,8 @@ card to be in sight."
                                                         (atty/ui:label (if (plusp working) (format nil "◐ ~D working  " working) "") :face :state-working)
                                                         (atty/ui:label (if (plusp idle) (format nil "○ ~D idle  " idle) "") :face :state-idle)
                                                         (atty/ui:label (if (plusp other) (format nil "· ~D other" other) "") :face :quiet))
-                                     :right (list (bar-button '(:side) (atty/ui:label "\\ side pane" :face :quiet))
+                                     :right (list (when (>= (- (watcher-cols watcher) (chrome-left watcher)) +side-from+)
+                                                    (bar-button '(:side) (atty/ui:label (if (board-side b) "\\ Hide side pane" "\\ Show side pane") :face :key-hint)))
                                                   (atty/ui:label "  ")
                                                   (atty/ui:label (ecase (board-zoom b) (:overview "sessions") (:cards "windows") (:one "one session"))
                                                                  :face :quiet))))))
@@ -602,9 +631,12 @@ newest first."
                  (push (list :rail-v r (+ left wide) area-top room) regions))
                ;; the status and the footer
                (push (list :tree (draw-in (board-status b watcher) screen from (- foot 2) cols (1- foot))) regions)
-               (push (list :tree (draw-in (footer-band (board-footer-hints b)
-                                                       :right (list (hint "?" "keys" :runs "describe mode")
-                                                                    (hint "Esc" "close" :runs :close)))
+               (push (list :tree (draw-in (footer-band (board-footer-hints b watcher)
+                                                       :right (list (unless (or (board-filtering b) (board-composing b)
+                                                                                (and +desk+ (watcher-session watcher)))
+                                                                      (hint "?" "keys" :runs "describe mode"))
+                                                                    (unless (or (board-filtering b) (board-composing b))
+                                                                      (hint "Esc" "close" :runs :close))))
                                           screen from (1- foot) cols foot))
                      regions)
                (setf (board-regions b) (if (plusp side) (cons (list :side side-left area-top side room) regions) regions)
@@ -615,10 +647,12 @@ newest first."
            (cond ((board-composing b)
                   (list (format nil "prompt ~D" (length (board-targets b *client*)))
                         (board-composing b)
-                        (atty/ui:row :spacing 0 (hint "↵" "send") (hint "Esc" "cancel"))))
+                        (atty/ui:row :spacing 0 (hint "↵" "send" :runs "switchboard typed")
+                                     (hint "Esc" "cancel" :runs "switchboard cancel typing"))))
                  ((board-filtering b)
                   (list "filter" (board-query b)
-                        (atty/ui:row :spacing 0 (hint "↵" "keep") (hint "Esc" "clear"))))))
+                        (atty/ui:row :spacing 0 (hint "↵" "keep" :runs "switchboard typed")
+                                     (hint "Esc" "clear" :runs "switchboard cancel typing"))))))
 
 (defmethod overlay-rail-cursor ((b board))
            (first (board-place b *client*)))

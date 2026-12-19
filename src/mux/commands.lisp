@@ -264,6 +264,14 @@ windows), the window shown being WATCHER's."
   (loop :for mod :in '(:shift :meta :ctrl)
         :when (getf *mouse-event* mod) :collect mod))
 
+(defcommand (field-click :unlisted) ()
+  "While entering text only the field's visible buttons are live."
+  (let* ((field (watcher-field *client*))
+         (hit (and field *mouse-position*
+                   (button-at field (cdr *mouse-position*) (car *mouse-position*)))))
+    (when hit
+      (handle-button (first (watcher-overlays *client*)) (bar-button-runs hit) *client*))))
+
 (defun pointer (what)
   (let ((button (or (getf *mouse-event* :button) :left)))
     (unless (and (eq what :press) (eq button :left)

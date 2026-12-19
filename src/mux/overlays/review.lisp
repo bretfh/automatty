@@ -146,8 +146,15 @@
                                  (queue-preview watcher row)
                                  (atty/ui:rule :upright t :face :card)
                                  (review-controls q row side body-height))))
-     :hints (hints 'review-mode "↑↓" "Question" "1-9" "Choose" 'review-send "Send"
-                   'review-filter "Filter" 'queue-sort "Sort" 'queue-read "Read" 'queue-all-sessions "Scope"))))
+     :keys (not +desk+)
+     :hints (atty/ui:row :spacing 0
+                         (when (rest rows)
+                           (atty/ui:row :spacing 0
+                                        (hint "↑" "Previous" :runs "review previous")
+                                        (hint "↓" "Next" :runs "review next")))
+                         (hints 'review-mode 'review-filter "Filter" 'queue-all-sessions "Scope")
+                         (when (rest rows) (hints 'review-mode 'queue-sort "Sort"))
+                         (when row (hints 'review-mode 'queue-read "Read"))))))
 
 (defmethod draw-overlay ((q review) screen)
   (let* ((rows (tty:screen-height screen))

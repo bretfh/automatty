@@ -312,6 +312,10 @@ thumb was taken hold of when it was the thumb, else nil."
 
 (defun board-handle-button (b runs watcher)
   "What a button on the board means."
+  ;; Only board-specific actions carry a list of arguments. Shared controls
+  ;; send command names, callbacks or :close, just like other overlays.
+  (unless (consp runs)
+    (return-from board-handle-button (handle-button b runs watcher)))
   (destructuring-bind (what &rest it) runs
     (case what
       (:cursor
@@ -330,14 +334,15 @@ thumb was taken hold of when it was the thumb, else nil."
       (:filter (let ((*client* watcher)) (switchboard-filter)))
       (:new-window (let ((session (session-named (watcher-server watcher) (first it))))
                      (when session (add-window-in session))))
-      (t (handle-button b runs watcher)))))
+      (t nil))))
 
 (defcommand (switchboard-click :unlisted) ()
   "a click on a card or a row puts the cursor there, and on the cursor goes
 there; on an answer, answers; on a control, does what it says; on a rail,
 slides"
   (let* ((b (current-board))
-         (hit (and b *mouse-position* (board-hit b (car *mouse-position*) (cdr *mouse-position*)))))
+         (hit (and b *mouse-position* (not (desk-chrome-click))
+                   (board-hit b (car *mouse-position*) (cdr *mouse-position*)))))
     (setf (board-held b) nil)
     (when hit
       (ecase (first hit)
@@ -500,6 +505,8 @@ slides"
 (atty/mode:define-key 'switchboard-mode "S-wheel-up"   #'switchboard-wheel-left)
 
 (atty/mode:define-key 'switchboard-mode "S-wheel-down" #'switchboard-wheel-right)
+
+(atty/mode:define-key 'board-type-mode "mouse-1" #'field-click)
 
 (atty/mode:define-key 'board-type-mode "RET"    #'switchboard-typed)
 

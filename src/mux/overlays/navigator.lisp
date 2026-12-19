@@ -93,12 +93,17 @@
       (setf (navigator-laid nav)
             (draw-overlay-tree
              (overlay-tree
-              :title "Panes" :path (atty/ui:label (if row (row-path row) "Sessions") :face :quiet)
-              :right (keycap "w" "Switchboard" :runs "navigator board")
+              :title "Panes · Preview" :path (atty/ui:label (if row (row-path row) "Sessions") :face :quiet)
+              :right (unless +desk+ (keycap "w" "Switchboard" :runs "navigator board"))
               :body (atty/ui:row :align :stretch :expand 1 :spacing 0
                                  rail (atty/ui:rule :upright t :face :card)
                                  (navigator-preview nav watcher row))
-              :hints (hints 'navigator-mode "↑↓" "Preview" 'navigator-open "Open" 'navigator-review "Review"))
+              :keys (not +desk+)
+              :hints (atty/ui:row :spacing 0
+                                  (hint "↑" "Previous" :runs "navigator previous")
+                                  (hint "↓" "Next" :runs "navigator next")
+                                  (hints 'navigator-mode 'navigator-open (if row "Open" "Fold/unfold")
+                                         'navigator-review "Review")))
              watcher screen)))))
 
 (defun current-navigator ()
@@ -114,18 +119,24 @@
 (defcommand (navigator-next :unlisted) () (navigator-step 1))
 (defcommand (navigator-previous :unlisted) () (navigator-step -1))
 (defcommand (navigator-close :unlisted) () (pop-overlay *client* (current-navigator)))
-(defun desk-overlay-click (top)
-  "An exposed desk control leaves the preview before running its action."
+(defun desk-chrome-click ()
+  "Only exposed desk controls are live over a full-screen view. Never
+forward a click in a preview to the terminal underneath."
   (let ((x (car *mouse-position*)) (y (cdr *mouse-position*)))
-    (if (and +desk+ (or (< y (chrome-top *client* (watcher-rows *client*)))
-                        (>= y (- (watcher-rows *client*) (chrome-bottom *client*)))
-                        (< x (chrome-left *client*)))
-             (typep (region-at *client* x y) 'bar-button))
-        (progn
-          (pop-overlay *client* top)
-          (when (current-navigator) (navigator-close))
-          (handle-click *client* x y))
-        (overlay-clicked top y x *client*))))
+    (when (and +desk+ (watcher-session *client*) (desk-view-p (watcher-mode *client*)))
+      (cond ((= y (1- (watcher-rows *client*)))
+             (when (watcher-navigation *client*) (handle-click *client* x y))
+             t)
+            ((or (< y (chrome-top *client* (watcher-rows *client*)))
+                 (< x (chrome-left *client*)))
+             (when (typep (region-at *client* x y) 'bar-button)
+               (leave-desk-views *client*)
+               (handle-click *client* x y))
+             t)))))
+
+(defun desk-overlay-click (top)
+  (unless (desk-chrome-click)
+    (overlay-clicked top (cdr *mouse-position*) (car *mouse-position*) *client*)))
 
 (defcommand (navigator-click :unlisted) ()
   (desk-overlay-click (current-navigator)))

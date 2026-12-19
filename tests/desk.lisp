@@ -85,6 +85,51 @@
         (mux::review-stage q row 2)
         (is (null (mux::review-staged q)))))))
 
+(test desk-tab-strip-keeps-neighbours-that-fit
+  (let* ((here (mux::%make-session :name "notes"))
+         (sessions (list (mux::%make-session :name "workshop") here)))
+    (is (= 2 (length (mux::desk-tabs sessions here 19))))
+    (is (= 1 (length (mux::desk-tabs sessions here 18))))))
+
+(test desk-navigation-by-mouse
+  ;; Exercise the drawn cells through the terminal, including the release
+  ;; that arrives in a different mode after a press switches views.
+  (let ((was mux::+desk+))
+    (unwind-protect
+         (progn
+           (setf mux::+desk+ t)
+           (with-server (path :command "/bin/sh" :rows 24 :cols 80)
+             (with-seer (seer path :rows 24 :cols 80)
+               (labels ((await-text (text)
+                          (is-true (pump seer :want text) "Missing ~S in ~A" text (seen seer)))
+                        (click (label result &optional (from 0))
+                          (multiple-value-bind (x y) (where-on seer label :from from)
+                            (unless x (error "Missing ~S in ~A" label (seen seer)))
+                            (click-at seer x y))
+                          (await-text result)))
+                 (await-text "◆ Desk")
+                 (click "Switchboard" "◆ Switchboard" 23)
+                 (click "Keys" "Switchboard keys" 23)
+                 (type-at seer "switchboard zoom in")
+                 ;; Wait for the query itself. The board underneath also
+                 ;; shows a count, and filtering moves the Run button.
+                 (await-text "›  switchboard zoom in")
+                 (click "↵ run" "- windows")
+                 (click "- windows" "+ zoom")
+                 (click "/ filter" "Esc clear")
+                 (click "keep" "◆ Switchboard" 23)
+                 (click "Panes" "Panes · Preview" 23)
+                 (click "Review" "Review queue" 23)
+                 (click "Keys" "Review keys" 23)
+                 (click "C-g close" "◆ Review" 2)
+                 (click "Desk" "◆ Desk" 23)
+                 (click "Switchboard" "◆ Switchboard" 23)
+                 (click "Esc close" "◆ Desk")
+                 (click "Switchboard" "◆ Switchboard" 23)
+                 (click "✕" "◆ Desk")
+                 (click "Commands" "PROMPT" 23)))))
+      (setf mux::+desk+ was))))
+
 (test the-desk-queue-waits-for-confirmation-before-typing
   (let ((script (dialog-script))
         (was mux::+desk+))

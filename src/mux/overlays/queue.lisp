@@ -237,7 +237,8 @@ last thing answered, when there was one."
 (defmethod overlay-field ((q queue))
            (when (queue-filtering q)
              (list "filter" (queue-query q)
-                   (atty/ui:row :spacing 0 (hint "↑↓" "choose") (hint "Esc" "clear")))))
+                   (atty/ui:row :spacing 0 (hint "↵" "keep" :runs "queue accept filter")
+                                (hint "Esc" "clear" :runs "queue clear filter")))))
 
 (defmethod draw-overlay ((q queue) screen)
            (let ((watcher *client*))
@@ -412,6 +413,8 @@ what it says"
 (atty/mode:define-key 'queue-mode "mouse-1-up" #'queue-ignore)
 (atty/mode:define-key 'queue-mode "wheel-up"   #'queue-previous)
 (atty/mode:define-key 'queue-mode "wheel-down" #'queue-next)
+(atty/mode:define-key 'queue-filter-mode "mouse-1" #'field-click)
+
 (atty/mode:define-key 'queue-filter-mode "RET"    #'queue-accept-filter)
 (atty/mode:define-key 'queue-filter-mode "DEL"    #'queue-delete-backward)
 (atty/mode:define-key 'queue-filter-mode "Escape" #'queue-clear-filter)

@@ -96,6 +96,7 @@ command line."
   (pending-since nil)
   (menu nil)
   (menu-full nil)
+  (navigation nil)
   (field nil)
   (partial "" :type string)
   (overlays nil :type list)

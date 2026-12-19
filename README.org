@@ -292,20 +292,30 @@ live.
 
 On the =test-ui= branch, add =(configure :desk t)= to the server's
 =init.lisp= before starting it. The classic layout remains the default.
-The desk starts with session tabs across the top. =C-b T= still toggles
-the session rail. The window picker appears when a session has multiple
-windows.
+The top row names your sessions. Each session owns windows, and a
+window can split into panes. Click a session name to return to its live
+terminals. =C-b T= moves the session list to a rail. The window picker
+appears when a session has multiple windows.
 
-- Click a pane title to focus it. =Zoom= and =Restore= work like =C-b z=.
+The bottom row switches views. The diamond marks the current view.
+=Keys= shows actions for that view. Escape goes back one step, while
+=Desk= returns straight to the live terminals. When entering text, the
+input field takes over the bottom row.
+
+- *Desk* — click a pane title to focus it. =Zoom= and =Restore= work like =C-b z=.
   Drag the separator marked =↔= or =↕=. =Balance= restores equal shares
   in this window. Sizes belong to the view and reset when the split
   layout changes. =Swap= exchanges the focused pane with the next one
   for everyone in the window. Pane numbers change, stable IDs stay put.
-- =C-b W= opens the pane navigator. Click a row or use the arrows or
+- *Panes* (=C-b W=) previews one pane at a time. Click a row or use the arrows or
   wheel to preview. Click a session heading to fold it. =Open= or
-  Return moves focus, Escape leaves it where it was. =C-b w= still
-  opens the full switchboard.
-- Click =Review= on a waiting pane or =C-b N= for the server's queue.
+  Return moves focus. Escape leaves it where it was.
+- *Switchboard* (=C-b w=) shows windows grouped by session. Click a card
+  to select it, then =Open= or click the selected card again to enter it.
+  Click =-= or =+= to change the level of detail. The =filter= control
+  narrows the list. Click =keep= to retain the filter or =clear= to remove it.
+- *Review* (=C-b N=) collects waiting questions. You can also click
+  =Review= on a waiting pane to start with that question.
   Click an option or press its digit to select it, then click =Send=
   or press Return to confirm. Switching questions drops the selection.
   =o= opens the pane for direct input, including prompts without a

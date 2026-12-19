@@ -43,6 +43,21 @@
     (is (search "Esc close" all) "the footer has no keys: ~A" all)
     (is (equal '("todo" 1 1) (mux::board-cursor b))))))
 
+(test board-buttons-accept-shared-actions-and-board-actions
+  (with-board (client server)
+    (let* ((mux:*client* client)
+           (b (mux::open-board client)))
+      (mux::board-handle-button b '(:zoom :overview) client)
+      (is (eq :overview (mux::board-zoom b)))
+      (mux::board-handle-button b "switchboard zoom in" client)
+      (is (eq :cards (mux::board-zoom b)))
+      (mux::board-handle-button b "describe mode" client)
+      (is (mux::prompt-p (first (mux:watcher-overlays client))))
+      (mux::prompt-cancel)
+      (is (eq b (mux::current-board)))
+      (mux::board-handle-button b :close client)
+      (is (null (mux:watcher-overlays client))))))
+
 (test the-switchboard-moves-across-windows-and-down-sessions-and-zooms
   (with-board (client server)
     (let* ((b (mux::%make-board :starting "todo")))
