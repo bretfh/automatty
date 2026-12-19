@@ -145,7 +145,7 @@
 
 (defun look-with-reader (agent term now moved)
   (when (or moved (not (agent-looked agent)))
-    (setf (agent-observation agent) (observe (agent-reader agent) term)
+    (setf (agent-observation agent) (observe (agent-reader agent) term (agent-lines agent))
           (agent-looked agent) t))
   (let ((seen (agent-observation agent)))
     (cond
@@ -240,8 +240,9 @@
         (values (if (agent-moved agent) :busy :quiet) nil))))
 
 (defun screen-blocked-p (term)
-  (loop :for reader :in *readers*
-        :thereis (eq :blocked (getf (observe reader term) :means))))
+  (let ((lines (screen-lines term)))
+    (loop :for reader :in *readers*
+          :thereis (eq :blocked (getf (observe reader term lines) :means)))))
 
 (defun agent-won (agent term)
   (and (agent-reader agent)

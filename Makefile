@@ -118,19 +118,20 @@ latency:
 
 # the program. ./atty is the whole of it: run it, put it on PATH, copy it to
 # another machine. Everything it does is its own argument, not a make target.
-atty: build.lisp atty.asd libatty.asd automatty.asd $(wildcard src/*/*.lisp src/*/*/*.lisp src/*/*/*/*.lisp) $(wildcard readers/*/*/reader.lisp)
-	$(IN) '$(ENV) ATTY_OUT="$$PWD/atty" ATTY_VERSION="$(VERSION)" $(SBCL_BIN) --dynamic-space-size $(HEAP) --no-userinit --eval "(require :asdf)" --non-interactive --load build.lisp'
+ATTY_OUT ?= atty
+$(ATTY_OUT): build.lisp atty.asd libatty.asd automatty.asd $(wildcard src/*/*.lisp src/*/*/*.lisp src/*/*/*/*.lisp) $(wildcard readers/*/*/reader.lisp)
+	$(IN) '$(ENV) ATTY_OUT="$(abspath $(ATTY_OUT))" ATTY_VERSION="$(VERSION)" $(SBCL_BIN) --dynamic-space-size $(HEAP) --no-userinit --eval "(require :asdf)" --non-interactive --load build.lisp'
 
 # the binary as a release carries it: one tarball named for the version and
 # the platform, and the sum to check it by. A tag workflow uploads these.
 release: $(PINNED_SBCL)
-	$(MAKE) -B atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
+	$(MAKE) -B atty ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
 	rm -rf dist
 	mkdir -p dist
 	tar czf dist/atty-$(VERSION)-$(OS)-$(ARCH).tar.gz atty
 	cd dist && $(SHA256) atty-$(VERSION)-$(OS)-$(ARCH).tar.gz > SHA256SUMS
 	@echo "dist/atty-$(VERSION)-$(OS)-$(ARCH).tar.gz"
-	$(if $(filter darwin-arm64,$(OS)-$(ARCH)),$(MAKE) app SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/")
+	$(if $(filter darwin-arm64,$(OS)-$(ARCH)),$(MAKE) app ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/")
 
 APP_ZIP := atty-$(VERSION)-darwin-arm64-app.zip
 
@@ -174,3 +175,32 @@ eval:
 
 clean:
 	rm -rf $(BENCH_DIR) atty dist "$$HOME/.cache/common-lisp/atty"
+
+# Miser runs the dependency-free library from source. Read its serial load
+# order from the first system only, so no ASDF or FiveAM is needed in the VM.
+MISER ?= miser
+REPLAY ?= $(CURDIR)/atty-replay
+TERM_FILES = $(shell sed '/:in-order-to/,$$d' libatty.asd | sed -n 's/.*:file "\([^"]*\)".*/src\/term\/\1.lisp/p')
+TERM_TESTS = $(shell sed -n '/:pathname "tests\/term\/"/,$$p' libatty.asd | sed -n 's/.*:file "\([^"]*\)".*/tests\/term\/\1.lisp/p')
+MISER_TERM = $(MISER) $(foreach file,$(TERM_FILES),-l $(file))
+
+.PHONY: test-portable test-miser miser-replay
+test-portable:
+	$(IN) '$(ENV) $(SBCL) --non-interactive --eval "(asdf:load-system :libatty)" --load tests/term/portable.lisp'
+
+test-miser:
+	$(MISER_TERM) $(foreach file,$(TERM_TESTS),-l $(file)) -e "(libatty/test:run-them)" tests/term/portable.lisp
+
+miser-replay: test-miser
+	REPLAY="$(REPLAY)" $(MISER_TERM) tools/replay.lisp
+
+# The matrix writes JSON to stdout, progress to stderr. SPACE-separated HOSTS
+# runs a subset of the adapters in tests/terminals.py.
+HOSTS ?=
+.PHONY: test-agents test-terminals
+test-agents: $(ATTY_OUT)
+	python3 tests/agents.py "$(ATTY_OUT)"
+
+test-terminals:
+	@$(MAKE) --no-print-directory "$(ATTY_OUT)" >&2
+	@guix shell --no-grafts -m guix/terminals.scm -- python3 tests/terminals.py --atty "$(ATTY_OUT)" $(if $(HOSTS),--hosts $(HOSTS))

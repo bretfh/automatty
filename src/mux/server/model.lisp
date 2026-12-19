@@ -31,7 +31,7 @@ command line."
   "The server a message is being handled by.")
 
 (defvar *caller* nil
-  "The pane a command run from a command line was run in, as ATTY_PANE says.")
+  "Calling pane by server-local :id, or by the initial address on old clients.")
 
 (defvar *caller-directory* nil
   "Where the command line a command was run from was.")
@@ -594,10 +594,10 @@ becomes, rather than letting them go.")
             (watcher-poke w))))))
 
 (defun pane-environment (session pane)
-  "What a program is told about where it is: its address as it starts. A pane
-moved to another window keeps the address it was born with; the server answers
-either."
+  "Keep the initial display address for scripts. A window can be renumbered
+or a session renamed while the process lives, so also pass its server-wide id."
   (list* (format nil "ATTY_PANE=~A" (pane-address-of session pane))
+         (format nil "ATTY_PANE_ID=~D" (pane-id pane))
          (format nil "ATTY_SOCKET=~A" (or (session-socket session) ""))
          (pane-env pane)))
 

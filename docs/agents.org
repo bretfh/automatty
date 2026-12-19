@@ -1,0 +1,73 @@
+#+TITLE: Driving panes
+
+** Pick a target
+
+=atty agent list= returns every pane across every window and session of
+the selected server. The board uses the same rows. A row exists even for a
+plain shell, a pipeline or a program running over SSH. A hidden pane can
+raise a question without a client watching it.
+
+#+begin_src sh
+atty agent list --all-servers --session work --json
+atty -L lab agent list --blocked
+atty -L lab agent explain :42
+atty -L lab read-pane :42
+atty -L lab agent prompt :42 'run the tests'
+atty -L lab agent wait :42 idle --after-prompt
+#+end_src
+
+Use the returned =server= and =id= together. Two daemons can both have a
+pane 42. Replace =lab= and =42= above with values from your inventory.
+=work:1.2= is the second pane of window one today. =:42= tracks that
+server's pane through window removal, moves and session renames. New pane
+processes inherit =ATTY_PANE_ID= and their starting address in =ATTY_PANE=.
+An explicit choice of another server drops the caller identity. Old processes
+with only a starting address still use it. Refresh inventories after a fresh
+server start, since a new server can reuse an id.
+
+** Decide whether to act
+
+| JSON field | What it tells you |
+|------------+-------------------|
+| =state= | Current estimate, including =unknown= |
+| =state_source= | =reader= for a matched screen, =signal= for a program report, =activity= for motion or quiet, =settling= or =unrecognized= when uncertain |
+| =known= | A reader exists or the program has supplied a signal at some point |
+| =version= and =verified= | Detected program version, when available, and whether an exact reader version matched |
+| =turn= | The agent turn counter on this pane |
+| =asks= | The question, detail and numbered options when recognized |
+| =driven_by= and =queued= | Last controlling pane and pending work, when available |
+
+Review the question and the proposed effect before answering. A recognized
+reader can refuse an answer if the visible question has changed. A program
+that explicitly signals blocked without a reader still accepts numeric input.
+=agent answer= reports a refusal with exit 3. =agent act= checks whether
+the action is offered, then looks for an expected screen transition. A
+successful transition cannot establish the result of an external command.
+A prompt acknowledges text accepted by the PTY or its write queue. Enter
+follows after a short delay. A concurrent submission during that delay is
+refused. Observe the subsequent turn before depending on completion.
+
+** Scope across machines
+
+Running SSH in a pane gives the server the outer program's terminal bytes.
+If you attach to a second multiplexer there, its hidden terminals belong to
+that inner server. To list those individually, run the inventory there or
+make its Unix socket available under a unique name in the local runtime
+directory. A socket gives control of the server's shells. Only expose it
+through a trusted connection in a private directory.
+
+=--all-servers= reads existing sockets in =$XDG_RUNTIME_DIR/atty/= or
+=/tmp/atty-UID/=, in name order. It never starts a missing daemon. JSON stays
+a flat array, including =[]= when no rows match. If a socket fails to reply,
+successful rows go to stdout, the failed name goes to stderr, and the command
+exits 1. Check the exit status before treating an empty list as all clear.
+The requests are sequential and each server supplies its own snapshot.
+
+** Follow the code
+
+- [[file:../src/mux/server/declared.lisp][Declarations]] create the missing parts of a workspace.
+- [[file:../src/mux/pane.lisp][The pane owner]] reads the PTY. [[file:../src/term/parser.lisp][libatty]] updates the grid.
+- [[file:../src/agent/agent.lisp][The agent]] combines signals, motion and [[file:../src/agent/reader.lisp][reader observations]].
+- [[file:../src/mux/server/updates.lisp][pane-rows]] supplies the [[file:../src/mux/overlays/panes.lisp][switchboard]], the socket and [[file:../src/mux/agents.lisp][agent list]].
+  [[file:../src/mux/client/cli.lisp][The client]] combines multiple replies and preserves their origins.
+- [[file:../src/mux/server/actions.lisp][Actions]] check the current screen and dispatch input to the pane owner.

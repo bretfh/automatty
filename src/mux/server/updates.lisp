@@ -51,6 +51,14 @@ it has WATCHER's keys."
           :kind (pane-kind pane)
           :state (agent:agent-state agent)
           :known (agent:agent-known-p agent)
+          :state-source (case (first (agent:agent-reason agent))
+                          (:signalled :signal)
+                          (:screen :reader)
+                          (:unrecognized :unrecognized)
+                          (t (if (agent:agent-reader agent) :settling :activity)))
+          :version (agent:agent-version agent)
+          :verified (agent:agent-verified agent)
+          :turn (agent:agent-turn agent)
           :for (agent:agent-for agent now)
           :since-clock (agent:agent-since-clock agent)
           :asks (agent:agent-asks agent nil)
@@ -71,20 +79,19 @@ it has WATCHER's keys."
         :append (mapcar (lambda (p) (cons s p)) (session-panes s))))
 
 (defun pane-rows (server now &optional watcher)
-  (let* ((all (all-panes server))
-         (drivers (mapcar (lambda (it) (pane-driver (cdr it))) all)))
-    (mapcar (lambda (it)
-              ;; a driver names the pane it was started in as ATTY_PANE said
-              ;; then: by window and number now, by id on a pane from before
-              (let ((address (pane-address-of (car it) (cdr it)))
-                    (old (format nil "~A:~D" (session-name (car it)) (pane-id (cdr it)))))
-                (pane-row (car it) (cdr it) now
-                          (loop :for other :in all
-                                :for driver :in drivers
-                                :when (or (equal driver address) (equal driver old))
-                                  :collect (pane-address-of (car other) (cdr other)))
-                          watcher)))
-            all)))
+  ;; Index drivers once. Older log entries name a position or session:id.
+  (let ((all (all-panes server))
+        (drivers (make-hash-table :test 'equal))
+        (driven (make-hash-table :test 'eq)))
+    (loop :for (s . p) :in all :do
+      (setf (gethash (pane-address-of s p) drivers) p
+            (gethash (format nil "~A:~D" (session-name s) (pane-id p)) drivers) p
+            (gethash (format nil ":~D" (pane-id p)) drivers) p))
+    (loop :for (s . p) :in all
+          :for driver := (gethash (pane-driver p) drivers)
+          :when driver :do (push (pane-address-of s p) (gethash driver driven)))
+    (loop :for (s . p) :in all
+          :collect (pane-row s p now (nreverse (gethash p driven)) watcher))))
 
 (defun all-watchers (server)
   (append (server-pending-watchers server)

@@ -5,7 +5,8 @@
 
 (defun bytes-of (string)
   (map 'string #'code-char
-       (sb-ext:string-to-octets string :external-format :utf-8)))
+       #+miser (miser-internal/compiler/tape:utf-8-encode string)
+       #-miser (sb-ext:string-to-octets string :external-format :utf-8)))
 
 (defun decoded (&rest reads)
   (let ((d (term:make-decoder)))

@@ -52,6 +52,7 @@
   (moved-at 0 :type integer)
   (typed-at 0 :type integer)
   (pending-prompt nil)
+  (enter-pending nil)
   (command nil)
   (directory nil)
   (env nil :type list)
@@ -288,7 +289,7 @@ made now takes the next."
       (when (pane-covered pane)
         (setf (pane-covered pane) (+ now +cover-patience+))
         (pane-look-later pane (pane-covered pane)))
-      (pane-send pane (if enter (format nil "~A~C" text #\Return) text)))))
+      (pane-send pane (if enter (format nil "~A~C" text #\Return) text) :utf-8))))
 
 (defun pane-start (pane &key environment woken look watched urgent (gap 0))
   "Run the pane's program on a terminal of its own, the size the pane is now."
@@ -397,22 +398,17 @@ made now takes the next."
     (setf (pane-cover pane) nil
           (pane-covered pane) nil))
   (let* ((term (or (pane-cover pane) (pane-term pane)))
-         (w (term:term-width term))
-         (h (term:term-height term))
-         (screen (tty:make-screen :width w :height h)))
-    (atty/cells:blit (atty/cells:make-cells (tty:screen-grid screen) w h) term 0 0 w h)
-    (setf (tty:screen-cursor-x screen) (term:term-cursor-x term)
-          (tty:screen-cursor-y screen) (term:term-cursor-y term)
-          (tty:screen-cursor-visible screen) (and (term:term-cursor-visible term) t)
-          (tty:screen-cursor-style screen) (term:term-cursor-style term)
-          (pane-shown pane) (%make-shown :screen screen
-                                         :at (monotonic-ns)
-                                         :echoed (pane-echoed pane)
-                                         :history (if (term:term-in-alt-screen term)
-                                                      0
-                                                      (term:term-scrollback-size term))
-                                         :pushed (term:term-scrollback-pushed (pane-term pane))
-                                         :paste (and (term:term-bracketed-paste term) t)))))
+         (last (pane-shown pane))
+         (screen (tty:snapshot-screen term (and last (shown-screen last)))))
+    (setf (pane-shown pane)
+          (%make-shown :screen screen
+                       :at (monotonic-ns)
+                       :echoed (pane-echoed pane)
+                       :history (if (term:term-in-alt-screen term)
+                                    0
+                                    (term:term-scrollback-size term))
+                       :pushed (term:term-scrollback-pushed (pane-term pane))
+                       :paste (and (term:term-bracketed-paste term) t)))))
 
 (defun pane-show-history (pane)
   (let* ((term (pane-term pane))
@@ -632,14 +628,16 @@ that has the whole screen to itself has none: what it draws never scrolls off."
         (setf (pane-out-start pane) 0
               (pane-out-end pane) 0)))))
 
-(declaim (ftype (function (pane string) t) pane-write))
-(defun pane-write (pane said)
+(declaim (ftype (function (pane string &optional symbol) t) pane-write))
+(defun pane-write (pane said &optional (encoding :latin-1))
   (when (and (pane-running pane) (pane-started pane))
-    (on-pane pane (lambda () (pane-send pane said)) :wait nil)))
+    (on-pane pane (lambda () (pane-send pane said encoding)) :wait nil)))
 
-(defun pane-send (pane said)
+(defun pane-send (pane said &optional (encoding :latin-1))
+  "On the owner thread, accept bytes into the PTY or its ordered backlog.
+Keyboard and mouse strings already carry bytes. CLI text needs UTF-8."
   (ignore-errors
-   (let* ((octets (sb-ext:string-to-octets said :external-format :latin-1))
+   (let* ((octets (sb-ext:string-to-octets said :external-format encoding))
           (end (length octets))
           (sent (if (pane-owing-p pane)
                     0
@@ -647,7 +645,8 @@ that has the whole screen to itself has none: what it draws never scrolls off."
      (setf (pane-written-at pane) (monotonic-ns)
            (pane-typed-at pane) (now-ms))
      (when (< sent end)
-       (pane-owe pane octets sent end)))))
+       (pane-owe pane octets sent end))
+     t)))
 
 (defun pane-resize (pane rows cols)
   (on-pane pane (lambda ()

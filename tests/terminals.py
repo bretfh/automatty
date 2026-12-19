@@ -1,0 +1,234 @@
+"""Compare the host PTY, a real atty pane, and the host after a client frame."""
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import shlex
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import traceback
+import tty
+
+# Each adapter takes a trailing argv. Never attach to an existing server.
+HOSTS = {
+    "tmux": ["tmux", "-f", "/dev/null", "-L", "test", "new-session", "-d"],
+    "screen": ["screen", "-c", "screenrc", "-dmS", "test"],
+    "alacritty": ["alacritty", "-e"],
+    "kitty": ["kitty", "--config", "NONE", "-e"],
+    "vte": ["vte-2.91-gtk4", "--"],
+    "wezterm": ["wezterm", "--skip-config", "start", "--always-new-process", "--"],
+    "xterm": ["xterm", "-u8", "-e"],
+    "urxvt": ["urxvt", "-e"],
+    "st": ["st", "-e"],
+    "xfce": ["xfce4-terminal", "--disable-server", "--execute"],
+    "foot": ["foot"],
+    "lxterminal": ["lxterminal", "--no-remote", "-e"],
+    "qterminal": ["qterminal", "-e"],
+}
+HEADLESS = {"tmux", "screen", "foot"}
+CASES = {
+    "absolute": ("\033[3;4H", [3, 4]),
+    "relative": ("\033[4;4H\033[2A\033[3C", [2, 7]),
+    "sgr": ("\033[2;1H\033[31mred\033[0m", [2, 4]),
+    "wide": ("\033[3;1H中!", [3, 4]),
+    "combining": ("\033[4;1He\u0301!", [4, 3]),
+    "restore": ("\033[3;2H\0337\033[1;1H\0338", [3, 2]),
+    "alternate": ("\033[4;3H\033[?1049h\033[1;1H\033[?1049l", [4, 3]),
+    "erase": ("\033[2;5H\033[2K", [2, 5]),
+}
+SCRIPT = [sys.executable, str(Path(__file__).resolve())]
+
+
+def cursor(text=""):
+    os.write(1, text.encode() + b"\033[6n")
+    data = b""
+    until = time.monotonic() + 0.8
+    while time.monotonic() < until and select.select([0], [], [], 0.8)[0]:
+        data += os.read(0, 256)
+        match = re.search(rb"\033\[(\d+);(\d+)R", data)
+        if match:
+            return [int(v) for v in match.groups()]
+    return None
+
+
+def probe():
+    return {name: cursor(text) for name, (text, _) in CASES.items()}
+
+
+def pane(root):
+    tty.setraw(0)
+    result = probe()
+    (root / "pane").write_text(json.dumps(result))
+    os.write(1, b"\033[2J\033[1;1HATTYBEG")
+    for _ in range(100):
+        if (root / "next").exists():
+            break
+        time.sleep(0.05)
+    os.write(1, b"\033[3;4HATTYEND")
+    for _ in range(100):
+        if (root / "done").exists():
+            break
+        time.sleep(0.05)
+
+
+def relay(root, binary):
+    # Give the actual client its own controlling tty. Forward its output to
+    # the host, then ask the *host* where the last pane frame left its cursor.
+    size = termios.tcgetwinsize(0)
+    pid, master = pty.fork()
+    if pid == 0:
+        termios.tcsetwinsize(0, size)
+        os.execv(binary, [binary, "run", "test", "exec " + shlex.join(SCRIPT + ["pane", str(root)])])
+    frame = b""
+    start = None
+    try:
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            ready = select.select([master, 0], [], [], 0.12)[0]
+            if not ready:
+                # The surrounding rail and bar depend on terminal dimensions.
+                # Both markers are seven cells, so compare their displacement.
+                if start is None and b"ATTYBEG" in frame:
+                    start = cursor()
+                    if not start:
+                        raise TimeoutError("no host cursor report")
+                    (root / "next").touch()
+                elif start and b"ATTYEND" in frame:
+                    end = cursor()
+                    return [b - a for a, b in zip(start, end)] if end else None
+            if master in ready:
+                chunk = os.read(master, 65536)
+                if not chunk:
+                    break
+                frame = (frame + chunk)[-65536:]
+                while chunk:
+                    chunk = chunk[os.write(1, chunk):]
+            if 0 in ready:
+                os.write(master, os.read(0, 4096))
+        raise TimeoutError("client frame missing")
+    finally:
+        (root / "done").touch()
+        os.close(master)
+        os.waitpid(pid, 0)
+
+
+def host(root, binary):
+    saved = termios.tcgetattr(0)
+    result = {"term": os.getenv("TERM"), "size": termios.tcgetwinsize(0)}
+    try:
+        tty.setraw(0)
+        result["native"] = probe()
+        result["frame"] = relay(root, binary)
+        result["nested"] = json.loads((root / "pane").read_text())
+    except Exception:
+        result["error"] = traceback.format_exc()
+    finally:
+        termios.tcsetattr(0, termios.TCSANOW, saved)
+        (root / "out.tmp").write_text(json.dumps(result))
+        (root / "out.tmp").rename(root / "out")
+
+
+@contextlib.contextmanager
+def display(root):
+    # A private X server. FamilyWild and an empty display number allow
+    # Xvfb to pick a free number after reading this single-use cookie.
+    auth = root / "Xauthority"
+    fields = [b"", b"", b"MIT-MAGIC-COOKIE-1", os.urandom(16)]
+    auth.write_bytes(b"\xff\xff" + b"".join(struct.pack(">H", len(f)) + f for f in fields))
+    with subprocess.Popen(["Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
+                           "-screen", "0", "1280x800x24"], stdout=subprocess.PIPE) as xvfb:
+        try:
+            if not select.select([xvfb.stdout], [], [], 10)[0]:
+                raise TimeoutError("Xvfb")
+            number = int(xvfb.stdout.readline())
+            yield {"DISPLAY": f":{number}", "XAUTHORITY": str(auth)}
+        finally:
+            xvfb.terminate()
+
+
+def run(name, root, binary, x11):
+    root.mkdir(mode=0o700)
+    adapter = HOSTS[name]
+    if not shutil.which(adapter[0]):
+        return {"error": f"missing {adapter[0]}"}
+    config = root / "config/atty"
+    config.mkdir(parents=True)
+    (config / "init.lisp").write_text("(configure :check-for-updates nil)\n")
+    env = {k: v for k, v in os.environ.items() if k.startswith(("GUIX_", "FONTCONFIG_"))
+           or k in ("PATH", "XDG_DATA_DIRS", "TERMINFO_DIRS", "LOCPATH")}
+    env.update(HOME=str(root), XDG_RUNTIME_DIR=str(root), XDG_STATE_HOME=str(root / "state"),
+               XDG_CONFIG_HOME=str(root / "config"), LANG="C.UTF-8", SHELL="/bin/sh",
+               TMUX_TMPDIR=str(root), SCREENDIR=str(root), LIBGL_ALWAYS_SOFTWARE="1", **x11)
+    if name == "screen":
+        (root / "screenrc").write_text("altscreen on\n")
+    if name == "foot":
+        env.update(WLR_BACKENDS="headless", WLR_RENDERER="pixman")
+        adapter = ["cage", "--"] + adapter
+    command = adapter + SCRIPT + ["host", str(root), binary]
+    with open(root / "log", "wb") as log, subprocess.Popen(
+            command, cwd=root, env=env, stdout=log, stderr=log, start_new_session=True) as proc:
+        try:
+            for _ in range(500):
+                if (root / "out").exists():
+                    break
+                if proc.poll() not in (None, 0):
+                    break
+                time.sleep(0.05)
+        finally:
+            subprocess.run([binary, "stop-server"], cwd=root, env=env, timeout=5,
+                           stdout=log, stderr=log)
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGTERM)
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+    if not (root / "out").exists():
+        return {"error": "no probe report", "log": (root / "log").read_text(errors="replace")[-800:]}
+    result = json.loads((root / "out").read_text())
+    result["executable"] = os.path.realpath(shutil.which(HOSTS[name][0]))
+    for side in ("native", "nested"):
+        result[side + "_failures"] = [key for key, (_, want) in CASES.items()
+                                      if result.get(side, {}).get(key) != want]
+    result["pass"] = (not result.get("error") and not result["native_failures"]
+                      and not result["nested_failures"] and result.get("frame") == [2, 3])
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--atty", default="./atty")
+    parser.add_argument("--hosts", nargs="+", choices=HOSTS, default=list(HOSTS))
+    args = parser.parse_args()
+    binary = str(Path(args.atty).resolve(strict=True))
+    results = {}
+    with tempfile.TemporaryDirectory(prefix="atm-") as temp, contextlib.ExitStack() as stack:
+        root = Path(temp)
+        x11 = stack.enter_context(display(root)) if set(args.hosts) - HEADLESS else {}
+        for name in args.hosts:
+            try:
+                results[name] = run(name, root / name, binary, {} if name in HEADLESS else x11)
+            except Exception:
+                results[name] = {"error": traceback.format_exc()}
+            print(name, "PASS" if results[name].get("pass") else "FAIL", file=sys.stderr)
+    print(json.dumps(results, indent=2, ensure_ascii=False))
+    return int(not all(r.get("pass") for r in results.values()))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["host"]:
+        host(Path(sys.argv[2]), sys.argv[3])
+    elif sys.argv[1:2] == ["pane"]:
+        pane(Path(sys.argv[2]))
+    else:
+        sys.exit(main())

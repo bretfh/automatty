@@ -10,7 +10,9 @@
   "The pane ADDRESS names, by numbers or by names, and its session. A pane named
 alone is looked for in the caller's session first."
   (multiple-value-bind (name id window n) (parse-pane-address address)
-    (let* ((here (and *caller* (ignore-errors (values (parse-pane-address *caller*)))))
+    (let* ((here (and *caller*
+                      (let ((s (nth-value 1 (pane-by-address server *caller*))))
+                        (and s (session-name s)))))
            (found (loop :for session :in (server-sessions server)
                         :append (loop :for w :in (session-windows session)
                                       :for k :from 1
@@ -33,8 +35,11 @@ alone is looked for in the caller's session first."
 
 (defcommand (agent-list :unlisted) (&rest args)
   "every pane, what it is and what it is doing: [--blocked] [--session <name>] [--json]"
-  (let* ((rows (pane-rows (here-server) (now-ms)))
-         (rows (if (flag-p args "--blocked")
+  (print-agent-list (pane-rows (here-server) (now-ms)) args))
+
+(defun print-agent-list (rows args &key qualified)
+  "One renderer for the server command and client-side inventory."
+  (let* ((rows (if (flag-p args "--blocked")
                    (remove-if-not (lambda (r) (eq :blocked (getf r :state))) rows)
                    rows))
          (rows (let ((only (option-value args "--session")))
@@ -45,6 +50,12 @@ alone is looked for in the caller's session first."
       ((flag-p args "--json")
        (to-json (mapcar (lambda (r)
                           (list :address (row-address r)
+                                :server (or (getf r :server) (file-namestring (server-path (here-server))))
+                                :known (if (getf r :known) t :json-false)
+                                :state-source (getf r :state-source)
+                                :version (getf r :version)
+                                :verified (if (getf r :verified) t :json-false)
+                                :turn (getf r :turn)
                                 :session (getf r :session) :id (getf r :id)
                                 :window (getf r :window) :window-name (getf r :window-name)
                                 :name (getf r :name) :says (getf r :says) :kind (getf r :kind)
@@ -66,7 +77,10 @@ alone is looked for in the caller's session first."
        (terpri))
       ((null rows) (format t "~&nothing is running~%"))
       (t
-       (let* ((addresses (mapcar #'row-address rows))
+       (let* ((addresses (loop :for r :in rows :collect
+                                (if qualified
+                                    (format nil "~A  ~A" (getf r :server) (row-address r))
+                                    (row-address r))))
               (names (mapcar (lambda (r) (or (getf r :name) "-")) rows))
               (wa (reduce #'max addresses :key #'length))
               (wn (reduce #'max names :key #'length))
@@ -167,7 +181,7 @@ alone is looked for in the caller's session first."
   (multiple-value-bind (pane) (address-pane address)
     (let ((text (unescape keys)))
       (pane-push-log pane (now-ms) (actor-of *client* *caller*) :say (summarize-text text))
-      (pane-write pane text))))
+      (pane-write pane text :utf-8))))
 
 (defcommand (agent-signal :unlisted) (state)
   "from inside a pane: what its program is doing, working, blocked or idle"

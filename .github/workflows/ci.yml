@@ -15,8 +15,22 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: make FOREIGN=1 sbcl && make -s sbcl-bin >> "$GITHUB_PATH"
       - run: make FOREIGN=1 deps
       - run: make FOREIGN=1 test
       - run: make FOREIGN=1 test-term
+      - run: make FOREIGN=1 test-portable
       - run: make FOREIGN=1 atty && ./atty version
+      - run: ./atty readers verify
+      - run: python3 tests/agents.py ./atty
+      - name: Archive the tested CLI with executable permissions
+        if: github.ref == 'refs/heads/main'
+        run: tar czf "atty-$(uname -s)-$(uname -m).tar.gz" atty
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: atty-${{ matrix.os }}
+          path: atty-*.tar.gz
+          if-no-files-found: error

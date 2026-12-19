@@ -157,12 +157,22 @@ path."
     (mapcar (lambda (row) (cons path row))
             (second (find :agents said :key #'first)))))
 
+(defun server-pane-id (address)
+  "The numeric part of :ID, independent of session and window names."
+  (and (stringp address) (> (length address) 1) (char= #\: (char address 0))
+       (every #'digit-char-p (subseq address 1))
+       (parse-integer address :start 1)))
+
 (defun caller-pane ()
-  "The pane this is running in, as ATTY_PANE says, or nil outside one. It goes
-last in what an agent verb sends, so a server from before it is not bothered by
-it, and the pane that was acted on can say who by."
-  (let ((pane (sb-ext:posix-getenv "ATTY_PANE")))
-    (and pane (plusp (length pane)) pane)))
+  "Prefer a server-local id to the inherited position. Never carry one
+server's identity into an explicit invocation on another server."
+  (let ((socket (sb-ext:posix-getenv "ATTY_SOCKET"))
+        (id (sb-ext:posix-getenv "ATTY_PANE_ID"))
+        (pane (sb-ext:posix-getenv "ATTY_PANE")))
+    (when (or (null socket) (equal socket "") (equal socket (server-socket-path)))
+      (cond ((and id (plusp (length id)) (every #'digit-char-p id))
+             (concatenate 'string ":" id))
+            ((and pane (plusp (length pane))) pane)))))
 
 (defvar *successor* nil
   "Where the server said its next one would be, when it said it was

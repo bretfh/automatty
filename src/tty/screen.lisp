@@ -26,6 +26,30 @@
 (defun screen-row (screen y)
   (the term:row (svref (screen-grid screen) y)))
 
+(defun snapshot-screen (term previous)
+  "Publish a read-only screen. Share unchanged rows only with an immutable
+previous snapshot, never with the terminal that will receive the next write."
+  (let* ((width (term:term-width term))
+         (height (term:term-height term))
+         (grid (make-array height))
+         (reuse (and previous (= width (screen-width previous))
+                     (= height (screen-height previous)))))
+    (dotimes (y height)
+      (let ((from (term:term-grid-row term y))
+            (old (and reuse (screen-row previous y))))
+        (setf (svref grid y)
+              (if (and old (string= (term:row-chars from) (term:row-chars old))
+                       (not (mismatch (term:row-faces from) (term:row-faces old) :test #'eq)))
+                  old
+                  (let ((row (term:make-row width)))
+                    (replace (term:row-chars row) (term:row-chars from))
+                    (replace (term:row-faces row) (term:row-faces from))
+                    row)))))
+    (%make-screen :width width :height height :grid grid
+                  :cursor-x (term:term-cursor-x term) :cursor-y (term:term-cursor-y term)
+                  :cursor-visible (and (term:term-cursor-visible term) t)
+                  :cursor-style (term:term-cursor-style term))))
+
 (defun screen-resize (screen width height)
   (setf (screen-width screen) width
         (screen-height screen) height

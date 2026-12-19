@@ -1,79 +1,129 @@
 #+TITLE: automatty
 
-automatty is both a library for terminal emulation and a terminal emulator and
-multiplexer built on top of it. The command is =atty=.
+Automatty runs a terminal for every pane and keeps watching when you detach.
+You can leave a coding agent in one session, a test suite in another and an
+SSH connection in a third. Press =C-b w= for the whole server, =C-b N= for
+the questions waiting on you, or =C-b a= to jump to the oldest one.
 
-*libatty* is an implementation of the VT100 protocol plus a growing set of
-others to serve modern needs. It provides an abstract model that parses what
-a program writes to a pty and keeps a grid of cells and faces, and turns
-input into the bytes a terminal would send.
+** Drive the same panes from a shell
 
-*atty* is a terminal emulator and multiplexer built on top of libatty. It can
-manage several sessions at a time, each maintaining a tree of windows and
-panes from a server, so a client can attach, switch, or detach, and come
-back later with its layout and state intact.
+#+begin_src sh
+atty agent spawn work --name impl -- codex
+atty agent spawn work --new-window --name tests -- sh
+atty agent list                         # every session, including hidden windows
+atty read-pane impl                     # the grid the program actually drew
+atty agent explain impl                 # which rule matched
+atty agent list --blocked --json        # questions and choices for a script
+atty agent list --all-servers --json    # combine named server sockets here
+#+end_src
 
-The server also knows what the program in each pane is doing. It holds every
-pane as a grid of cells, not a stream of bytes, so it can tell a coding agent's
-prompt box from its permission dialog from its spinner, and it says so on the
-bar and over the socket. =atty agent list= names every pane and whether it is
-idle, working or blocked. =wait= blocks until one is. =atty read-pane= answers
-what is on its screen, as text. =prompt= gives it new work, =answer= answers
-what it is asking, and =explain= names the rule that decided. A program inside a pane can
-say its own state with =atty agent signal=. There is nothing to install and no
-protocol to speak: an agent that can run a shell command can watch another
-pane, wait until it is stuck, read why, and answer it, through the terminal it
-already has.
+A pane can run these commands too. A driver can wait for another pane,
+inspect its question, and give it work. The server keeps the screen, the
+agent's state and a log of who acted. =libatty= interprets PTY output into a
+grid of characters and faces. A reader recognizes a program's prompts,
+questions and activity on that grid. A program can also report its own
+state with =atty agent signal=. For an unfamiliar program, output and quiet
+are hints. Check =state_source= before automating a decision.
+
+** Declare the workspace once
+
+Put a definition like this in =~/.config/atty/init.lisp= and start
+=atty -L lab work=. The directory and environment flow down to the panes.
+
+#+begin_src lisp
+(defserver lab :directory "~/" :env '("APP_ENV=dev")
+  (session "work"
+    (window "pair"
+      (columns (pane "codex" :name "impl")
+               (pane "sh" :name "tests"))))
+  (session "ops"
+    (window "hosts" (pane "sh" :name "console"))))
+#+end_src
+
+On startup and reload, =lab= creates missing sessions and windows by name
+and leaves existing windows alone. See [[file:examples/init.lisp][the two-server example]] for nested
+layouts, directory overrides, and commands you can define yourself.
+
+| What you want to see | Where to look |
+|----------------------+---------------|
+| Every pane on one server | =C-b w= or =atty agent list= |
+| Just the questions on that server | =C-b N= or =atty agent list --blocked= |
+| Several independent servers | =atty agent list --all-servers= |
+| One named server | =atty -L lab agent list= |
+| A shell on a remote machine | Run =ssh= in a pane. Automatty sees that terminal. |
+| Individual panes of a remote server | Its own socket must be reachable by the client. |
+
+The switchboard follows the attached server. The combined CLI queries Unix
+sockets in the local Automatty runtime directory. It does no host discovery.
+For the identity and transport rules, see [[file:docs/agents.org][driving panes]]. See also
+[[file:docs/verification.org][terminal coverage, Miser and the development plan]].
 
 ** Installing atty
 
-atty is one file. A release carries it built for each platform, with a
-=SHA256SUMS= to check it by:
+Download the archive for your machine from [[https://github.com/bretfh/automatty/releases/latest][the latest GitHub release]].
+The examples here cover [[file:docs/releases/v0.1.7.md][v0.1.7]], including =defserver=, =:id= and
+=agent list --all-servers=. Check the migration notes if upgrading from v0.1.6.
+
+| Platform | Archive suffix |
+|----------+----------------|
+| Linux x86-64, glibc | =linux-x86_64.tar.gz= |
+| Linux ARM64, glibc | =linux-aarch64.tar.gz= |
+| macOS Apple silicon | =darwin-arm64.tar.gz= |
+| macOS Intel | =darwin-x86_64.tar.gz= |
+| macOS Apple silicon app, macOS 14+ | =darwin-arm64-app.zip= |
+
+In an empty directory, set =platform= to the matching CLI suffix without
+=.tar.gz=. This example checks the Linux x86-64 download before unpacking.
 
 #+begin_src sh
-curl -fsSL https://github.com/bretfh/automatty/releases/download/v0.1.0/atty-v0.1.0-darwin-arm64.tar.gz | tar xz
-./atty                        # or put it somewhere on PATH
+set -eu
+tag=v0.1.7
+platform=linux-x86_64
+asset="atty-$tag-$platform.tar.gz"
+base="https://github.com/bretfh/automatty/releases/download/$tag"
+curl -fLSsO "$base/$asset"
+curl -fLSsO "$base/SHA256SUMS"
+awk -v name="$asset" '$2 == name {print}' SHA256SUMS > selected.sha256
+test -s selected.sha256
+if command -v sha256sum >/dev/null; then
+  sha256sum -c selected.sha256
+else
+  shasum -a 256 -c selected.sha256
+fi
+tar xzf "$asset"
+./atty version
 #+end_src
 
-The names are =atty-<tag>-darwin-arm64=, =-darwin-x86_64=, =-linux-x86_64= and
-=-linux-aarch64=. They run on macOS 14 and later on Apple silicon, 10.9 and later
-on Intel, and any linux with glibc 2.17 or later; on musl (alpine) build it from
-source. A file a browser downloaded on macOS carries a quarantine flag, and
-=xattr -d com.apple.quarantine atty= clears it; one curl fetched carries none.
+Each tarball contains one executable with the SBCL runtime embedded. Put
+=atty= on PATH. On Apple silicon =atty gui= opens its own window. The app
+zip contains =Atty.app= with the same executable in =Contents/MacOS/atty=.
+On Guix, use the source build below when a generic Linux binary cannot
+find its dynamic loader.
 
-On a mac with Apple silicon, =atty gui= opens a session in a window of its own
-instead of the terminal it is run from, and the release carries it as an app
-too: =atty-<tag>-darwin-arm64-app.zip= unzips to =Atty.app=, which opens a
-window on session 0 with the shell your login gives you. It is the same atty
-inside, so every command works on =Atty.app/Contents/MacOS/atty=. Intel macs
-have no window, only the terminal. Downloaded by a browser it is quarantined like
-the tarball, and =xattr -dr com.apple.quarantine Atty.app= clears it.
+*** Build from source
 
-A release is built with roswell's build of sbcl (=make sbcl= fetches it into
-=sbcl/=), since atty carries the runtime of the sbcl that built it: brew's or a
-distribution's runs only where it was built.
-
-From source, on a machine with sbcl on it, 2.4 or newer (=brew install sbcl=
-on a mac; on linux the distribution's when it is that new), or with the one
-=make sbcl= fetches:
+On Guix, run =make atty= from the checkout or install the channel package
+with =guix install atty= after adding this repository as a channel.
+Elsewhere use SBCL, Make, curl and tar. The release workflow pins SBCL
+2.6.8. You can use an installed SBCL or run =make sbcl= and prepend the
+directory printed by =make -s sbcl-bin= to PATH.
 
 #+begin_src sh
-make FOREIGN=1 deps install                   # PREFIX=/usr/local
-make FOREIGN=1 deps install PREFIX=$HOME/.local
+make FOREIGN=1 deps
+make FOREIGN=1 install PREFIX="$HOME/.local"
 #+end_src
-
-Or, on guix, =guix package -f guix.scm= from a checkout, or add this repository
-as a channel and =guix install atty=. With roswell, =ros install bretfh/automatty=.
 
 *** Staying current
 
 #+begin_src sh
 atty version                  # which build this is, and the server's when it is another
-atty update --check           # whether a newer release is out
+atty update --check           # compare to latest release, exit 1 if different
 atty update                   # put it where this atty is, and restart the server from it
 #+end_src
 
-=atty update= replaces the file it is running from, so it works where the file
+Check the versions before updating a development build. =atty update=
+installs the latest release even if your checkout is ahead of it.
+It replaces the file it is running from, so it works where the file
 is yours: a tarball you put on PATH, or =make install PREFIX=$HOME/.local=. Where
 a package manager put it (brew, guix, nix, apt) it says what that manager's
 upgrade is instead, and =atty restart-server= afterwards moves the running server
@@ -89,17 +139,28 @@ asking.
 For working on this repo:
 
 #+begin_src sh
-make test                     # the whole suite
-make test-term                # libatty alone, nothing else loaded
+make test                     # SBCL suite, including libatty
+make test-term                # libatty tests with FiveAM
+make test-agents              # real servers, window changes and UTF-8 input
+make -s test-terminals        # Guix, real emulators and a private X display
+make test-miser               # libatty on Miser
+make miser-replay             # standalone PTY capture viewer, built by Miser
 make run CMD='top -b -n 1'    # run a command on a pty, print the screen libatty drew
 make atty                     # the binary, in this directory
-make release                  # the binary as a release tarball, in dist/
+make release                  # local platform only, writes dist/
 #+end_src
+
+[[file:.github/workflows/ci.yml][CI]] tests Linux and macOS on pushes and pull requests. Successful
+=main= builds have downloadable CLI archives in the workflow run.
+A =v*= tag runs [[file:.github/workflows/release.yml][Release]] for all four targets and publishes the archives,
+Apple silicon app and =SHA256SUMS=. Miser currently builds =libatty= and
+the replay tool. The full release uses SBCL. See [[file:docs/verification.org][verification]] for test
+requirements and the exact host coverage.
 
 This is developed on Guix, where =manifest.scm= names what it needs. Without
 guix, =ocicl.csv= pins the same lisp systems and =make FOREIGN=1 deps= fetches
 them into =ocicl/= with curl and tar (=deps.lisp=; the ocicl program is only
-needed to change what is pinned); then =FOREIGN=1= in front of any target uses
+needed to change what is pinned); then =FOREIGN=1= on the SBCL targets uses
 whatever sbcl is on the machine:
 
 #+begin_src sh
@@ -115,7 +176,7 @@ place the dependencies are, so nothing in a home directory reaches a build.
 atty                    # a shell, in a session called 0, made if it isn't there
 atty <name>             # the same, under another name, started where you are
 atty attach [<name>]    # join a session already running
-atty gui [<name>]       # the same as atty <name>, in a window of its own (macOS)
+atty gui [<name>]       # the same as atty <name>, in a window of its own (Apple silicon)
 atty list               # the sessions: windows, panes, what needs you, who is attached
 atty clients            # every terminal attached, and what each is looking at
 atty rename <old> <new> # call a session something else
@@ -130,7 +191,8 @@ looking at one window of one session. The panes are everybody's; which window
 a terminal shows, where its keys go, its zoom, its bar and how far back it is
 reading are its own, so two terminals on one session never move each other. A
 pane's address is
-=session:window.pane=, =todo:1.2=: window 1 of todo, its second pane.
+=session:window.pane=, =todo:1.2=: window 1 of todo, its second pane. The address =:42= follows pane 42 on that server even
+if windows change order. Find its =id= with =atty agent list --json=.
 
 =^-b= is the prefix for everything else, and the one key to learn: press it
 and wait, and a menu rises from the foot with every key that can follow,
@@ -304,7 +366,7 @@ The same from a shell, for a program driving other panes:
 #+begin_src sh
 atty split-right --name impl -- claude         # a pane beside this one; prints work:1.2
 atty new-window --name agents --directory ~/code/site -- claude   # in a window of its own
-atty send-keys work:agents.impl C-c            # keys by name, or text as it is
+atty send-keys impl C-c                        # keys by name, or text as it is
 atty read-pane work:1.2 --plain                # its screen, without what is only suggested
 atty read-log work:1.2                         # who typed into it: a client, a pane, the command line
 atty rename-pane work:1.2 impl                 # what to call it
@@ -316,8 +378,11 @@ atty agent wait work:1.2 idle --after-prompt   # only once it has taken the prom
 
 ** Depending on libatty
 
-#+begin_src sh
-ocicl install libatty
+From the checkout with ASDF loaded, the emulator can be used independently.
+
+#+begin_src lisp
+(asdf:load-asd (truename "libatty.asd"))
+(asdf:load-system :libatty)
 #+end_src
 
 ** License

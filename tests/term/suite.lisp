@@ -1,11 +1,14 @@
 (defpackage #:libatty/test
-  (:use #:cl #:fiveam)
+  (:use #:cl #-miser #:fiveam)
   (:export #:run-them #:emulator
            #:say #:csi #:esc #:osc #:row #:rows #:at #:face-at #:cursor))
 (in-package #:libatty/test)
 
+#+miser (load "tests/term/miser.lisp")
+
 (def-suite emulator)
 
+#-miser
 (defun run-them ()
   (let ((results (run 'emulator)))
     (explain! results)
@@ -23,7 +26,7 @@
   (format nil "~C~A" #\Escape (apply #'format nil fmt args)))
 
 (defun osc (fmt &rest args)
-  (format nil "~C]~A~C" #\Escape (apply #'format nil fmt args) #\Bel))
+  (format nil "~C]~A~C" #\Escape (apply #'format nil fmt args) (code-char 7)))
 
 (defun row (term y)
   (string-right-trim " " (term:term-dump-row-string term y)))

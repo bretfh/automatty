@@ -38,7 +38,7 @@
 (test a-title-split-across-what-arrived-is-still-one-title
   (let ((term (term:make-term :width 10 :height 2)))
     (say term (format nil "~C]0;half" #\Escape) " and half"
-         (format nil "~C" #\Bel))
+         (format nil "~C" (code-char 7)))
     (is (equal "half and half" (term:term-title term)))))
 
 (test a-device-status-report-is-answered-where-the-cursor-is
@@ -58,7 +58,7 @@
   (let* ((term (term:make-term :width 10 :height 2))
          (rung 0))
     (setf (term:term-bell-fn term) (lambda (term) (declare (ignore term)) (incf rung)))
-    (say term (format nil "a~Cb" #\Bel))
+    (say term (format nil "a~Cb" (code-char 7)))
     (is (= 1 rung))
     (is (equal "ab" (row term 0)))))
 

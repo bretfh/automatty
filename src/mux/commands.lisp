@@ -194,7 +194,7 @@ windows), the window shown being WATCHER's."
   (let ((pane (address-pane address))
         (text (format nil "~{~A~}" (mapcar (lambda (k) (if (find #\Space k) k (agent:press-keys k))) keys))))
     (pane-push-log pane (now-ms) (actor-of *client* *caller*) :keys (length text))
-    (pane-write pane text)))
+    (pane-write pane text :utf-8)))
 
 (defcommand (read-pane :group panes) (address &rest args)
   "what is on a pane's screen: <pane> [<lines>] [--plain]"

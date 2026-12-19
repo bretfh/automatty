@@ -582,7 +582,7 @@ not the one clicked on: ~S" (seen seer))
     (with-stepped-server (server path)
       (let* ((session (mux:add-session
                        server
-                       "printf '\\033]0;probe\\007────────\\n Proceed?\\n > 1. Yes\\n   2. No\\n'; exec cat"
+                       "printf '\\033]0;probe\\007────────\\n Proceed?\\n > 1. Yes\\n   2. No\\n'; stty -echo -icanon min 1; dd bs=1 count=1 >/dev/null 2>&1; printf '\\033[2J\\033[H────────\\n > ready\\n────────\\n'; exec cat"
                        :rows 12 :cols 30))
              (pane (first (mux:session-panes session)))
              (id (mux:pane-id pane))
@@ -698,3 +698,67 @@ not the one clicked on: ~S" (seen seer))
                              10)
                  "what was owed never all reached the program")
         (is-false (mux::pane-owing-p pane))))
+
+(test a-frame-cannot-acknowledge-a-publication-after-its-diff
+  (with-stepped-server (server path)
+    (let* ((session (mux:add-session server "sleep 60" :name "demo" :rows 18 :cols 80))
+           (pane (first (mux:session-panes session)))
+           (wire (wire-to path)))
+      (unwind-protect
+           (progn
+             (say-to wire '(:want "demo") '(:attach 18 80 t))
+             (is-true (heard-from server wire :frame))
+             (let ((watcher (first (mux:session-watchers session)))
+                   (marker "FRAME-TWO"))
+               (is-true
+                (mux::on-watcher
+                 watcher
+                 (lambda ()
+                   (setf (mux::watcher-behind watcher) t
+                         (mux::watcher-sent watcher) 0)
+                   (sb-int:encapsulate
+                    'mux::watcher-frame 'interleave
+                    (lambda (orig s w)
+                      (prog1 (funcall orig s w)
+                        (mux::with-term (term pane)
+                          (term:term-process-output term marker)
+                          (mux::pane-show pane)))))
+                   (unwind-protect (mux::watcher-draw server watcher)
+                     (sb-int:unencapsulate 'mux::watcher-frame 'interleave))
+                   (setf (mux::watcher-sent watcher) 0)
+                   (mux::watcher-draw server watcher)
+                   (search marker (screen-text (mux::watcher-shadow watcher))))
+                 :wait t))))
+        (mux:wire-close wire)))))
+
+(test an-action-needs-a-recognized-transition
+  (let ((dialog '(:screen :permission :means :blocked :question "Run?"
+                  :options ("yes" "no") :selected 0)))
+    (is-false (mux::action-confirmed-p :approve dialog nil))
+    (is-false (mux::action-confirmed-p :approve dialog (list* :selected 1 dialog)))
+    (is-false (mux::action-confirmed-p :approve dialog (list* :hint "new hint" dialog)))
+    (is-true (mux::action-confirmed-p :deny dialog '(:screen :prompt :means :idle)))
+    (is-false (mux::action-confirmed-p :submit nil '(:screen :prompt :means :idle)))
+    (is-true (mux::action-confirmed-p :submit nil '(:screen :running :means :working)))
+    (is-false (mux::action-confirmed-p :interrupt nil '(:screen :running :means :working)))
+    (is-true (mux::action-confirmed-p :interrupt nil '(:screen :prompt :means :idle)))))
+
+(test submissions-cannot-share-a-delayed-enter
+  (with-stepped-server (server path)
+    (let* ((session (mux:add-session server
+                                     "stty -echo; printf 'ready'; read value; printf 'received-%s' \"$value\"; exec cat"
+                                     :rows 20 :cols 80))
+           (pane (first (mux:session-panes session))))
+      (is-true (step-until server (lambda ()
+                                    (mux::with-term (term pane)
+                                      (search "ready" (term:term-dump-to-string term))))))
+      ;; Only a server step can run the delayed Enter.
+      (is (eq t (mux::prompt-pane server pane "first" '(:cli))))
+      (is (eq :busy (mux::prompt-pane server pane "second" '(:cli))))
+      (is-true (step-until server (lambda () (not (mux::pane-enter-pending pane)))))
+      (is-true (step-until server
+                           (lambda ()
+                             (mux::with-term (term pane)
+                               (search "received-first" (term:term-dump-to-string term))))))
+      (is-false (mux::with-term (term pane)
+                  (search "second" (term:term-dump-to-string term)))))))

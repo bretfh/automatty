@@ -258,12 +258,11 @@
                           (matches match (format nil "~{~A~^~%~}" (getf seen :lines))))
                       seen))))))
 
-(defun observe (reader term)
-  (let ((lines (screen-lines term)))
-    (loop :for entry :in (reader-screens reader)
-          :for seen := (entry-sees entry term lines)
-          :when seen
-            :return (list* :screen (entry-id entry) :means (entry-means entry) seen))))
+(defun observe (reader term &optional (lines (screen-lines term)))
+  (loop :for entry :in (reader-screens reader)
+        :for seen := (entry-sees entry term lines)
+        :when seen
+          :return (list* :screen (entry-id entry) :means (entry-means entry) seen)))
 
 (defun observe-explained (reader term)
   (let ((lines (screen-lines term))

@@ -25,11 +25,15 @@ jobs:
           fetch-depth: 0   # git describe needs the tags
       - run: make FOREIGN=1 sbcl && make -s sbcl-bin >> "$GITHUB_PATH"
       - run: make FOREIGN=1 deps release
-      - run: ./atty version
+      - name: Verify the embedded tag and recorded readers
+        run: |
+          ./atty version | grep -F "atty $GITHUB_REF_NAME ("
+          ./atty readers verify
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
           path: dist/
+          if-no-files-found: error
 
   # the linux tarballs run on a system far older than the runner that built
   # them: centos 7 is glibc 2.17, the oldest the pinned sbcl asks for
@@ -57,6 +61,14 @@ jobs:
     needs: [build, run-elsewhere]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Use release notes from the tagged checkout when present
+        id: notes
+        run: |
+          file="docs/releases/$GITHUB_REF_NAME.md"
+          if test -f "$file"; then
+            echo "path=$file" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -64,11 +76,16 @@ jobs:
       - name: one SHA256SUMS for every platform
         run: |
           cd dist
-          rm -f SHA256SUMS
+          for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-arm64; do
+            test -s "atty-$GITHUB_REF_NAME-$platform.tar.gz"
+          done
+          test -s "atty-$GITHUB_REF_NAME-darwin-arm64-app.zip"
           sha256sum atty-*.tar.gz atty-*.zip > SHA256SUMS
           cat SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
+          body_path: ${{ steps.notes.outputs.path }}
+          fail_on_unmatched_files: true
           files: |
             dist/atty-*.tar.gz
             dist/atty-*.zip

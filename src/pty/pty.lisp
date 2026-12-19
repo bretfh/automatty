@@ -575,11 +575,29 @@ have it."
            (fields (and close (words-of (subseq line (1+ close))))))
       (and (>= (length fields) 3) (parse-integer (third fields) :junk-allowed t))))
 
+  ;; Panes poll independently. Share one short-lived census across owners,
+  ;; including pipeline members. Recheck live membership before using a pid.
+  (defvar *group-lock* (sb-thread:make-mutex :name "process census"))
+  (defvar *groups* nil)
+  (defvar *groups-until* 0)
+
+  (defun scan-groups ()
+    (let ((groups (make-hash-table)))
+      (dolist (path (directory "/proc/*/" :resolve-symlinks nil) groups)
+        (let* ((pid (parse-integer (first (last (pathname-directory path))) :junk-allowed t))
+               (group (and pid (group-of pid))))
+          (when group (push pid (gethash group groups)))))))
+
   (defun group-members (group)
-    (loop :for path :in (directory "/proc/*/" :resolve-symlinks nil)
-          :for pid := (parse-integer (first (last (pathname-directory path)))
-                                     :junk-allowed t)
-          :when (and pid (eql group (group-of pid))) :collect pid))
+    (let ((pids (sb-thread:with-mutex (*group-lock*)
+                  (when (or (null *groups*) (>= (get-internal-real-time) *groups-until*))
+                    (setf *groups* (scan-groups)
+                          *groups-until* (+ (get-internal-real-time)
+                                            (ceiling internal-time-units-per-second 10))))
+                  (gethash group *groups*))))
+      ;; A new foreground leader may have started since the last census.
+      (loop :for pid :in (or (reverse pids) (list group))
+            :when (eql group (group-of pid)) :collect pid)))
 
   (defun process-path (pid)
     (ignore-errors (namestring (truename (format nil "/proc/~D/exe" pid)))))

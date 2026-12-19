@@ -1,0 +1,161 @@
+#+TITLE: Verifying Automatty
+
+** What a release has to demonstrate
+
+Run these from the checkout. The Guix build uses =manifest.scm= for Lisp
+and a separate [[file:../guix/terminals.scm][terminal manifest]] for the host tests. The latter needs a
+working Guix daemon, Python 3.11 or newer, and a Linux kernel with PTYs.
+
+#+begin_src sh
+make test test-term test-portable
+make test-agents
+./atty readers verify
+make -s test-terminals > terminals.json
+make -s test-terminals HOSTS='tmux alacritty foot'
+#+end_src
+
+The [[file:../tests/agents.py][packaged-client test]] starts two isolated daemons with overlapping
+session names, five panes and no attached client. It verifies filters,
+a stale socket, self-addressing after renumbering and renaming, a signal
+from inside a pane, and exact UTF-8 bytes at a raw PTY. The server suite
+also injects an update after the frame diff and checks the next frame.
+
+** Host matrix
+
+[[file:../tests/terminals.py][The runner]] starts each emulator in an isolated home. It uses a private
+Xvfb display for X clients, a headless Cage compositor for Foot, and
+independent sockets for tmux and GNU Screen. The Screen adapter explicitly
+enables =altscreen on=. Screen's default setting did not restore the cursor
+in the alternate-screen probe on the Linux test host.
+
+Each program first runs eight cursor checks directly in its host. It repeats
+them inside an attached =atty run= pane. The checks cover absolute and
+relative movement, styled text, wide and combining characters, cursor save
+and restore, the alternate screen and line erasure. Each result is compared
+to an expected position. Finally the relay forwards two real client frames
+and queries the outer terminal for the cursor displacement between markers.
+This last check catches placement errors beyond the emulated PTY. Measuring
+the delta accommodates different rail widths.
+
+A missing executable, timeout, unexpected position or missing frame fails
+the run. JSON includes each resolved executable, geometry, TERM, native and
+nested replies, failed cases and final displacement. The runner writes
+progress to stderr. To add a host, add its Guix package and the argument
+vector that launches a separate instance to =HOSTS=. Keep the test program
+as the trailing argv. If the host needs a compositor or session service,
+isolate it in =run= and document the settings.
+
+The Linux x86-64 run on 2026-12-19 passed all 17 checks on each host.
+
+| Adapter | Executable or package tested |
+|---------+------------------------------|
+| tmux | tmux 3.6b |
+| screen | GNU Screen 5.0.1 |
+| alacritty | Alacritty 0.17.0 |
+| kitty | kitty 0.46.2 |
+| vte | vte-2.91-gtk4 0.82.3 |
+| wezterm | WezTerm 20260117.154428.05343b38 |
+| xterm | xterm 397 |
+| urxvt | rxvt-unicode 9.31 |
+| st | st 0.9.3 |
+| xfce | xfce4-terminal 1.2.0 |
+| foot | Foot 1.27.0 |
+| lxterminal | LXTerminal 0.4.1 |
+| qterminal | QTerminal 2.4.0 |
+
+Several hosts share a rendering engine. These checks say where the cursor
+landed. An accent can disappear while its width stays correct. Glyphs,
+color fidelity, IME input, clipboard, keyboard protocols and mouse events
+still need separate fixtures. Ghostty was unavailable in this Guix package
+set. macOS hosts require a native runner.
+
+** Reader evidence
+
+=./atty readers verify= replays the checked-in PTY recordings. The
+[[file:../readers/codex/0.177.1/expect.lisp][Codex 0.177.1 fixture]] came from a 100 × 32 PTY in an empty home. Its
+provider pointed at a closed loopback port. The recording covers the prompt,
+submission of the word =test=, a working indicator and Escape returning to
+the prompt. There was no authenticated provider or model response. The
+reader offers no automatic permission decisions. Real tool approvals and
+successful task completion need their own recordings.
+
+** Build with Miser
+
+=MISER= may name a released executable or a VM and world from a sibling
+checkout. The tested VM came from Miser revision =bd780c8=.
+
+#+begin_src sh
+make test-miser
+make miser-replay
+./atty-replay readers/codex/0.177.1/corpus.bytes 100 32
+
+# Development VM without an installed Miser executable
+make miser-replay MISER='../miser/build/miser-vm --control-stack-size 16 ../miser/build/miser.mir'
+#+end_src
+
+Both implementations load the serial component lists from =libatty.asd=.
+SBCL uses ASDF and FiveAM. Miser loads the sources directly and runs the same
+148 test bodies with a small fail-fast assertion runner. Both passed 442
+checks and a separate smoke test. The decode tests use Miser's internal
+UTF-8 encoder to prepare independent input. The shipped replay tool has no
+dependency on that test helper. It takes a raw PTY file and optional columns
+and rows, defaults to 80 × 24, and prints the final grid as text.
+
+The saved Linux viewer was 3,491,280 bytes. Build on each target OS and
+architecture. This size says nothing about the live memory of a daemon.
+The multiplexer, attached client and macOS app still build with SBCL.
+
+** Performance baseline
+
+A local comparison used the existing =fb44308= executable and this working
+tree, both SBCL 2.6.4. Two runs per build in original, revised, revised,
+original order. One 103 × 28 foreground pane echoed 100 keys under load
+while eight background panes each printed 600 colored lines at 60 Hz.
+CPU and proportional memory cover client and daemon together. The child
+programs are excluded. Echo latency measures PTY input to a marker in
+the client output. Bulk samples each printed 15,000 colored lines.
+
+| Measure | Original | Revised |
+|---------+----------+---------|
+| CPU as % of one core, two runs | 14.21, 14.12 | 5.66, 5.46 |
+| Median echo, quiet, ms | 0.627 | 0.560 |
+| Median echo, loaded, ms | 0.573 | 0.603 |
+| 95th percentile echo, loaded, ms | 1.053 | 1.254 |
+| Median bulk completion, ms | 17.795 | 19.038 |
+| End of background run, PSS in MiB | 161.3, 157.4 | 164.0, 160.3 |
+
+The CPU reduction was repeatable in this workload. Latency and memory
+need more work. Compare multiple runs at identical geometry before
+changing a default. The Linux census shares a process-group scan for
+100 ms and rechecks member PIDs. New pipeline members can appear on the
+next poll. The screen publisher compares rows and reuses unchanged
+immutable ones. It still inspects the grid each time it publishes.
+
+** Development plan, in order
+
+1. Make action outcomes auditable. Carry a question identifier from the
+   board or JSON observation through the command. Reject replacements even
+   when two questions use identical words. Track Enter delivery and
+   distinguish a closed PTY, a timed-out action and a completed turn.
+   Race two clients against a changing dialog and require zero misroutes.
+2. Grow the recorded reader suite. Capture authorized Codex tool requests,
+   denials, cancellation and successful turns at several widths. Replay
+   each version with fragmented input. Treat false approvals as release
+   blockers and publish missed questions separately.
+3. Extend the live board to named endpoints. Keep a server identity and
+   generation with every row. Test duplicate ids, one stalled server,
+   disconnect and recovery, with stale actions disabled. Measure how fast
+   healthy servers remain usable when another server is down.
+4. Reduce memory and tail latency. Compare 1, 10 and 100 visible and hidden
+   panes, recording PSS, allocated bytes, pauses, CPU, p95 and p99 echo.
+   Try dirty-row tracking against full-grid diffs. Keep the full diff as
+   a correctness oracle for scroll, resize, overlays and Unicode.
+5. Expand terminal coverage. Add Ghostty and native macOS hosts, terminal
+   resize during paste, input round trips, grapheme preservation, mouse
+   and focus reporting, and reference images for glyph and color fidelity.
+   Record unavailable hosts separately from passes.
+6. Port the full daemon to Miser in stages. Isolate PTY and polling calls,
+   Unix sockets, process launch, locks, wakeups and image saving. Verify
+   live init-file reload and restart handoff. Run the same packaged-client,
+   reader and host checks on Linux and macOS, then compare startup,
+   throughput and PSS before publishing a second release build.

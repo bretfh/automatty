@@ -58,8 +58,8 @@
 
 (test shift-out-draws-from-g1
   (let ((term (term:make-term :width 10 :height 2)))
-    (say term (esc ")0") (format nil "~C" #\So) "q"
-         (format nil "~C" #\Si) "q")
+    (say term (esc ")0") (format nil "~C" (code-char 14)) "q"
+         (format nil "~C" (code-char 15)) "q")
     (is (eql #\─ (at term 0 0)))
     (is (eql #\q (at term 1 0)))))
 
@@ -71,8 +71,8 @@
 
 (test dec-supplemental-is-a-96-character-set-not-a-94-one
   (let ((term (term:make-term :width 10 :height 2)))
-    (say term (esc "-A") (format nil "~C" #\So) (string (code-char #x41))
-         (format nil "~C" #\Si))
+    (say term (esc "-A") (format nil "~C" (code-char 14)) (string (code-char #x41))
+         (format nil "~C" (code-char 15)))
     (is (eql (code-char (+ #x41 #x80)) (at term 0 0)))))
 
 (test a-charset-selector-does-not-leak-into-the-grid

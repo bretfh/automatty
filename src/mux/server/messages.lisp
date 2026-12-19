@@ -139,11 +139,14 @@ here handles, or one that needs a session the watcher has not joined."
   (send-message watcher (list :panes (pane-rows server (now-ms)))))
 
 (defun pane-by-address (server address)
-  "The pane ADDRESS names, as ATTY_PANE says it, and its session."
-  (loop :for session :in (server-sessions server)
-        :for pane := (find address (session-panes session)
-                           :key (lambda (p) (pane-address-of session p)) :test #'equal)
-        :when pane :return (values pane session)))
+  "Resolve a caller by server-local :id or legacy position, returning pane and session."
+  (let ((id (server-pane-id address)))
+    (loop :for session :in (server-sessions server)
+          :for pane := (if id
+                           (find id (session-panes session) :key #'pane-id)
+                           (find address (session-panes session)
+                                 :key (lambda (p) (pane-address-of session p)) :test #'equal))
+          :when pane :return (values pane session))))
 
 (defun caller-terminal (server here)
   (let ((pane (and here (pane-by-address server here))))

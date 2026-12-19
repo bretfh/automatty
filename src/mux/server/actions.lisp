@@ -6,50 +6,94 @@
 (defparameter +action-timeout+ 5000)
 (defparameter +action-settle+ 400)
 
-(defun act-on-pane (server watcher name id action argument &optional until)
-  (let* ((now (floor (monotonic-ns) 1000000))
-         (until (or until (+ now +action-timeout+)))
-         (pane (find-pane server name id))
-         (still (and pane (agent:agent-still-since (pane-agent pane)))))
-    (if (and still (not (eq action :interrupt)) (< (- now still) +action-settle+) (< now until))
-        (schedule-task server 100 (lambda () (act-on-pane server watcher name id action argument until)))
-      (perform-action server watcher name id action argument))))
+(defun same-dialog-p (before after)
+  "Selection and spinner movement can change without a new question."
+  (and before after
+       (every (lambda (key) (equal (getf before key) (getf after key)))
+              '(:screen :question :subject :options :details :text))))
 
-(defun perform-action (server watcher name id action argument)
+(defun action-confirmed-p (action before after)
+  "Require an expected transition to a recognized screen. A blank redraw,
+a title update or moving the highlight is insufficient."
+  (let ((state (getf after :means)))
+    (case action
+      (:submit (or (eq state :working)
+                   (and (eq state :blocked) (not (same-dialog-p before after)))))
+      (:interrupt (eq state :idle))
+      (t (or (and (member state '(:working :idle))
+                  (not (eq state (getf before :means))))
+             (and (eq state :blocked) (not (same-dialog-p before after))))))))
+
+(defun start-submission (server pane text)
+  "Called on the owner. Serialize submissions through the delayed Enter."
+  (cond
+    ((pane-enter-pending pane) :busy)
+    ((not (and (pane-running pane) (pane-started pane)
+               (pane-send pane text :utf-8))) :gone)
+    (t
+     (setf (pane-enter-pending pane) t)
+     (agent:agent-prompted (pane-agent pane) (now-ms))
+     (pane-look-soon pane)
+     (schedule-task server +enter-delay+
+                    (lambda ()
+                      (on-pane pane
+                               (lambda ()
+                                 (when (and (pane-running pane) (pane-started pane))
+                                   (pane-send pane (string #\Return)))
+                                 (setf (pane-enter-pending pane) nil))
+                               :wait nil)))
+     t)))
+
+(defun act-on-pane (server watcher name id action argument)
   (let* ((pane (find-pane server name id))
          (agent (and pane (pane-agent pane)))
          (reader (and agent (agent:agent-reader agent)))
-         (seen (and reader (with-term (term pane) (agent:observe reader term))))
-         (keys (and seen (agent:action-keys reader seen action argument))))
-    (cond
-     ((null pane) (send-message watcher (list :agent-acted name id action :gone)))
-     ((null reader) (send-message watcher (list :agent-acted name id action :no-reader)))
-     ((null keys)
-      (send-message watcher (list :agent-acted name id action :not-offered
-                                  (and seen (agent:offered reader seen)) (getf seen :screen))))
-     (t
-      (when (eq action :submit)
-        (on-pane pane (lambda ()
-                        (agent:agent-prompted agent (floor (monotonic-ns) 1000000))
-                        (pane-look-soon pane))))
-      (loop :for chunk :in keys
-            :for at :from 0 :by +enter-delay+
-            :do (let ((chunk chunk))
-                  (if (zerop at)
-                      (pane-write pane chunk)
-                    (schedule-task server at (lambda () (pane-write pane chunk))))))
-      (let ((deadline (+ (floor (monotonic-ns) 1000000) +action-timeout+
-                         (* +enter-delay+ (length keys)))))
-        (labels ((check ()
-                        (let ((now-seen (with-term (term pane) (agent:observe reader term))))
-                          (cond ((not (equal now-seen seen))
-                                 (send-message watcher (list :agent-acted name id action :done
-                                                             (getf now-seen :screen))))
-                                ((> (floor (monotonic-ns) 1000000) deadline)
-                                 (send-message watcher (list :agent-acted name id action :failed
-                                                             (getf seen :screen))))
-                                (t (schedule-task server 100 #'check))))))
-                (schedule-task server (+ 100 (* +enter-delay+ (1- (length keys)))) #'check)))))))
+         (before (and reader (with-term (term pane) (agent:observe reader term))))
+         (turn (and agent (agent:agent-turn agent)))
+         (deadline (+ (now-ms) +action-timeout+)))
+    (labels ((reply (outcome &rest detail)
+               (send-message watcher (list* :agent-acted name id action outcome detail)))
+             (check ()
+               (let ((after (with-term (term pane) (agent:observe reader term))))
+                 (cond ((not (eq pane (find-pane server name id))) (reply :gone))
+                       ((or (not (eq reader (agent:agent-reader agent)))
+                            (/= turn (agent:agent-turn agent))) (reply :failed))
+                       ((action-confirmed-p action before after) (reply :done (getf after :screen)))
+                       ((>= (now-ms) deadline) (reply :failed))
+                       (t (schedule-task server 100 #'check)))))
+             (attempt ()
+               (let ((still (and agent (agent:agent-still-since agent))))
+                 (cond
+                   ((or (null pane) (not (eq pane (find-pane server name id)))) (reply :gone))
+                   ((null reader) (reply :no-reader))
+                   ((and still (not (eq action :interrupt)) (< (- (now-ms) still) +action-settle+)
+                         (< (now-ms) deadline))
+                    (schedule-task server 100 #'attempt))
+                   (t
+                    (multiple-value-bind (status seen)
+                        (with-term (term pane)
+                          (let* ((seen (agent:observe reader term))
+                                 (keys (and seen (agent:action-keys reader seen action argument))))
+                            (values
+                             (cond
+                               ((or (not (eq reader (agent:agent-reader agent)))
+                                    (/= turn (agent:agent-turn agent))
+                                    (and (or before seen) (not (same-dialog-p before seen)))) :stale)
+                               ((not keys) :not-offered)
+                               ((eq action :submit) (start-submission server pane (first keys)))
+                               ((pane-enter-pending pane) :busy)
+                               ((pane-send pane (first keys) :utf-8) t)
+                               (t :gone))
+                             seen)))
+                      (case status
+                        ((t) (setf turn (agent:agent-turn agent)
+                                   deadline (+ (now-ms) +action-timeout+))
+                             (schedule-task server (+ 100 (if (eq action :submit) +enter-delay+ 0))
+                                            #'check))
+                        (:not-offered (reply status (and seen (agent:offered reader seen))
+                                             (getf seen :screen)))
+                        (t (reply status)))))))))
+      (attempt))))
 
 (defun agent-row (session pane)
   (let ((agent (pane-agent pane)))
@@ -62,38 +106,41 @@
         :append (mapcar (lambda (p) (agent-row s p)) (session-panes s))))
 
 (defun answer-pane (server watcher name id n &optional caller-pane)
-  "Type the digit N into a blocked pane, which is how a numbered dialog is
-answered. A pane that is not blocked is not typed into: an answer to a question
-that has since gone would land in whatever is there now. Answers t, or
+  "Answer only the question that is still on screen. Returns t, :stale,
 :gone, :not-blocked or :no-such-option."
   (let* ((pane (find-pane server name id))
          (agent (and pane (pane-agent pane)))
          (asks (and pane (agent:agent-asks agent nil)))
-         (outcome (cond ((null pane) :gone)
-                        ((not (eq :blocked (agent:agent-state agent))) :not-blocked)
-                        ((and asks (not (assoc n (getf asks :options)))) :no-such-option)
-                        (t t))))
+         (outcome
+           (if (null pane) :gone
+               (with-term (term pane)
+                 (let* ((reader (agent:agent-reader agent))
+                        (seen (and reader (agent:observe reader term)))
+                        (keys (and seen (agent:action-keys reader seen :choose n))))
+                   (cond
+                     ((not (eq :blocked (agent:agent-state agent))) :not-blocked)
+                     ((or (pane-enter-pending pane)
+                          (and reader (or (not (eq :blocked (getf seen :means)))
+                                          (not (same-dialog-p (agent:agent-reason agent) seen))
+                                          (not (equal asks (agent:asks-of seen))))))
+                      :stale)
+                     ((or (not (plusp n)) (and reader (null keys))
+                          (and asks (not (assoc n (getf asks :options))))) :no-such-option)
+                     ;; Only a program explicitly signalling blocked without a
+                     ;; reader uses the raw numeric protocol.
+                     ((pane-send pane (if reader (first keys) (princ-to-string n)) :utf-8) t)
+                     (t :gone)))))))
     (when pane
       (pane-push-log pane (now-ms) (actor-of watcher caller-pane) :answer
                      (let ((option (assoc n (getf asks :options))))
                        (if option (format nil "~D ~A" n (second option)) (princ-to-string n)))
                      (if (eq outcome t) t :refused)))
-    (when (eq outcome t)
-      (let* ((reader (agent:agent-reader agent))
-             (seen (and reader (with-term (term pane) (agent:observe reader term))))
-             (keys (or (and seen (agent:action-keys reader seen :choose n))
-                       (list (princ-to-string n)))))
-        (loop :for chunk :in keys
-              :for at :from 0 :by +enter-delay+
-              :do (let ((chunk chunk))
-                    (if (zerop at)
-                        (pane-write pane chunk)
-                      (schedule-task server at (lambda () (pane-write pane chunk))))))))
     (unless (eq outcome t)
       (show-note watcher "not answered"
                  (format nil "~A:~D was not answered ~D: ~(~A~)." name id n
                          (case outcome
                            (:not-blocked "it is not asking anything now")
+                           (:stale "the question changed")
                            (:no-such-option "it has no such answer")
                            (:gone "it is gone")
                            (t outcome)))))
@@ -256,33 +303,31 @@ end of what is shown now, or the screen when nothing was marked."
                :face :accent)))
 
 (defun prompt-pane (server pane text actor)
-  "Give PANE's program TEXT as new work: pasted, when it takes pastes, and
-entered a moment later. Refused, and answers :blocked, while it is asking
-something: a prompt then would be taken for the answer."
-  (cond
-   ((or (eq :blocked (agent:agent-state (pane-agent pane)))
-        (with-term (term pane) (agent:screen-blocked-p term)))
-    (pane-push-log pane (now-ms) actor :prompt (summarize-text text) :refused)
-    :blocked)
-   (t (pane-push-log pane (now-ms) actor :prompt (summarize-text text))
-      (on-pane pane (lambda ()
-                      (agent:agent-prompted (pane-agent pane) (now-ms))
-                      (pane-look-soon pane)))
-      ;; one line is typed, the way a person would give it. A coding agent
-      ;; can take what arrives as a paste for something pasted in rather than
-      ;; asked for, and decline to act on it: the field test saw exactly that.
-      ;; More than one line is pasted, since a newline typed would send the
-      ;; first line on its own.
-      (pane-write pane (if (and (with-term (term pane) (term:term-bracketed-paste term))
-                                (or (find-if (lambda (c) (member c '(#\Newline #\Return))) text)
-                                    (and (agent:agent-reader (pane-agent pane))
-                                         (not (agent:agent-submits-typed-p (pane-agent pane))))))
-                           (concatenate 'string (string #\Escape) "[200~"
-                                        text (string #\Escape) "[201~")
-                         text))
-      (schedule-task server +enter-delay+
-                     (lambda () (pane-write pane (string #\Return))))
-      t)))
+  "Check the screen and accept the text in one pane job. Only a successful
+write or queue insertion earns an Enter. Keep successive submissions apart."
+  (let ((result
+          (with-term (term pane)
+            (let ((agent (pane-agent pane)))
+              (cond
+                ((not (and (pane-started pane) (pane-running pane))) :gone)
+                ((pane-enter-pending pane) :busy)
+                ((or (eq :blocked (agent:agent-state agent))
+                     (agent:screen-blocked-p term)) :blocked)
+                (t
+                 ;; Some readers need typed single lines. Paste multiline
+                 ;; work so a newline doesn't submit the first line early.
+                 (let* ((paste (and (term:term-bracketed-paste term)
+                                    (or (find #\Newline text) (find #\Return text)
+                                        (and (agent:agent-reader agent)
+                                             (not (agent:agent-submits-typed-p agent))))))
+                        (input (if paste
+                                   (concatenate 'string (string #\Escape) "[200~"
+                                                text (string #\Escape) "[201~")
+                                   text)))
+                   (start-submission server pane input))))))))
+    (pane-push-log pane (now-ms) actor :prompt (summarize-text text)
+                   (if (eq result t) t :refused))
+    result))
 
 (defun prompt-when-idle (server pane text actor)
   "Prompt PANE now when it is idle, and otherwise when it next is: :queued. A
@@ -372,9 +417,10 @@ WATCHER when it could not be."
     (unless (member said '(t :queued))
       (show-note watcher "not prompted"
                  (format nil "~A:~D ~A" name id
-                         (if (eq said :blocked)
-                             "is asking something; answer it, not a prompt."
-                             "is gone."))))
+                         (case said
+                           (:blocked "is asking something. Answer it first.")
+                           (:busy "is still submitting the previous prompt.")
+                           (t "is gone.")))))
     said))
 
 (defun close-pane-named (server name id)

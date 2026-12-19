@@ -168,12 +168,25 @@
                "a key did not bring it back to live: ~S" (seen seer))
       (is (null (search "to live" (seen seer)))))))
 
+(defun wait-for-pane-row (server session watcher pane text)
+  "Wait for the client to see TEXT inside the pane. The owner can read it
+before publishing a screen, and the command in a header can contain it too."
+  (let (found)
+    (unless (step-until
+             server
+             (lambda ()
+               (let* ((screen (mux::session-compose session watcher))
+                      (view (mux::view-of (mux::watcher-geometry watcher) pane)))
+                 (setf found
+                       (loop :for y :from (atty/ui:top view) :below (atty/ui:bottom view)
+                             :when (search text (shown screen y)) :return y)))))
+      (error "Pane never showed ~S" text))
+    found))
+
 (test dragged-over-a-shell-text-is-marked-and-copied-when-let-go
   (with-session (session pane server "printf 'alpha beta\\ngamma delta\\n'; sleep 30" :watcher w)
-    (is-true (step-until server (lambda () (search "gamma delta" (dumped pane)))))
-    (let* ((screen (mux::session-compose session w))
-           (y (loop :for y :downfrom 14 :to 0 :when (search "alpha beta" (shown screen y)) :do (return y)))
-           (x (search "beta" (shown screen y))))
+    (let* ((y (1- (wait-for-pane-row server session w pane "gamma delta")))
+           (x (search "beta" (shown (mux::watcher-session-screen w) y))))
       (mux::handle-pointer w :press :left x y nil)
       (mux::handle-pointer w :drag :left (- x 2) (1+ y) nil)
       (let ((marked (mux::session-compose session w)))
@@ -192,9 +205,8 @@
   (with-session (session pane server
                          "printf '\\033[?1002h\\033[?1006hhello there\\n'; cat -v" :watcher w)
     (is-true (step-until server (lambda () (mux::with-term (term pane) (term:term-mouse-mode term)))))
-    (let* ((screen (mux::session-compose session w))
-           (y (loop :for y :downfrom 14 :to 0 :when (search "hello there" (shown screen y)) :do (return y)))
-           (x (search "there" (shown screen y))))
+    (let* ((y (wait-for-pane-row server session w pane "hello there"))
+           (x (search "there" (shown (mux::watcher-session-screen w) y))))
       (mux::handle-pointer w :press :left x y '(:shift))
       (mux::handle-pointer w :drag :left (+ x 4) y '(:shift))
       (mux::handle-pointer w :release :left (+ x 4) y '(:shift))

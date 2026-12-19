@@ -121,7 +121,10 @@
             (watcher-frame session watcher)
             (setf (watcher-sent watcher) now
                   (watcher-seen watcher) version
-                  (watcher-drawn watcher) (panes-shown watcher))
+                  ;; A pane can publish during composition or flush.
+                  ;; Only acknowledge the pre-paint baseline. A newer
+                  ;; snapshot will still cause a diff on the next turn.
+                  (watcher-drawn watcher) shown)
             (when (or (null echo) (>= (shown-echoed echo) (watcher-keyed-at watcher)))
               (setf (watcher-answered watcher) (watcher-keyed-at watcher)))
             (wire-flush wire)))))))

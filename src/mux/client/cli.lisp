@@ -7,9 +7,9 @@
 
 (defun parse-pane-address (said)
   "SAID taken apart: the session, and either the window and the pane in it
-(todo:1.2, todo:agents.impl) or the pane alone (todo:4, todo:impl, impl).
+(todo:1.2, todo:agents.impl) or the pane alone (:4, todo:4, todo:impl, impl).
 Answers (values session id window n), a number for a number and a name for a
-name; session is nil when SAID names a pane alone."
+name. An empty session names a server-wide id and nil means an unqualified name."
   (let* ((colon (position #\: said :from-end t))
          (rest (if colon (subseq said (1+ colon)) said))
          (dot (position #\. rest)))
@@ -23,7 +23,8 @@ name; session is nil when SAID names a pane alone."
           (values session (address-part rest) nil nil)))))
 
 (defun address-fits-p (session id window n session-name window-number window-name pane-number pane-name pane-id)
-  (and (or (null session) (equal session session-name))
+  (and (or (null session) (equal session session-name)
+           (and (equal session "") (integerp id)))
        (if id
            (if (integerp id) (and session (eql id pane-id)) (equal id pane-name))
            (and (if (integerp window) (eql window window-number) (equal window window-name))
@@ -59,14 +60,17 @@ name; session is nil when SAID names a pane alone."
 kind. Either form of address finds it."
   (unless address (error "which pane? <session>:<window>.<pane>, as atty agent list says"))
   (multiple-value-bind (session id window n) (parse-pane-address address)
-    (let* ((here (let ((pane (sb-ext:posix-getenv "ATTY_PANE")))
-                   (and pane (plusp (length pane)) (subseq pane 0 (position #\: pane :from-end t)))))
+    (let* ((rows (request-pane-rows))
+           (caller (caller-pane))
+           (id-here (server-pane-id caller))
+           (here (cond (id-here (getf (find id-here rows :key (lambda (r) (getf r :id))) :session))
+                       (caller (subseq caller 0 (position #\: caller :from-end t)))))
            (row (one-fitting address
                              (remove-if-not (lambda (r)
                                               (address-fits-p session id window n
                                                               (getf r :session) (getf r :window) (getf r :window-name)
                                                               (and (getf r :at) (1+ (getf r :at))) (getf r :name) (getf r :id)))
-                                            (request-pane-rows))
+                                            rows)
                              (lambda (r) (equal here (getf r :session)))
                              #'row-address)))
       (unless row (error "there is no pane called ~A running" address))
@@ -108,6 +112,7 @@ kind. Either form of address finds it."
   "THING as JSON: a plist is an object, a list an array, a keyword a string."
   (cond ((null thing) (write-string "null" out))
         ((eq thing t) (write-string "true" out))
+        ((eq thing :json-false) (write-string "false" out))
         ((numberp thing) (format out "~D" thing))
         ((keywordp thing) (to-json (string-downcase (symbol-name thing)) out))
         ((stringp thing)
@@ -202,6 +207,7 @@ paste itself makes before the program has started on it."
                        atty agent read it, then atty agent answer it.~%"
                  (second args))
          (sb-ext:quit :unix-status 2))
+        ((eq answer :busy) (error "~A is still submitting a prompt" (second args)))
         ((not (eq answer t)) (error "~A is gone" (second args)))
         (wanted
          (let ((state (agent-state-in (car (last said)) id)))
@@ -248,8 +254,10 @@ paste itself makes before the program has started on it."
              (format *error-output* "~&atty: ~A is on ~(~A~), which offers ~:[nothing~;~:*~{~(~A~)~^, ~}~]~%"
                      (second args) screen detail)
              (sb-ext:quit :unix-status 2))
+            (:busy (error "~A is still submitting a prompt" (second args)))
+            (:stale (error "~A changed before the action could be sent" (second args)))
             (:failed
-             (format *error-output* "~&atty: the keys went to ~A and its screen did not change~%"
+             (format *error-output* "~&atty: ~A did not confirm the expected transition~%"
                      (second args))
              (sb-ext:quit :unix-status 1))
             (:no-reader (error "~A is running nothing atty has a reader for" (second args)))
@@ -271,9 +279,31 @@ paste itself makes before the program has started on it."
                   (format t "~&~(~A~)~%" state)
                   (sb-ext:quit :unix-status 1))))))))
 
+(defun list-server-panes (args)
+  "Query existing sockets only. A failed server must not look empty."
+  (let ((rows nil) (failed nil))
+    (dolist (path (sort (directory (merge-pathnames "*" (socket-directory))
+                                   :resolve-symlinks nil)
+                        #'string< :key #'file-namestring))
+      (let ((name (file-namestring path))
+            (file (namestring path)))
+        (when (ignore-errors (sb-posix:s-issock (sb-posix:stat-mode (sb-posix:lstat file))))
+          (let ((reply (find :panes (request file '((:panes))
+                                              :done (lambda (f) (eq :panes (first f))))
+                             :key #'first)))
+            (if reply
+                (dolist (row (second reply)) (push (list* :server name row) rows))
+                (progn
+                  (format *error-output* "~&atty: no inventory from ~A~%" name)
+                  (setf failed t)))))))
+    (print-agent-list (nreverse rows) args :qualified t)
+    (when failed (finish-output) (sb-ext:quit :unix-status 1))))
+
 (defun agent-command (args)
   (let ((what (or (first args) "list")))
     (cond
+      ((and (string= what "list") (flag-p (rest args) "--all-servers"))
+       (list-server-panes (rest args)))
       ((string= what "prompt") (prompt-agent args))
       ((and (string= what "wait") (member "--turn" (cddr args) :test #'string=)) (wait-for-turn args))
       ((string= what "wait") (wait-for-agent args))

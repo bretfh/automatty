@@ -6,12 +6,12 @@
   #:export (libatty))
 
 (define (libatty-source-select? file stat)
-  (not (member (basename file) '(".git" ".cache" "systems" "ocicl"))))
+  (not (member (basename file) '(".git" ".cache" "systems" "ocicl" "dist" "sbcl" "atty-replay"))))
 
 (define-public libatty
   (package
     (name "libatty")
-    (version "0.0.1")
+    (version "0.1.7")
     (source (local-file "../../.." "atty-source"
                         #:recursive? #t
                         #:select? libatty-source-select?))
@@ -19,7 +19,7 @@
     ;; no inputs, no C, no phases: this is bytes in, a grid of cells out
     (arguments (list #:asd-systems ''("libatty")
                      #:tests? #f))
-    (home-page "https://github.com/bretfhorne/atty")
+    (home-page "https://github.com/bretfh/automatty")
     (synopsis "A VT100-and-extensions terminal emulator")
     (description "libatty reads what a program writes on a terminal and keeps the
 screen that means: a grid of cells, each with the face it was written in, a

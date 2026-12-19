@@ -9,12 +9,12 @@
 
 (define (atty-source-select? file stat)
   ;; what ocicl fetched and what make release wrote are not the source
-  (not (member (basename file) '(".git" ".cache" "ocicl" "dist" "atty"))))
+  (not (member (basename file) '(".git" ".cache" "ocicl" "dist" "atty" "sbcl" "atty-replay"))))
 
 (define-public atty
   (package
     (name "atty")
-    (version "0.0.1")
+    (version "0.1.7")
     (source (local-file "../../.." "atty-source"
                         #:recursive? #t
                         #:select? atty-source-select?))

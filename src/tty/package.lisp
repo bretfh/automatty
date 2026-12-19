@@ -38,6 +38,7 @@
    #:screen
    #:screen-p
    #:make-screen
+   #:snapshot-screen
    #:screen-width
    #:screen-height
    #:screen-grid
