@@ -578,3 +578,15 @@ and the terminal."
         (is (null (mux:delete-saved-session "work" name)))
         (is-true (mux:delete-saved-session "other" name))
         (is (null (mux:saved-sessions name)))))))
+
+(test a-saved-launch-line-and-a-captured-argument-list-keep-their-quoting
+  (with-setting-kept (:restore-programs)
+    (mux:configure :restore-programs :typed)
+    (let* ((launch "python3 worker.py --queue 'new orders'")
+           (form (mux:encode-pane (coloured-pane 1 :command launch) 100))
+           (back (mux:decode-pane form 200)))
+      (is (equal (list launch nil) (mux::pane-typed back)))
+      (is (equal (list launch nil)
+                 (mux::pane-typed (mux:decode-pane (mux:encode-pane back 300) 400)))))
+    (is (equal '("python3 'two words' 'a;b'" nil)
+               (mux::pane-typed (mux:decode-pane (pane-in-front-of '("python3" "two words" "a;b")) 200))))))

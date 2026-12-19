@@ -38,6 +38,22 @@ here handles, or one that needs a session the watcher has not joined."
         (join-session server watcher want)
         (drop-watcher server watcher :no-such-session))))
 
+;; A directory selection can outlive the server that supplied it. Never
+;; fall back to the default session or follow an id into a new generation.
+(define-message-handler :visit (name generation id rows cols takes &optional review)
+  (if (and (stringp generation) (equal generation (server-generation server))
+           (find-pane server name id))
+      (progn
+        (watcher-resize watcher rows cols takes)
+        (focus-pane server watcher name id)
+        ;; Never stage or send a directory snapshot. Re-read the live
+        ;; question on the owning server after checking the target.
+        (when (and review +desk+ (eq :blocked (agent:agent-state (pane-agent (find-pane server name id)))))
+          (on-watcher watcher (lambda ()
+                                (let ((*client* watcher))
+                                  (open-review watcher (cons name id)))))))
+      (drop-watcher server watcher :no-such-session)))
+
 (define-message-handler :open (name command directory rows cols takes &optional pane-name)
   ;; join NAME, making it first when it is not there. One message, so the
   ;; asking and the making are one step here: two clients opening the same
@@ -98,7 +114,7 @@ here handles, or one that needs a session the watcher has not joined."
   (setf (server-running server) nil))
 
 (define-message-handler :knock ()
-  (send-message watcher (list :here (server-path server) :one-server *version*)))
+  (send-message watcher (list :here (server-path server) :one-server *version* (lisp-implementation-type))))
 
 (define-message-handler :settings ()
   (send-message watcher (list :settings (encode-settings))))
@@ -124,16 +140,34 @@ here handles, or one that needs a session the watcher has not joined."
 (define-message-handler :agent-act (name id action &optional argument)
   (act-on-pane server watcher name id action argument))
 
+(defun activate-readers (server readers)
+  (setf (server-previous-readers server) (list agent:*readers*)
+        agent:*readers* readers)
+  (dolist (session (server-sessions server))
+    (dolist (pane (session-panes session))
+      (on-pane pane
+               (lambda ()
+                 (agent:agent-become (pane-agent pane) :title (pane-title pane)
+                                                       :command (pane-command pane)
+                                                       :programs (pane-programs pane)
+                                                       :paths (pane-paths pane))
+                 (pane-look-soon pane))))))
+
 (define-message-handler :readers-load (texts)
-  (multiple-value-bind (loaded refused) (agent:register-reader-texts texts)
-    (dolist (session (server-sessions server))
-      (dolist (pane (session-panes session))
-        (on-pane pane (lambda ()
-                        (agent:agent-become (pane-agent pane) :title (pane-title pane)
-                                                              :command (pane-command pane)
-                                                              :programs (pane-programs pane)
-                                                              :paths (pane-paths pane))))))
-    (send-message watcher (list :readers-loaded loaded refused))))
+  ;; Build against the previous immutable list. Publish only a complete batch.
+  (multiple-value-bind (loaded refused readers)
+      (let ((agent:*readers* agent:*readers*))
+        (multiple-value-bind (loaded refused) (agent:register-reader-texts texts)
+          (values loaded refused agent:*readers*)))
+    (when (and loaded (null refused)) (activate-readers server readers))
+    (send-message watcher (list :readers-loaded (unless refused loaded) refused))))
+
+(define-message-handler :readers-rollback ()
+  (let ((previous (server-previous-readers server)))
+    (when previous
+      (activate-readers server (first previous))
+      (setf (server-previous-readers server) nil))
+    (send-message watcher (list :readers-restored (and previous t)))))
 
 (define-message-handler :panes ()
   (send-message watcher (list :panes (pane-rows server (now-ms)))))

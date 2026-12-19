@@ -15,8 +15,8 @@
     w))
 
 (defmethod atty/ui:measure ((w divider) m aw ah)
-  (declare (ignore m ah))
-  (values (if (and (atty/ui:upright w) (>= aw 90)) 3 1) 1))
+  (declare (ignore w m aw ah))
+  (values 1 1))
 
 (defmethod atty/ui:paint ((w divider) (m atty/cells:cells))
   (when (and (plusp (atty/ui:width w)) (plusp (atty/ui:height w)))
@@ -126,9 +126,8 @@
          (name (pane-display-name pane))
          (id (pane-id pane))
          (title (atty/ui:row :spacing 0
-                             (atty/ui:label (if focusp " ◆ " "   ") :face :here)
-                             (atty/ui:label (format nil "~D.~D  ~A " (or (nth-value 1 (window-of session pane)) 1)
-                                                    (or (pane-number session pane) 1) name)
+                             (atty/ui:label (if focusp " ▎ " "   ") :face :here)
+                             (atty/ui:label (format nil "~A " name)
                                             :face (if focusp :strong :default))
                              (atty/ui:label (if (equal name (pane-kind pane)) ""
                                                 (format nil " ~A" (pane-kind pane))) :face :quiet)))
@@ -137,7 +136,7 @@
      (band (squeezed (bar-button (lambda () (setf (watcher-focus *client*) pane)) title :expand 1))
            (bar-button (lambda () (session-zoom-pane (session-server session) *client* (session-name session) id))
                        (atty/ui:label (if zoomed " Restore " " Zoom ") :face :key-hint))
-           :ground (if focusp :bg-active :bg-dim))
+           :ground (if focusp :bg-alt :bg-well))
      (pane-area pane :scrollbarp (view-scrollbars-p view) :focusp focusp :back back :look look)
      (cond ((or (plusp back) (look-find look))
             (band (squeezed (if (look-find look) (search-marker (look-find look)) (pane-position pane back)))
@@ -177,56 +176,158 @@
                                                               :tiles tiles :split tree :index i)))))
        (desk-pane session view tree (eq focus tree)))))
 
-(defun desk-tab-label (session here)
-  (format nil " ~A~A " (if (eq session here) "◆ " "") (truncate-string (session-name session) 18)))
+(defun desk-window-title (window)
+  (let ((first (first (window-panes window))))
+    (or (window-name window) (and first (pane-name first))
+        (and first (program-display-name (pane-command first))) "shell")))
 
-(defun desk-tabs (sessions here room)
-  ;; Keep the current tab in view without losing the way back to short
-  ;; session names that still fit beside it.
-  (let ((start sessions))
-    (loop for session in sessions
-          do (decf room (atty/cells:columns-of (desk-tab-label session here)))
-          until (eq session here))
-    (loop while (and (minusp room) start (not (eq (first start) here)))
-          do (incf room (atty/cells:columns-of (desk-tab-label (pop start) here))))
-    (mapcar (lambda (session)
-              (bar-button (lambda () (go-to *client* (session-name session)))
-                          (atty/ui:label (desk-tab-label session here)
-                                         :face (if (eq session here) :key :default))))
-            start)))
+(defun desk-slice (items current room)
+  (let* ((at (or (position current items) 0))
+         (from (max 0 (min (- (length items) room) (- at (floor room 2))))))
+    (subseq items from (min (length items) (+ from room)))))
+
+(defun desk-session-item (s here width)
+  ;; The name always opens the workspace. A question has a distinct target.
+  (let* ((active (eq s here))
+         (name (session-name s))
+         (state (session-state s)))
+    (make-instance 'rail-row :session name
+      :runs (lambda () (unless active (go-to *client* name)))
+      :parts (list
+              (atty/ui:row :spacing 0
+                (slot (format nil " ~A ~A" (if active "▾" "›") name) (- width 3)
+                      :face (if active :ws-active :strong))
+                (slot (if state (state-glyph state) "") 3 :face (state-face state)))))))
+
+(defun desk-window-item (session window shown width)
+  (let ((active (same-window-p window shown)))
+    (bar-button
+     (lambda ()
+       (let ((live (window-now session window)))
+         (when (and live (eq session (watcher-session *client*)))
+           (setf (watcher-window *client*) live))))
+     (slot (format nil "   ~A ~A" (if active "›" " ") (desk-window-title window))
+           width :face (if active :strong-accent :quiet)))))
+
+(defun desk-agent-item (s pane width)
+  (let* ((name (session-name s)) (id (pane-id pane))
+         (state (agent:agent-state (pane-agent pane)))
+         (waiting (eq state :blocked)))
+    (bar-button
+     (if waiting
+         (lambda () (open-review *client* (cons name id)))
+         (lambda () (focus-pane (session-server s) *client* name id)))
+     (atty/ui:column :align :stretch
+       (slot (format nil " ~A ~A" (state-glyph state) (pane-display-name pane)) width
+             :face (if waiting :state-blocked-strong (state-face state)))
+       (slot (format nil "   ~A · ~A" name (if waiting "review" (if state (string-downcase state) "unknown")))
+             width :face :quiet)))))
+
+(defun desk-sidebar (session view)
+  (let* ((server (session-server session))
+         (all (if server (server-sessions server) (list session)))
+         (windows (session-windows session))
+         (shown (view-shown-window session view))
+         (width (rail-columns))
+         (height (- (view-rows view) 2))
+         (agents (loop for s in all append
+                       (loop for p in (session-panes s) when (pane-known-p p)
+                             collect (cons s p))))
+         (ranked (stable-sort agents #'< :key
+                    (lambda (pair)
+                      (or (position (agent:agent-state (pane-agent (cdr pair))) +state-severity+) 4))))
+         ;; Keep a stable amount of terminal space as jobs come and go.
+         (count (min (length ranked) (max 0 (floor (- height 10) 4))))
+         (room (max 2 (- height 6 (if (plusp count) (+ 2 (* count 2)) 0))))
+         (nw (max 1 (min (length windows) (max (floor room 2) (- room (length all))))))
+         (sessions (desk-slice all session (- room nw))))
+    (flet ((heading (text action)
+             (bar-button action (slot text width :face :quiet))))
+      (apply #'atty/ui:column :align :stretch :spacing 0 :min-width width
+             :background-color (bar-face :ground)
+             (append
+              (list (atty/ui:label "")
+                    (heading (format nil " SESSIONS   ~D" (length all)) "switch session"))
+              (loop for s in sessions collect (desk-session-item s session width)
+                    when (eq s session) append
+                      (loop for w in (desk-slice windows shown nw)
+                            collect (desk-window-item session w shown width)))
+              (list (bar-button "new session" (slot " + New session" width :face :key-hint)))
+              (when (plusp count)
+                (append (list (atty/ui:label "")
+                              (heading (format nil " AGENTS     ~D" (length ranked)) "pane navigator"))
+                        (loop for (s . p) in ranked repeat count
+                              collect (desk-agent-item s p width))))
+              (list (atty/ui:gap :expand 1)
+                    (bar-button "switchboard" (slot " All windows" width :face :key-hint))
+                    (bar-button "toggle rail" (slot " ‹ Hide sidebar" width :face :quiet))))))))
+
+;; These are entry points into the ordinary command map. The dropdown
+;; resolves the current key chords when it draws, including user bindings.
+(defparameter +desk-menus+
+  '(("Menu" ("Search commands" commands) ("All windows" switchboard)
+            ("Switch pane" pane-navigator) ("Review queue" show-queue)
+            ("Toggle sidebar" toggle-rail) ("User guide" browse-help) ("Keyboard shortcuts" describe-bindings)
+            ("Detach session" detach))
+    ("Session" ("New session" new-session) ("Switch session" switch-session)
+               ("Rename session" rename-session) ("Attached clients" clients)
+               ("Detach session" detach))
+    ("Window" ("New window" new-window) ("All windows" switchboard)
+              ("Switch window" switch-window) ("Rename window" rename-window)
+              ("Next window" next-window) ("Previous window" previous-window))
+    ("Pane" ("Split right" split-right) ("Split below" split-below)
+            ("Switch pane" pane-navigator) ("Zoom or restore" zoom-pane)
+            ("Rename pane" rename-pane) ("Find in history" find-in-pane))
+    ("Agents" ("Review queue" show-queue) ("Go to oldest waiting" goto-blocked-pane)
+              ("Inspect pane" explain-pane))
+    ("Servers" ("All servers" browse-servers) ("Waiting across servers" server-attention))
+    ("Help" ("User guide" browse-help) ("Keyboard shortcuts" describe-bindings) ("Search commands" commands)
+            ("Prefix guide" show-menu))))
+
+(defclass desk-menu-tab (bar-button)
+  ((index :initarg :index :reader desk-tab-index)))
+
+(defun desk-tabs (cols)
+  (cond ((< cols 30) '(" Menu "))
+        ((< cols 88) '(" λ Menu ▾ "))
+        (t (cons " λ Menu ▾ " (loop for (name) in (rest +desk-menus+)
+                                     collect (format nil " ~A " name))))))
+
+(defun desk-tab (text index)
+  (make-instance 'desk-menu-tab :index index
+                 :runs (lambda () (open-dropdown index))
+                 :parts (list (atty/ui:label text :face (if (zerop index) :mode-prompt :strong)))))
 
 (defun desk-bar (session view)
   (let* ((server (session-server session))
          (cols (view-cols view))
-         (all (if server (server-sessions server) (list session)))
+         (tabs (desk-tabs cols))
          (waiting (if server (blocked-count server) 0))
-         (windows (session-windows session))
-         (brand (if (< cols 60) " λ " " λ atty "))
-         (host (if (and server (>= cols 95))
-                   (format nil " ~A │" (truncate-string (file-namestring (server-path server)) 15)) ""))
-         (label (if (rail-shown-p view) "" " Sessions "))
-         (picker (if (rest windows)
-                     (format nil " Window ~D/~D " (window-number session (view-shown-window session view))
-                             (length windows)) ""))
-         (queue (format nil " ~A ~D " (if (< cols 60) "?" "Review") waiting))
-         (room (- cols (loop for text in (list brand host label picker queue)
-                             sum (atty/cells:columns-of text)))))
+         (host (if server (file-namestring (server-path server)) (server-name)))
+         (window (view-shown-window session view))
+         (review (cond ((zerop waiting) " Review ")
+                       ((< cols 40) (format nil " ▲ ~D " waiting))
+                       (t (format nil " ▲ ~D waiting " waiting))))
+         (space (- cols (reduce #'+ tabs :key #'length) (length review)))
+         (room (max 2 (min 22 (floor (- space 10) (if (>= space 34) 3 2))))))
     (band
-     (list (bar-button "show menu" (atty/ui:label brand :face :mode-board))
-           (atty/ui:label host :face :quiet)
-           (atty/ui:label label :face :quiet)
-           (squeezed
-            (apply #'atty/ui:row :spacing 0
-                   (append (unless (rail-shown-p view) (desk-tabs all session room))
-                           (list (bar-button "new session" (atty/ui:label " + " :face :quiet)))))))
-     (list (when (rest windows)
-             (bar-button "switch window" (atty/ui:label picker :face :key-hint)))
+     (loop for text in tabs for index from 0 collect (desk-tab text index))
+     (list (when (>= space 34)
+             (atty/ui:label (format nil " ~A /" (truncate-string host room)) :face :quiet))
+           (when (>= space 7)
+             (bar-button "switch session"
+                         (atty/ui:label (format nil " ~A " (truncate-string (session-name session) room))
+                                        :face :strong)))
+           (when (and window (>= space 15))
+             (bar-button "switch window"
+                         (atty/ui:label (format nil "/ ~A  " (truncate-string (desk-window-title window) room))
+                                        :face :default)))
            (bar-button "show queue"
-                       (atty/ui:label queue :face (if (plusp waiting) :chip-blocked :quiet))))
-     :ground :ground)))
+                       (atty/ui:label review :face (if (plusp waiting) :chip-blocked :key-hint))))
+     :ground :bg-active)))
 
 (defun desk-view-p (mode)
-  (member mode '(navigator-mode switchboard-mode review-mode)))
+  (member mode '(navigator-mode switchboard-mode review-mode reference-mode)))
 
 (defun leave-desk-views (watcher)
   ;; Review may have been opened from a preview. A view tab replaces
@@ -240,35 +341,42 @@
     (when command (run-command command *client*))))
 
 (defun desk-footer (watcher)
-  (let* ((view (watcher-view watcher))
-         (mode (watcher-mode watcher))
-         (cols (view-cols view))
-         (compact (< cols 64))
-         (desk (eq mode 'pane-mode))
-         (split (and desk (watcher-window watcher) (not (watcher-zoomed watcher))
-                     (rest (window-panes (watcher-window watcher)))))
-         ;; Four view names plus their markers, then the two global actions.
-         (room (- cols (if compact 34 42) (if compact 17 22)))
-         (balance (and split (view-shares view) (>= room 9))))
-    (flet ((tab (target label command)
-             (let* ((active (eq target mode))
-                    (text (format nil (if compact "~A~A " " ~A ~A ") (if active "◆" " ") label))
-                    (part (atty/ui:label text :face (if active :mode-board :key-hint))))
-               (if active part (bar-button (desk-destination command) part)))))
+  (let* ((mode (watcher-mode watcher))
+         (cols (watcher-cols watcher))
+         (home (eq mode 'pane-mode))
+         (split (and home (watcher-window watcher) (not (watcher-zoomed watcher))
+                     (rest (window-panes (watcher-window watcher))))))
+    (flet ((action (label command)
+             (bar-button command (atty/ui:label label :face :key-hint))))
+      (when (eq mode 'dropdown-mode)
+        (return-from desk-footer
+          (band (list (action " ‹ " "dropdown left")
+                      (action " › " "dropdown right")
+                      (when (>= cols 30) (action " ↑ " "dropdown previous"))
+                      (when (>= cols 30) (action " ↓ " "dropdown next"))
+                      (when (>= cols 25) (action " ↵ Run " "dropdown open")))
+                (action " Esc Close " "dropdown close") :ground :ground)))
       (band
-       (list (tab 'pane-mode "Desk" nil)
-             (tab 'navigator-mode "Panes" "pane navigator")
-             (tab 'switchboard-mode "Switchboard" "switchboard")
-             (tab 'review-mode "Review" "show queue")
-             (when (and split (>= room (if balance 18 9)))
-               (bar-button #'desk-swap (atty/ui:label "  ⇄ Swap " :face :key-hint)))
-             (when balance
-               (bar-button #'desk-balance (atty/ui:label " Balance " :face :key-hint)))
-             (when (and desk (>= room 27)) (hint "/" "Find" :runs "find in pane"))
-             (when (and desk (>= room 39)) (hint "@" "Windows" :runs "switch window")))
-       (list (when (>= cols 51)
-               (hint ":" (if compact "Cmd" "Commands") :runs (desk-destination "commands")))
-             (when (>= cols 43) (hint "?" "Keys" :runs "describe mode")))
+       (if home
+           (list (action " Switch " "pane navigator")
+                 (when (>= cols 48) (action " Find " "find in pane"))
+                 (when (>= cols 62) (action " Split → " "split right"))
+                 (when (>= cols 75) (action " Split ↓ " "split below"))
+                 (when (and split (>= cols 90)) (action " Swap " #'desk-swap))
+                 (when (and split (view-shares (watcher-view watcher)) (>= cols 102))
+                   (action " Balance " #'desk-balance))
+                 (when (and (>= cols 76) (not (rail-shown-p (watcher-view watcher))))
+                   (action " All windows " "switchboard")))
+           (list (action " ‹ Terminal " (desk-destination nil))
+                 (when (>= cols 54)
+                   (atty/ui:label (case mode (reference-mode " User guide ") (review-mode " Review ") (navigator-mode " Switch ")
+                                          (otherwise " All windows ")) :face :strong))))
+       (list (when (and home (>= cols 105) (>= cols (+ 48 (rail-columns)))
+                              (>= (watcher-rows watcher) 14) (not (rail-shown-p (watcher-view watcher))))
+               (action " Sidebar " "toggle rail"))
+             (when (>= cols 42)
+               (hint ":" "Commands" :runs (desk-destination "commands")))
+             (when (>= cols 25) (hint "?" "Keys" :runs "describe mode")))
        :ground :ground))))
 
 (defun draw-desk-navigation (watcher screen)
@@ -279,7 +387,7 @@
     (when (and +desk+ (watcher-session watcher) (> rows 2)
                (not (menu-due-p watcher))
                (or (desk-view-p (watcher-mode watcher))
-                   (eq (watcher-mode watcher) 'pane-mode)))
+                   (member (watcher-mode watcher) '(pane-mode dropdown-mode))))
       (let ((tree (desk-footer watcher)))
         (atty/cells:draw tree (tty:screen-grid screen) (tty:screen-width screen) rows :top (1- rows))
         (setf (watcher-navigation watcher) tree)))))
@@ -294,6 +402,6 @@
      :align :stretch
      (session-bar session view)
      (if rail
-         (atty/ui:row :align :stretch :spacing 0 :expand 1 (session-rail session view) body)
+         (atty/ui:row :align :stretch :spacing 0 :expand 1 (desk-sidebar session view) body)
          body)
      (atty/ui:label " " :background-color (bar-face :ground)))))

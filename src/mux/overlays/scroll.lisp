@@ -31,7 +31,7 @@
 
 (declaim (ftype (function () t) scroll-mode))
 (defcommand (scroll-mode :group scrolling) ()
-            "read this pane back from the keys; q leaves"
+            "browse pane history with the keyboard. Press q to return to live output"
             (unless (current-scroll-view)
               (push-overlay *client* (%make-scroll-view))))
 
@@ -42,19 +42,19 @@
             (scroll-to-bottom))
 
 (defcommand (find-in-pane :group scrolling) ()
-            "find in this pane's history, the hits listed as you type; n and N move between them after"
+            "search pane history as you type. Use n and N to move between matches"
             (open-palette *client* :find))
 
 (defcommand (find-next :group scrolling) ()
-            "the next older hit of the last find"
+            "go to the next older match"
             (search-pane (here-server) *client* nil nil nil :next))
 
 (defcommand (find-previous :group scrolling) ()
-            "the next newer hit of the last find"
+            "go to the next newer match"
             (search-pane (here-server) *client* nil nil nil :back))
 
 (defcommand (start-selection :group scrolling) ()
-            "mark the top line shown; y copies from it to wherever you scroll"
+            "mark the top visible line, then scroll and press y to copy"
             (select-pane-rows *client* :start))
 
 (defcommand (copy-lines :group scrolling) ()
@@ -62,7 +62,7 @@
             (select-pane-rows *client* :copy))
 
 (defcommand (scroll-mode-page-up :group scrolling) ()
-            "the same, a page back to begin with"
+            "browse pane history starting one page back"
             (scroll-mode)
             (scroll-page-up))
 

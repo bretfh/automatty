@@ -170,7 +170,11 @@ NARROW keeps three letters of each name."
 
 (declaim (ftype (function (view) boolean) rail-shown-p))
 (defun rail-shown-p (view)
-  (and (view-rail-p view) (>= (view-cols view) +narrow-bar+)))
+  (and (view-rail-p view)
+       (if +desk+
+           (and (>= (view-rows view) 14)
+                (>= (view-cols view) (+ (rail-columns) (if (eq :auto (view-rail-p view)) 108 48))))
+           (>= (view-cols view) +narrow-bar+))))
 
 (defun session-state (session)
   (let ((worst (worst-pane session)))

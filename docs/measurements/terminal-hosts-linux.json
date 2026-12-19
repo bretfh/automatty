@@ -1,0 +1,1497 @@
+{
+  "tmux": {
+    "term": "tmux-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/3pvv72x9mb47mapgsqsphhdyak0r7v5f-tmux-3.6b/bin/tmux",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "screen": {
+    "term": "screen",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/x9m26vr8bv72g9biif748xcaivn4mgrj-screen-5.0.1/bin/screen-5.0.1",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "alacritty": {
+    "term": "alacritty",
+    "size": [
+      27,
+      88
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/hr4dp92b35zw9aimsm1xkas6f70n9ssm-alacritty-0.17.0/bin/alacritty",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "kitty": {
+    "term": "xterm-kitty",
+    "size": [
+      20,
+      71
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/g6hg8spp9c18z331j3h42kri9zcdsxg2-kitty-0.46.2/bin/kitty",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "vte": {
+    "term": "xterm-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/7i7yx0da4mdgn5hxa58azrklz19i3hsp-vte-0.82.3/bin/vte-2.91-gtk4",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "wezterm": {
+    "term": "xterm-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/9j89x9hqcrzs5fsdmgj1qkrfpqnshb6k-wezterm-20260117.154428.05343b38/bin/wezterm",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "xterm": {
+    "term": "xterm",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/am0pnbbin1v4lk8n0ihj35wc81m1v49y-xterm-397/bin/xterm",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "urxvt": {
+    "term": "rxvt-unicode-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/zzf4a3pnz30rlanailrdmpwk8fh8xr9a-rxvt-unicode-9.31/bin/urxvt",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "st": {
+    "term": "st-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/rvd22kmx5qml460spwhvdmbw5wkvwq01-st-0.9.3/bin/st",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "xfce": {
+    "term": "xterm-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/zqfka25xqcxvscj8zw3p30kydch831v0-xfce4-terminal-1.2.0/bin/xfce4-terminal",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "foot": {
+    "term": "foot",
+    "size": [
+      43,
+      213
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/1l0ini9qqmyfc1nf8p66rhmvjs0vwz8c-foot-1.27.0/bin/foot",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "lxterminal": {
+    "term": "xterm-256color",
+    "size": [
+      24,
+      80
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/yxzv2s70dk7aj3fm2p0pq07vla6cfjw6-lxterminal-0.4.1/bin/lxterminal",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  },
+  "qterminal": {
+    "term": "xterm-256color",
+    "size": [
+      16,
+      58
+    ],
+    "native": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "frame": [
+      2,
+      3
+    ],
+    "nested": {
+      "absolute": [
+        3,
+        4
+      ],
+      "relative": [
+        2,
+        7
+      ],
+      "sgr": [
+        2,
+        4
+      ],
+      "wide": [
+        3,
+        4
+      ],
+      "combining": [
+        4,
+        3
+      ],
+      "restore": [
+        3,
+        2
+      ],
+      "alternate": [
+        4,
+        3
+      ],
+      "erase": [
+        2,
+        5
+      ],
+      "rewrite": [
+        4,
+        13
+      ],
+      "tab": [
+        3,
+        10
+      ],
+      "backspace": [
+        2,
+        3
+      ],
+      "insert": [
+        3,
+        4
+      ]
+    },
+    "executable": "/gnu/store/86gd408rprdfgp4jjr050kmci46dkxrr-qterminal-2.4.0/bin/qterminal",
+    "native_failures": [],
+    "nested_failures": [],
+    "pass": true
+  }
+}

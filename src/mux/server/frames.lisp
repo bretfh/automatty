@@ -84,14 +84,14 @@ last option is never the one that goes."
                                              (max 2 (- longest (- (wide) room))))))))
     texts))
 
-(defun option-buttons (session pane options room)
+(defun option-buttons (session pane options room question)
   (apply #'atty/ui:row :spacing 1
          (loop :for (n) :in options
                :for text :in (fit-options options room)
                :collect (bar-button (let ((n n))
                                       (lambda ()
                                         (answer-pane (session-server session) *client*
-                                                     (session-name session) (pane-id pane) n)))
+                                                     (session-name session) (pane-id pane) n nil question)))
                                     (atty/ui:row :spacing 0
                                                  (atty/ui:label (format nil " ~D" n)
                                                                 :face :key-number)
@@ -160,7 +160,8 @@ them."
          (agent (pane-agent pane))
          (state (agent:agent-state agent))
          (now (now-ms))
-         (asks (agent:agent-asks agent nil))
+         (question (agent:agent-question agent))
+         (asks (cdr question))
          (width (pane-width pane))
          (tl (atty/ui:row :spacing 0
                           (atty/ui:label (format nil " ~D " (or (pane-number session pane) (pane-id pane)))
@@ -200,7 +201,7 @@ them."
                    :do (setf extras (butlast extras)
                              room (- width (extras-width extras) 1)))
              (atty/ui:row :spacing 1
-                          (option-buttons session pane (getf asks :options) room)
+                          (option-buttons session pane (getf asks :options) room (car question))
                           (apply #'atty/ui:row :spacing 1 extras))))
           (find (search-marker find))
           (t (last-input-marker pane now)))

@@ -31,6 +31,10 @@
                  :return (* 1024 (parse-integer line :start 6 :junk-allowed t)))))
       0))
 
+#+miser
+(defun cpu-seconds () (/ (get-internal-run-time) (float internal-time-units-per-second 1d0)))
+
+#-miser
 (defun cpu-seconds ()
   (multiple-value-bind (ok user system) (sb-unix:unix-getrusage sb-unix:rusage_self)
     (if ok (/ (+ user system) 1d6) 0d0)))
@@ -100,6 +104,7 @@
 
 (defun samples () (make-array 1024 :element-type 'fixnum :adjustable t :fill-pointer 0))
 
+#-miser
 (defun frame-name (info)
   (let ((*package* (find-package '#:atty))
         (*print-pretty* nil))
@@ -120,6 +125,7 @@
        (string info)
        (t "<foreign>")))))
 
+#-miser
 (defun write-folded (path)
   (let ((counts (make-hash-table :test 'equal)))
     (sb-sprof:map-traces
@@ -141,6 +147,7 @@
                                          #'> :key #'cdr)
             :do (format out "~A ~D~%" stack n)))))
 
+#-miser
 (defun write-profile (dir name mode)
   (let ((base (format nil "~A~A.~(~A~)" dir name mode)))
     (with-open-file (out (format nil "~A.txt" base) :direction :output :if-exists :supersede)
@@ -162,13 +169,14 @@
         (if (and n (plusp n)) (incf total n) (return total))))))
 
 (defun bench-once (n chars &key (rows 24) (cols 80) dir trace mode)
+  #+miser (declare (ignore trace mode))
   (let* ((run (make-run :sessions n :chars chars))
          (path (format nil "~Aserver.sock" dir))
          (command (bench-command (bench-file dir chars)))
          (server nil) (client nil) (typist nil)
          (buffer (make-array 65536 :element-type '(unsigned-byte 8))))
     (sb-ext:gc :full t)
-    (let ((heap-before (sb-kernel:dynamic-usage)))
+    (let ((heap-before #+miser (miser-ext:dynamic-usage) #-miser (sb-kernel:dynamic-usage)))
       (unwind-protect
            (block run
              (setf server (make-server path))
@@ -215,13 +223,14 @@
                  (sb-ext:gc :full t)
                  (let ((cpu (cpu-seconds))
                        (consed (sb-ext:get-bytes-consed))
-                       (gc sb-ext:*gc-run-time*)
+                       (gc #+miser 0 #-miser sb-ext:*gc-run-time*)
                        (left (copy-list writers))
                        (done (samples))
                        (rss (resident-bytes))
                        (weighed 0)
                        (sent-at nil) (want 0) (next-key 0)
                        (then (monotonic-ns)))
+                   #-miser
                    (when trace
                      (sb-sprof:reset)
                      (sb-sprof:start-profiling :mode mode :sample-interval 0.0005
@@ -258,20 +267,21 @@
                                    (setf weighed (+ now 50000000)
                                          rss (max rss (resident-bytes)))))))
                    (let ((now (monotonic-ns)))
-                     (when trace (sb-sprof:stop-profiling))
+                     #-miser (when trace (sb-sprof:stop-profiling))
                      (setf (run-wall run) (/ (- now then) 1d9)
                            (run-cpu run) (- (cpu-seconds) cpu)
                            (run-consed run) (- (sb-ext:get-bytes-consed) consed)
-                           (run-gc run) (/ (- sb-ext:*gc-run-time* gc)
+                           (run-gc run) (/ (- #+miser 0 #-miser sb-ext:*gc-run-time* gc)
                                            (float internal-time-units-per-second 1d0))
                            (run-rss run) (max rss (resident-bytes))
                            (run-steps run) (spread step-ns)
                            (run-keys run) (and (plusp (length key-ns)) (spread key-ns))
                            (run-done run) (spread done)))
+                   #-miser
                    (when trace
                      (write-profile trace (format nil "~Dx~D" n chars) mode))
                    (sb-ext:gc :full t)
-                   (setf (run-heap run) (- (sb-kernel:dynamic-usage) heap-before))))))
+                   (setf (run-heap run) (- #+miser (miser-ext:dynamic-usage) #-miser (sb-kernel:dynamic-usage) heap-before))))))
         (when client (wire-close client))
         (when typist (wire-close typist))
         (when server (server-close server))
@@ -340,7 +350,7 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
     (count-if (lambda (line)
                 (eql me (parse-integer line :junk-allowed t)))
               (uiop:split-string (with-output-to-string (s)
-                                   (sb-ext:run-program "/bin/ps" '("-ax" "-o" "ppid=") :output s))
+                                   (sb-ext:run-program "ps" '("-ax" "-o" "ppid=") :search t :output s))
                                  :separator '(#\Newline))
               :key (lambda (line) (string-left-trim " " line)))))
 
@@ -370,7 +380,7 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
                   (sent-at nil) (want 0) (next-key 0)
                   (start (monotonic-ns))
                   (mark start) (bytes (reduce #'+ (funcall panes) :key #'pane-bytes))
-                  (cpu (cpu-seconds)) (gc sb-ext:*gc-run-time*))
+                  (cpu (cpu-seconds)) (gc #+miser 0 #-miser sb-ext:*gc-run-time*))
              (format t "~&~6@A ~7@A ~5@A ~7@A ~8@A ~5@A ~5@A  ~20@A  ~20@A ~6@A~%"
                      "t s" "MB/s" "cpu%" "rss MB" "heap MB" "fds" "kids" "step ms p50/p99/max"
                      "key ms p50/p99/max" "gc s")
@@ -399,13 +409,13 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
                              (/ (- total bytes) 1048576d0 secs)
                              (round (* 100 (- (cpu-seconds) cpu)) secs)
                              (/ (resident-bytes) 1048576d0)
-                             (/ (sb-kernel:dynamic-usage) 1048576d0)
+                             (/ #+miser (miser-ext:dynamic-usage) #-miser (sb-kernel:dynamic-usage) 1048576d0)
                              (open-descriptors) (children-of-this)
                              (format nil "~{~,2F~^/~}" (spread steps))
                              (if (plusp (length keys)) (format nil "~{~,2F~^/~}" (spread keys)) "-")
-                             (/ (- sb-ext:*gc-run-time* gc) (float internal-time-units-per-second 1d0)))
+                             (/ (- #+miser 0 #-miser sb-ext:*gc-run-time* gc) (float internal-time-units-per-second 1d0)))
                      (finish-output)
-                     (setf mark now bytes total cpu (cpu-seconds) gc sb-ext:*gc-run-time*
+                     (setf mark now bytes total cpu (cpu-seconds) gc #+miser 0 #-miser sb-ext:*gc-run-time*
                            (fill-pointer steps) 0 (fill-pointer keys) 0)))
                  (when (>= (- now start) (* seconds 1000000000))
                    (return))))))
@@ -414,6 +424,7 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
       (server-close server)
       (ignore-errors (delete-file path)))))
 
+#-miser
 (defun bench-waiting (stepper)
   (lambda (wait w milliseconds)
     (if (eq sb-thread:*current-thread* stepper)
@@ -422,6 +433,7 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
             (incf *bench-waited* (- (monotonic-ns) then))))
         (funcall wait w milliseconds))))
 
+#-miser
 (defun every-backtrace (out)
   (dolist (thread (sb-thread:list-all-threads))
     (format out "~&~%~A~%" (sb-thread:thread-name thread))
@@ -439,6 +451,7 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
 
 (defparameter +bench-stall+ 10)
 
+#-miser
 (defun bench-stall-watch ()
   (sb-thread:make-thread
    (lambda ()
@@ -452,7 +465,18 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
            (sb-ext:exit :code 3 :abort t)))))
    :name "bench stall watch"))
 
+(defun finish-bench (dir)
+  #-miser (ignore-errors (uiop:delete-directory-tree (pathname dir) :validate t))
+  #+miser
+  (progn
+    (dolist (file (directory (merge-pathnames "text-*.txt" dir)))
+      (ignore-errors (delete-file file)))
+    (ignore-errors (sb-posix:rmdir dir))))
+
 (defun bench-atty (args)
+  #+miser
+  (when (or (option-value args "--profile") (option-value args "--trace"))
+    (error "The sampling profiler requires SBCL"))
   (let* ((sessions (if (option-value args "--sessions")
                        (count-list (option-value args "--sessions") "--sessions")
                        +bench-sessions+))
@@ -479,24 +503,27 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
          (csv (and trace (open (format nil "~Aresults.csv" trace) :direction :output
                                                                   :if-exists :supersede)))
          (too-many nil))
-    (ensure-directories-exist dir)
-    (format t "~&atty ~A ~Dx~D, heap ~D MB~%~%" *version* cols rows
+    #+miser (sb-posix:mkdir dir #o700)
+    #-miser (ensure-directories-exist dir)
+    #+miser (format t "~&atty ~A ~Dx~D, Miser. Step times include polling. GC timing unavailable (0).~%"
+                    *version* cols rows)
+    #-miser (format t "~&atty ~A ~Dx~D, heap ~D MB~%~%" *version* cols rows
             (floor (sb-ext:dynamic-space-size) 1048576))
     (when (option-value args "--soak")
       (ensure-directories-exist dir)
-      (sb-int:encapsulate 'tty:wait-on 'bench (bench-waiting sb-thread:*current-thread*))
-      (let ((watch (bench-stall-watch)))
+      #-miser (sb-int:encapsulate 'tty:wait-on 'bench (bench-waiting sb-thread:*current-thread*))
+      (let (#-miser (watch (bench-stall-watch)))
         (unwind-protect
              (bench-soak (first sessions) (parse-integer (option-value args "--soak"))
                          :rows rows :cols cols :dir dir)
-          (sb-thread:terminate-thread watch)
-          (sb-int:unencapsulate 'tty:wait-on 'bench)
-          (ignore-errors (uiop:delete-directory-tree (pathname dir) :validate t))))
+          #-miser (sb-thread:terminate-thread watch)
+          #-miser (sb-int:unencapsulate 'tty:wait-on 'bench)
+          (finish-bench dir)))
       (return-from bench-atty))
     (bench-header t)
     (when csv (bench-csv-header csv))
-    (sb-int:encapsulate 'tty:wait-on 'bench (bench-waiting sb-thread:*current-thread*))
-    (let ((watch (bench-stall-watch)))
+    #-miser (sb-int:encapsulate 'tty:wait-on 'bench (bench-waiting sb-thread:*current-thread*))
+    (let (#-miser (watch (bench-stall-watch)))
       (unwind-protect
           (dolist (n sessions)
             (dolist (c chars)
@@ -512,9 +539,9 @@ step_p50_ms,step_p99_ms,step_max_ms,key_p50_ms,key_p99_ms,key_max_ms,keys_lost,d
                   (setf too-many (min n (or too-many n))))
                 (bench-row t run)
                 (when csv (bench-csv-row csv run)))))
-       (sb-thread:terminate-thread watch)
-       (sb-int:unencapsulate 'tty:wait-on 'bench)
+       #-miser (sb-thread:terminate-thread watch)
+       #-miser (sb-int:unencapsulate 'tty:wait-on 'bench)
        (when csv (close csv))
-       (ignore-errors (uiop:delete-directory-tree (pathname dir) :validate t))))
+       (finish-bench dir)))
     (when trace
       (format t "~&~%~A~%" trace))))

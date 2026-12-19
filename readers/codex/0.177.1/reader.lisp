@@ -6,4 +6,5 @@
   :submit :typed
   :screens
   ((:working :widget :footer :lines 8 :match "(?i)^\\s*• Working .*esc to interrupt" :means :working)
-   (:idle :widget :prompt-input :means :idle)))
+   (:idle :widget :prompt-input :means :idle
+    :match "(?i)(?:^|\\s)\\? for shortcuts\\s*$")))

@@ -80,3 +80,24 @@ TAG, and the tarball for this platform holds an atty that is TEXT."
            (is (null (directory (format nil "~Ame.update-*" dir)))))
       (sb-posix:unsetenv "ATTY_RELEASES_URL")
       (uiop:delete-directory-tree (pathname dir) :validate t))))
+
+(test only-newer-releases-are-offered
+  (is (eq :available (mux::release-status "v0.1.9" "v0.1.10")))
+  (is (eq :available (mux::release-status "v0.1.7-6-g89e4e48-dirty" "v0.2.0")))
+  (is (eq :ahead (mux::release-status "v0.1.7-6-g89e4e48-dirty" "v0.1.7")))
+  (is (eq :ahead (mux::release-status "v1.0.0" "v0.99.0")))
+  (is (eq :current (mux::release-status "0.1.7" "v0.1.7")))
+  (is (eq :unknown (mux::release-status "unknown" "v0.1.7")))
+  (dolist (tag '(nil "" "v1" "v1..3" "v1.2." "v1.2.3-rc1" "v1.2.3/extra"))
+    (is (eq :invalid (mux::release-status "v0.1.7" tag)))))
+
+(test a-long-lived-server-announces-each-new-release
+  (with-stepped-server (server path)
+    (let ((mux:*version* "v0.1.7") (mux::+check-for-updates+ t)
+          (count (length (mux::server-notes server))))
+      (dolist (tag '("v0.1.6" "v0.1.7" "v0.1.8" "v0.1.8" "v0.1.9"))
+        (mux::note-release server tag))
+      (is (= (+ 2 count) (length (mux::server-notes server))))
+      (let ((mux::+check-for-updates+ nil))
+        (mux::note-release server "v0.2.0"))
+      (is (equal "v0.1.9" (mux::server-release-noted server))))))

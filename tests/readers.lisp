@@ -12,5 +12,7 @@
                  (getf said :agent) (getf said :version))
         (when reader
           (let ((verdict (agent:replay reader expect octets)))
+            (dolist (size '(1 7 513))
+              (is (equal verdict (agent:replay reader expect octets :chunk-size size))))
             (is-true (agent:verdict-passed-p verdict) "~A ~A: ~S"
                      (getf said :agent) (getf said :version) verdict)))))))

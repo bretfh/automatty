@@ -93,27 +93,27 @@ slip in an init file says so rather than doing nothing."
 ;;; the ones that are about atty as a whole.
 
 (defsetting +prefix+ (code-char 2)
-  "The key that says the next one is for atty rather than for the pane; C-b."
+  "Press this key before a shortcut to send it to Automatty."
   :check #'check-prefix)
 
 (defsetting +wheel-rows+ 3
-  "How many rows one notch of the wheel scrolls."
+  "Scroll this many rows per turn of the mouse wheel."
   :check (check-number 1))
 
 (defsetting +hold-after+ 350
-  "Milliseconds an arrow or the track of a scrollbar is held before it repeats."
+  "Wait this many milliseconds before a held scrollbar arrow or track starts repeating."
   :check (check-number 0))
 
 (defsetting +hold-every+ 50
-  "Milliseconds between repeats once a held arrow or track does."
+  "Wait this many milliseconds between repeated scrollbar actions."
   :check (check-number 1))
 
 (defsetting +scrollbars-by-default+ t
-  "Whether a terminal shows panes with scrollbars when it first attaches; toggle scrollbars changes it for that terminal."
+  "Show scrollbars when a client attaches."
   :check #'check-boolean)
 
 (defsetting +bar-by-default+ t
-  "Whether a terminal shows the bar when it first attaches; C-b t changes it for that terminal."
+  "Show the status bar when a client attaches. Press C-b t to toggle it."
   :check #'check-boolean)
 
 (defsetting +desk+ nil
@@ -121,49 +121,41 @@ slip in an init file says so rather than doing nothing."
   :check #'check-boolean)
 
 (defsetting +rail-by-default+ t
-  "Whether a terminal shows the rail of sessions down the left when it first attaches; C-b T changes it for that terminal."
+  "Show the session sidebar when a client attaches. Press C-b T to toggle it."
   :check #'check-boolean)
 
 (defsetting +rail-width+ 14
-  "How many columns the rail of sessions takes."
+  "Set the width of the session sidebar in columns."
   :check (check-number 8))
 
 (defsetting +max-scrollback+ 10000
-  "How many rows behind its screen a pane keeps."
+  "Keep up to this many rows of history per pane."
   :check (check-number 0))
 
 (defsetting +scrollback-budget+ 2000000
-  "How many rows behind their screens all panes together keep; past it, panes nobody is looking at give up their oldest."
+  "Limit the total history across all panes. Hidden panes lose their oldest rows first."
   :check (check-number 0))
 
 (defsetting +log-length+ 256
-  "How many entries a pane's log of who typed into it keeps."
+  "Keep this many recent input log entries for each pane."
   :check (check-number 2))
 
 (defsetting +restore-command+ :shell
-  "What a pane brought back from disk runs: :shell restarts a shell and stands a
-shell in for anything else; :same restarts whatever it ran; a function is given
-the saved pane and answers a command."
+  "Choose what runs after a disk restore. :shell opens a shell and :same reruns the saved command. A function can choose a command for each saved pane."
   :check (lambda (value)
            (unless (or (member value '(:shell :same)) (functionp value))
              (error "~S is not :shell, :same or a function" value))
            value))
 
 (defsetting +restore-programs+ :full-screen
-  "What a restored shell does with the program that was in front of it:
-:full-screen starts again one that had the whole screen, or that a resume
-command picks up, and types any other at the prompt for Enter to run; :all
-starts every one again; :typed starts none; a function is given the saved pane
-and answers the command and whether to enter it."
+  "Choose what a restored shell runs. :full-screen resumes full-screen programs and known resume commands. :all runs every saved program. :typed waits for Enter. A function can return a command and whether to run it."
   :check (lambda (value)
            (unless (or (member value '(:full-screen :all :typed)) (functionp value))
              (error "~S is not :full-screen, :all, :typed or a function" value))
            value))
 
 (defsetting +resume-commands+ '(("claude" . "claude --continue"))
-  "For a program a restored shell stands in for, the command that picks its
-work up again, said on the rule under what it showed: (\"claude\" . \"claude
---continue\") means a pane that ran claude comes back saying so."
+  "Map program names to commands that resume work after a disk restore. The default runs claude --continue for Claude."
   :check (lambda (value)
            (unless (and (listp value)
                         (every (lambda (pair) (and (consp pair) (stringp (car pair))
@@ -173,20 +165,19 @@ work up again, said on the rule under what it showed: (\"claude\" . \"claude
            value))
 
 (defsetting +check-for-updates+ t
-  "Whether the server asks, once a day, whether a newer release is out, and
-says so to the next client to attach. Nil never reaches the network for it."
+  "Check for newer published releases daily and notify the next client. Set to nil to disable background release checks."
   :check (lambda (value) (and value t)))
 
 (defsetting +saved-scrollback+ 10000
-  "How many rows of a pane's scrollback are saved to disk."
+  "Save up to this many rows of history per pane on disk."
   :check (check-number 0))
 
 (defsetting +save-quiet-after+ 5000
-  "Milliseconds a pane has to be quiet before what it holds is saved."
+  "Save a changed pane after this many milliseconds without activity."
   :check (check-number 0))
 
 (defsetting +save-at-most-every+ 60000
-  "Milliseconds between saves of a pane that never goes quiet."
+  "Save a continuously active pane at this interval in milliseconds."
   :check (check-number 1000))
 
 ;;; The theme is a setting that is not a variable of atty's: it is the ui's.
@@ -198,7 +189,7 @@ says so to the next client to attach. Nil never reaches the network for it."
     name))
 
 (defsetting +theme+ :ef-dream
-  "Which theme the frames, the bar and the overlays are coloured by."
+  "Choose the colors for frames, menus and the status bar."
   :check #'check-theme)
 
 (after-setting '+theme+ (lambda (name) (setf (atty/ui:active) name)))
@@ -212,21 +203,21 @@ says so to the next client to attach. Nil never reaches the network for it."
   value)
 
 (defsetting +gui-font+ ""
-  "The font atty gui draws with, by name, such as \"Menlo\"; empty is the system's monospaced font."
+  "Choose a font for atty gui. Leave blank to use the system monospace font."
   :check #'check-string)
 
 (defsetting +gui-font-size+ 13
-  "How big atty gui draws, in points; ⌘= and ⌘- change it for that window."
+  "Set the font size in points for atty gui. Use ⌘= and ⌘- to adjust the current window."
   :check (check-number 6))
 
 (defsetting +gui-palette+
   '("#232025" "#ff6f6f" "#51b04f" "#c0b24f" "#57b0ff" "#ffaacf" "#6fb3c0" "#efd5c5"
     "#5b595e" "#f3a0a0" "#a9c99f" "#deb07a" "#80aadf" "#e3b0c0" "#8fcfd0" "#ffffff")
-  "The sixteen colours atty gui shows a program's colours 0 to 15 in."
+  "Set the 16 basic terminal colors in atty gui."
   :check #'check-palette)
 
 (defsetting +gui-option-is-meta+ t
-  "Whether ⌥ in atty gui is meta, sending escape before the key, rather than typing the character it makes."
+  "Use Option as Meta in atty gui. This sends Escape before the key."
   :check #'check-boolean)
 
 ;;; Hooks: lists of functions run when something happens. One that comes

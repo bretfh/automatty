@@ -223,13 +223,38 @@
     (subseq word (1+ (or (position #\/ word :from-end t) -1)))))
 
 (defun reader-for (&key title command programs)
-  (loop :for reader :in *readers*
-        :when (or (and (reader-title reader) title (plusp (length title))
-                       (ppcre:scan (reader-title reader) title))
-                  (some (lambda (line)
-                          (member (program-name line) (reader-programs reader) :test #'string=))
-                        (remove nil (cons command programs))))
-          :return reader))
+  "A foreground job supersedes the launch command and any stale OSC title.
+The index ties version evidence to the matched process in a pipeline."
+  (let ((winner nil) (index nil))
+    (loop :for line :in (or programs (and command (list command)))
+          :for i :from 0
+          :for name := (program-name line)
+          :do (dolist (r *readers*)
+                (when (some (lambda (program)
+                              ;; Script launchers often share a basename such as cli.js.
+                              ;; Allow an explicit whole path suffix, never argv text.
+                              (if (eql 0 (position #\/ program))
+                                  (let* ((end (or (position #\Space line) (length line)))
+                                         (start (- end (length program))))
+                                    (and (>= start 0)
+                                         (string= program line :start2 start :end2 end)))
+                                  (string= name program)))
+                            (reader-programs r))
+                  (cond ((null winner) (setf winner r index i))
+                        ((or (/= i index)
+                             (not (equal (reader-name winner) (reader-name r))))
+                         (return-from reader-for (values nil :ambiguous)))))))
+    (cond (winner (values winner (if programs :foreground :command) index))
+          ;; A login shell may still carry the title of the last foreground job.
+          ((and title (plusp (length title))
+                (or (null programs)
+                    (some (lambda (p)
+                            (not (member (string-left-trim "-" (program-name p))
+                                         '("sh" "bash" "zsh" "fish" "dash" "ksh" "tcsh" "csh")
+                                         :test #'string=)))
+                          programs)))
+           (let ((r (find-if (lambda (r) (matches (reader-title r) title)) *readers*)))
+             (values r (and r :title)))))))
 
 (defun version-from (reader paths)
   (let ((scanner (reader-from-path reader)))
@@ -242,7 +267,8 @@
 (defun entry-sees (entry term lines)
   (let ((match (entry-match entry)))
     (ecase (entry-widget entry)
-      (:prompt-input (prompt-input term lines))
+      (:prompt-input (or (prompt-input term lines)
+                         (and match (compact-prompt lines match))))
       (:spinner (spinner lines))
       (:footer (footer lines :match match :count (entry-lines entry)))
       (:title (title term :match match))

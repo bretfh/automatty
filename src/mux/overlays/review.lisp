@@ -12,7 +12,7 @@
 (defmethod overlay-name ((q review)) "Review queue")
 
 (defun review-token (row)
-  (when row (list (row-key row) (getf row :turn) (getf row :asks))))
+  (when row (list (row-key row) (getf row :turn) (getf row :asks) (getf row :question-id))))
 
 (defun review-sync (q rows)
   (let* ((index (or (position (review-key q) rows :key #'row-key :test #'equal)
@@ -63,7 +63,7 @@
   (let* ((q (current-queue)) (row (review-sync q (queue-rows q *client*))))
     (when row
       (queue-close)
-      (when (current-navigator) (navigator-close))
+      (leave-desk-views *client*)
       (focus-pane (here-server) *client* (getf row :session) (getf row :id)))))
 
 (defcommand (review-next :unlisted) () (review-step 1))
@@ -73,94 +73,101 @@
   (setf (review-staged (current-queue)) nil)
   (queue-filter))
 
-(defun review-ticket (q row width)
-  (let ((selected (equal (row-key row) (review-key q))))
-    (bar-button
-     (lambda () (review-pick q row))
-     (atty/ui:column :align :stretch :background-color (bar-face (if selected :bg-active :bg-dim))
-                     (slot (format nil " ~A ~A" (if selected "◆" " ") (row-path row))
-                           width :face (if selected :strong :quiet))
-                     (slot (format nil "   ~A  ~A" (format-duration (row-duration row (now-ms)))
-                                   (or (getf (getf row :asks) :subject) "Waiting for input"))
-                           width :face (if selected :state-blocked-strong :default))))))
-
-(defun review-tickets (q rows width)
-  (let* ((count (min (length rows) (max 1 (floor width 33))))
-         (start (max 0 (min (- (length rows) count) (- (queue-index q) (floor count 2))))))
-    (apply #'atty/ui:row :spacing 1
-           (loop :for row :in (nthcdr start rows) :repeat count
-                 :collect (review-ticket q row (floor (- width (1- count)) count))))))
-
 (defun review-option (q row option width)
   (destructuring-bind (n text) option
     (let ((selected (eql n (cdr (review-staged q)))))
       (bar-button (lambda () (review-stage q row n))
-                  (slot (format nil " ~A  ~D  ~A" (if selected "●" "○") n text) width
-                        :face (if selected :key :default))))))
+                  (slot (format nil "   ~A   ~D   ~A" (if selected "●" "○") n text) width
+                        :face (if selected :ws-active :default))))))
 
 (defun review-controls (q row width height)
   (let* ((asks (getf row :asks))
          (options (getf asks :options))
          (choice (review-staged q))
-         (room (max 0 (- height 5 (length options))))
-         (detail (or (getf asks :detail) (list (or (getf asks :question) "")))))
-    (apply #'atty/ui:column :align :stretch :background-color (bar-face :bg-dim)
+         (subject (getf asks :subject))
+         (details (or (getf asks :detail) (and (getf asks :question) (list (getf asks :question)))))
+         (lines (remove-duplicates (remove nil (cons subject details)) :test #'equal))
+         (room (max 0 (- height 5 (length options)))))
+    (apply #'atty/ui:column :align :stretch :background-color (bar-face :bg)
            (append
-            (list (band (squeezed (atty/ui:label (format nil " ~A" (row-address row)) :face :quiet))
-                        (keycap "o" "Open" :runs "review open"))
-                  (slot (format nil " ? ~A" (or (getf asks :subject) "Waiting for input"))
-                        width :face :state-blocked-strong))
-            (loop :for line :in detail :repeat room
-                  :collect (slot (format nil "   ~A" line) width :face :strong))
-            (list (atty/ui:label ""))
+            (list (atty/ui:label " ")
+                  (slot (format nil "  ~A" (row-path row)) width :face :strong-accent))
+            (loop for line in lines repeat room
+                  collect (slot (format nil "  ~A" line) width :face :strong))
+            (list (atty/ui:label " "))
             (if options
-                (loop :for option :in options :collect (review-option q row option width))
-                (list (slot " Open pane to respond directly" width :face :quiet)))
-            (list (atty/ui:gap)
+                (loop for option in options collect (review-option q row option width))
+                (list (bar-button "review open" (slot "  Open pane to respond directly" width :face :key-hint))))
+            (list (atty/ui:label " ")
                   (cond (choice
                          (bar-button (lambda ()
                                        (when (equal choice (review-staged q)) (review-send)))
-                                     (slot (format nil " ↵ Send ~D · ~A" (cdr choice)
+                                     (slot (format nil "  ↵ Send ~D · ~A" (cdr choice)
                                                    (second (assoc (cdr choice) options)))
                                            width :face :chip-blocked)))
-                        (options (slot " Choose an answer to enable Send" width :face :quiet))
+                        (options (slot "  Select an answer to enable Send" width :face :quiet))
                         (t (atty/ui:label ""))))))))
 
 (defun review-tree (q watcher width height)
   (let* ((rows (queue-rows q watcher))
          (row (review-sync q rows))
-         (side (if (< width 70) width (min 54 (floor width 2))))
-         (body-height (- height 4)))
+         (many (rest rows))
+         (count (length rows))
+         (body (- height 2)))
     (overlay-tree
      :title "Review queue"
-     :path (atty/ui:label (format nil "~D waiting · ~A · ~A" (length rows)
-                                 (if (eq (queue-order q) :oldest) "oldest first" "by name")
-                                 (if (queue-every q) "all sessions" "this session")) :face :quiet)
-     :toolbar (when row (review-tickets q rows width))
-     :body (cond ((not row) (nothing-waiting watcher))
-                 ((or (< body-height (+ 5 (length (getf (getf row :asks) :options))))
-                      (< width 26))
+     :path (when row
+             (atty/ui:label (format nil "~D of ~D  ·  ~A"
+                                    (1+ (queue-index q)) count
+                                    (format-duration (row-duration row (now-ms))))
+                            :face :quiet))
+     :right (when row (keycap "o" "Open pane" :runs "review open"))
+     :body (cond ((not row)
+                  (atty/ui:center
+                   (bar-button :close (atty/ui:label " ✓  nothing needs you   ·   Back to terminal "
+                                                     :face :state-idle))))
+                 ((or (< body (+ 6 (length (getf (getf row :asks) :options)))) (< width 30))
                   (atty/ui:center (keycap "o" "Open pane" :runs "review open")))
-                 ((= side width) (review-controls q row side body-height))
-                 (t (atty/ui:row :align :stretch :expand 1 :spacing 0
-                                 (queue-preview watcher row)
-                                 (atty/ui:rule :upright t :face :card)
-                                 (review-controls q row side body-height))))
-     :keys (not +desk+)
+                 (t (review-controls q row width body)))
+     :keys nil
      :hints (atty/ui:row :spacing 0
-                         (when (rest rows)
-                           (atty/ui:row :spacing 0
-                                        (hint "↑" "Previous" :runs "review previous")
-                                        (hint "↓" "Next" :runs "review next")))
-                         (hints 'review-mode 'review-filter "Filter" 'queue-all-sessions "Scope")
-                         (when (rest rows) (hints 'review-mode 'queue-sort "Sort"))
-                         (when row (hints 'review-mode 'queue-read "Read"))))))
+                         (when many (hint "↑" "Prev" :runs "review previous"))
+                         (when many (hint "↓" "Next" :runs "review next"))
+                         (when row (hint "r" "Read" :runs "queue read"))
+                         (when (or many (plusp (length (queue-query q))))
+                           (hint "/" "Filter" :runs "review filter"))
+                         (when (or many (not (queue-every q)))
+                           (hint "a" (if (queue-every q) "All" "Here") :runs "queue all sessions"))))))
 
 (defmethod draw-overlay ((q review) screen)
+  ;; Keep the working terminal in place. This is an overlay on a copy of
+  ;; its cells, so opening or dismissing a question cannot resize the PTY.
   (let* ((rows (tty:screen-height screen))
-         (width (- (tty:screen-width screen) (chrome-left *client*)))
-         (height (- rows (chrome-top *client* rows) (chrome-bottom *client*))))
-    (setf (queue-laid q) (draw-overlay-tree (review-tree q *client* width height) *client* screen))))
+         (cols (tty:screen-width screen))
+         (top (chrome-top *client* rows))
+         (left (min cols (chrome-left *client*)))
+         (height (max 0 (- rows top (chrome-bottom *client*))))
+         (width (max 0 (- cols left)))
+         (row (review-sync q (queue-rows q *client*)))
+         (asks (getf row :asks))
+         (w (min width 72))
+         (h (min height (if row (+ 11 (length (getf asks :options)) (length (getf asks :detail))) 8)))
+         (x (+ left (floor (- width w) 2)))
+         (y (+ top (floor (- height h) 2))))
+    (if (or (< w 34) (< h 8))
+        (setf (queue-laid q) (draw-overlay-tree (review-tree q *client* width height) *client* screen))
+        (let ((tree (atty/ui:framed (review-tree q *client* (- w 2) (- h 2)) :face :card-cursor))
+              (grid (tty:screen-grid screen)))
+          ;; Change the copied frame's face pointers only. Keep the live
+          ;; rows and their shared terminal attributes untouched.
+          (let ((muted (term:make-face :fg (bar-face :border) :bg (bar-face :bg-well))))
+            (loop for line from top below (+ top height)
+                  do (fill (term:row-faces (svref grid line)) muted :start left)))
+          (atty/cells:fill-rect (atty/cells:make-cells grid cols rows) x y w h
+                                (term:make-face :bg (bar-face :bg)))
+          (atty/cells:draw tree grid (+ x w) (+ y h) :left x :top y)
+          (setf (tty:screen-cursor-visible screen) nil
+                (queue-laid q) tree)))))
 
 (atty/mode:define-key 'review-mode "Down" #'review-next)
 (atty/mode:define-key 'review-mode "Up" #'review-previous)

@@ -55,7 +55,7 @@ command line."
   (at 0 :type fixnum)
   (spots nil :type list)
   (bar-p +bar-by-default+)
-  (rail-p (and (not +desk+) +rail-by-default+))
+  (rail-p (and +rail-by-default+ (if +desk+ :auto t)))
   (shares nil :type list)
   (scrollbars-p +scrollbars-by-default+)
   (field-kind 0 :type fixnum)
@@ -375,6 +375,8 @@ since what is open may show how long ago things were.")
   (socket nil)
   (fd -1 :type fixnum)
   (sessions nil)
+  (previous-readers nil)
+  (generation (format nil "~32,'0X" (random (ash 1 128) (make-random-state t))))
   (pending-watchers nil)
   (command nil)
   (waiting nil)
@@ -387,8 +389,7 @@ since what is open may show how long ago things were.")
   ;; where the next server is when this one was asked to restart: the atty
   ;; that asked, so that a newer build on PATH is what comes back
   (successor nil)
-  ;; the latest release, once asked for, and whether it has been said
-  (release nil)
+  ;; Last release announced to a client on this server.
   (release-noted nil)
   (release-checked-at 0 :type integer)
   (stirred nil :type boolean)
@@ -424,11 +425,16 @@ neither, and there is nothing to run."
 (defparameter +release-check-every+ (* 24 60 60 1000)
   "How often the server asks whether a newer release is out, in milliseconds.")
 
+(defun note-release (server tag)
+  "Queue a notice for each newer release once, even if the server runs for months."
+  (when (and (server-running server) +check-for-updates+
+             (eq :available (release-status *version* tag))
+             (not (equal tag (server-release-noted server))))
+    (setf (server-release-noted server) tag)
+    (sb-ext:atomic-push (list (release-message tag) :accent) (server-notes server))))
+
 (defun schedule-release-check (server)
-  "Every hour, when +CHECK-FOR-UPDATES+ says to and a day has passed, ask
-for the latest release off the server's thread, and put one note about it
-where the next client to attach sees it. Nothing is ever fetched or swapped
-by this: that is somebody's to do."
+  "Check after one minute and then daily. Post the result on the server thread as soon as it arrives."
   (labels ((tick ()
              (when (server-running server)
                (let ((now (now-ms)))
@@ -438,16 +444,11 @@ by this: that is somebody's to do."
                    (sb-thread:make-thread
                     (lambda ()
                       (let ((tag (ignore-errors (latest-release))))
-                        (when tag (setf (server-release server) tag))))
-                    :name "asking for the latest release")))
-               (let ((tag (server-release server)))
-                 (when (and tag (not (server-release-noted server))
-                            (not (equal tag *version*)))
-                   (setf (server-release-noted server) t)
-                   (sb-ext:atomic-push (list (release-message tag) :accent) (server-notes server))))
+                        (when (and tag (server-running server))
+                          (schedule-task server 0 (lambda () (note-release server tag))))))
+                    :name "checking for an Automatty release")))
                (schedule-task server (* 60 60 1000) #'tick))))
-    ;; a minute in, not at once: a server has enough to do as it starts
-    (setf (server-release-checked-at server) (- (now-ms) +release-check-every+ (* -60 1000)))
+    (setf (server-release-checked-at server) (- (now-ms) +release-check-every+))
     (schedule-task server (* 60 1000) #'tick)))
 
 (defun server-needed-p (server now)
@@ -551,8 +552,8 @@ becomes, rather than letting them go.")
   ;; that is already leaving.
   (ignore-errors (sb-bsd-sockets:socket-close (server-socket server)))
   (ignore-errors (delete-file (server-path server)))
-  ;; then what it holds goes to disk, before the programs are let go: once the
-  ;; name is gone, the state is whole
+  ;; Save before closing the PTYs. STOP-SERVER waits for the PID marker
+  ;; to disappear before it reads the saved sessions.
   (when (server-saving server)
     (handler-case (save-all server)
       (error (e) (report-error e)))

@@ -8,7 +8,7 @@ working Guix daemon, Python 3.11 or newer, and a Linux kernel with PTYs.
 
 #+begin_src sh
 make test test-term test-portable
-make test-agents
+make test-ops test-recovery
 ./atty readers verify
 make -s test-terminals > terminals.json
 make -s test-terminals HOSTS='tmux alacritty foot'
@@ -20,6 +20,121 @@ a stale socket, self-addressing after renumbering and renaming, a signal
 from inside a pane, and exact UTF-8 bytes at a raw PTY. The server suite
 also injects an update after the frame diff and checks the next frame.
 
+*** Operations and runtime handoff on test-ui
+
+=make test-ops= runs the packaged agent, directory, lifecycle and Desk tests
+and verifies the recorded readers. The inventory test keeps its failed
+sockets around while locating a real PTY question on a healthy server.
+It checks the partial result and nonzero exit status together. Two
+clients then present that same question ID. One answer reaches the PTY.
+
+With the [[file:install.org][Miser build prerequisites]], run =make test-runtime-handoff=.
+The harness starts SBCL and requests a restart from Miser, then repeats
+in the opposite direction in a fresh home. The initial client reads the
+new server runtime from the socket, checks the changed generation and
+finishes the shell command it began before detaching. Both directions
+passed on Linux x86-64. It also exercises the Desk menu before and after
+the handoff. The 13-host matrix below measures terminal behavior separately.
+
+** Verify persistence, SSH and Linux compatibility
+
+Start with a [[file:install.org][source build]]. With dependencies already installed on a
+machine without Guix, add =FOREIGN=1= to the Make commands. To check
+an existing executable without rebuilding, run the Python scripts
+directly and pass its absolute path. Use Python 3.11 or newer.
+
+#+begin_src sh
+make test-recovery
+make test-ssh
+make test-aws
+#+end_src
+
+| Test | What runs | What a pass establishes |
+|------+-----------+-------------------------|
+| [[file:../tests/verification.py][Recovery]] | Isolated client, file-based release feed and [[file:../tests/recovery.sh][shell exercise]] | Help exports descriptions, version checks distinguish newer tags, a live restart preserves the shell PID, and a full stop restores output in a new shell. |
+| [[file:../tests/openssh.py][SSH]] | Real ssh and sshd on loopback, temporary keys, pinned host key, one forwarded Unix socket | The directory can pause and reconnect, select a remote pane by identity and detach back to the local session. |
+| [[file:../tests/guests.py][Two Linux VMs]] | QEMU/KVM, separate Linux kernels and real SSH forwards | Both servers can have a pane at =deploy:1.1=. Losing the attached guest returns the client to the directory. The other shell retains a variable set before the loss. |
+| [[file:../tests/ec2.py][EC2 inventory]] | MiniStack and two local Automatty daemons | The test maps instance IDs to local servers, stops and restores one from disk and checks that the other server generation stays the same. |
+| [[file:../tests/operations.py][Receipt worker]] | Python, MiniStack SQS and S3, two local daemons | A staged decision changes how duplicate deliveries are handled and the test checks stored receipts after replay. |
+
+The SSH test needs an ordinary user, a checkout under a private user-owned
+path, and OpenSSH client, keygen and server binaries. It passed on Linux
+with OpenSSH 10.3p1. Older servers may refuse Unix socket forwarding
+when started by an ordinary user. The repeatable local stand-in stays
+in =make test-servers=. Neither test measures WAN latency or host failure.
+
+The AWS tests use MiniStack 1.5.6 on loopback. Set =MINISTACK= to its
+absolute executable path if necessary. The harness points Docker at an
+unused socket and supplies no cloud credentials. The EC2 instances are
+metadata records. The harness drives the corresponding local processes.
+These runs exercise neither a guest kernel nor Amazon networking.
+
+*** Take down one of two Linux guests
+
+On an x86-64 Guix System host with access to =/dev/kvm=, run
+
+#+begin_src sh
+make test-guests
+# Optionally use a second build on west
+make miser-atty
+make test-guests GUEST_PEER=dist/miser-dev/atty-miser
+# Use the same two executables in either order without rebuilding them
+for east in ./atty dist/miser-dev/atty-miser; do
+  for west in ./atty dist/miser-dev/atty-miser; do
+    guix shell --no-grafts cpio -- python3 -Bu tests/guests.py "$east" "$west" || exit 1
+  done
+done
+#+end_src
+
+Use native Guix builds. The harness boots the system kernel twice.
+It puts the =e1000= driver (plain or zstd), the programs and the
+libraries they need into two temporary RAM disks. It expects a system profile with =sh=, =mount=,
+=mkdir=, =insmod=, =ip= and OpenSSH's =sshd=. Put =qemu-system-x86_64=,
+=ssh=, =ssh-keygen=, Python 3.11+ and =zstd= on PATH. Guix supplies =cpio=.
+Each guest gets 768 MiB of RAM. No disk image or cloud account is needed.
+
+The client pins temporary host keys and reaches each guest through a
+different loopback port. QEMU restricts outbound networking. Each SSH
+server accepts public keys and forwards sockets with shell sessions disabled.
+
+1. Open west from the directory. Set a shell variable and check a calculation.
+2. Detach, visit east and read its update setting in the guide over SSH.
+3. Stop the east VM while attached. Wait for the directory to reappear.
+4. Return to west and read the variable. Exit and check that the client
+   removed its private forwarding directory.
+
+On 2026-12-19 all four combinations of SBCL 2.6.4 and Miser dev passed
+on x86-64 Linux. The harness checked that Linux reported different boot
+IDs and both servers assigned the same pane address. The local client
+used the same build as east. The test ends with east offline. Recovery
+from disk and WAN latency are separate questions.
+
+*** Amazon Linux 2023 and macOS
+
+On 2026-12-19 a Linux x86-64 build with the pinned SBCL 2.6.8 passed
+the recovery script in the [[https://github.com/amazonlinux/container-images/blob/edd85add217ca8a59996ff3dda69a787075f5c22/Dockerfile][Amazon Linux 2023.12.20261219.0 filesystem]].
+The run used an unprivileged namespace, private PTYs, the host Linux
+kernel and no network. To repeat the recovery test with Docker and an
+unpacked generic Linux binary for the local architecture, run
+
+#+begin_src sh
+make test-amazon-linux ATTY_OUT=/absolute/path/to/atty
+#+end_src
+
+The target mounts only the executable and test script read-only, disables
+networking inside the container and uses a temporary filesystem for state.
+Set =AMAZON_LINUX_IMAGE= to select a particular image or digest. A Guix
+build normally needs its own store paths. Use a generic Linux binary here.
+
+[[file:../.github/workflows/ci.yml][CI]] runs the recovery check on Linux and macOS and adds the Amazon Linux
+container on Linux. The [[file:../.github/workflows/release.yml][release workflow]] repeats the container test
+with the unpacked x86-64 and ARM64 Linux archives. A workflow definition
+alone provides no evidence for a particular revision. Check the run for
+the commit you plan to deploy. On a Mac, run the same native check with
+=python3 -B tests/verification.py /absolute/path/to/atty=. This covers
+the CLI and PTYs. Terminal.app, iTerm2 and the native GUI need separate
+interactive testing.
+
 ** Host matrix
 
 [[file:../tests/terminals.py][The runner]] starts each emulator in an isolated home. It uses a private
@@ -28,10 +143,11 @@ independent sockets for tmux and GNU Screen. The Screen adapter explicitly
 enables =altscreen on=. Screen's default setting did not restore the cursor
 in the alternate-screen probe on the Linux test host.
 
-Each program first runs eight cursor checks directly in its host. It repeats
+Each program first runs twelve cursor checks directly in its host. It repeats
 them inside an attached =atty run= pane. The checks cover absolute and
 relative movement, styled text, wide and combining characters, cursor save
-and restore, the alternate screen and line erasure. Each result is compared
+and restore, the alternate screen, line erasure, carriage-return progress
+updates, tabs, backspace and insert mode. Each result is compared
 to an expected position. Finally the relay forwards two real client frames
 and queries the outer terminal for the cursor displacement between markers.
 This last check catches placement errors beyond the emulated PTY. Measuring
@@ -45,7 +161,13 @@ vector that launches a separate instance to =HOSTS=. Keep the test program
 as the trailing argv. If the host needs a compositor or session service,
 isolate it in =run= and document the settings.
 
-The Linux x86-64 run on 2026-12-19 passed all 17 checks on each host.
+Both Linux x86-64 builds passed all 25 checks on each of 13 hosts on
+2026-12-19. The SBCL and Miser runs produced byte-identical [[file:measurements/terminal-hosts-linux.json][JSON reports]].
+That is 325 checks per build. To check a subset, run
+=make -s test-terminals HOSTS='tmux alacritty foot'=. The runner
+reports progress and the total on standard error. It allows three seconds for the first
+cursor report during startup. A missing reply ends that probe so a late
+response cannot be counted against the following case.
 
 | Adapter | Executable or package tested |
 |---------+------------------------------|
@@ -103,7 +225,8 @@ and rows, defaults to 80 × 24, and prints the final grid as text.
 
 The saved Linux viewer was 3,491,280 bytes. Build on each target OS and
 architecture. This size says nothing about the live memory of a daemon.
-The multiplexer, attached client and macOS app still build with SBCL.
+The [[file:install.org][Linux Miser preview]] also builds the multiplexer and attached client.
+Published packages and the macOS app use SBCL.
 
 ** Performance baseline
 
@@ -131,31 +254,240 @@ changing a default. The Linux census shares a process-group scan for
 next poll. The screen publisher compares rows and reuses unchanged
 immutable ones. It still inspects the grid each time it publishes.
 
-** Development plan, in order
+** Current test-ui results
 
-1. Make action outcomes auditable. Carry a question identifier from the
-   board or JSON observation through the command. Reject replacements even
-   when two questions use identical words. Track Enter delivery and
-   distinguish a closed PTY, a timed-out action and a completed turn.
-   Race two clients against a changing dialog and require zero misroutes.
-2. Grow the recorded reader suite. Capture authorized Codex tool requests,
-   denials, cancellation and successful turns at several widths. Replay
-   each version with fragmented input. Treat false approvals as release
-   blockers and publish missed questions separately.
-3. Extend the live board to named endpoints. Keep a server identity and
-   generation with every row. Test duplicate ids, one stalled server,
-   disconnect and recovery, with stale actions disabled. Measure how fast
-   healthy servers remain usable when another server is down.
-4. Reduce memory and tail latency. Compare 1, 10 and 100 visible and hidden
-   panes, recording PSS, allocated bytes, pauses, CPU, p95 and p99 echo.
-   Try dirty-row tracking against full-grid diffs. Keep the full diff as
-   a correctness oracle for scroll, resize, overlays and Unicode.
-5. Expand terminal coverage. Add Ghostty and native macOS hosts, terminal
-   resize during paste, input round trips, grapheme preservation, mouse
-   and focus reporting, and reference images for glyph and color fidelity.
-   Record unavailable hosts separately from passes.
-6. Port the full daemon to Miser in stages. Isolate PTY and polling calls,
-   Unix sockets, process launch, locks, wakeups and image saving. Verify
-   live init-file reload and restart handoff. Run the same packaged-client,
-   reader and host checks on Linux and macOS, then compare startup,
-   throughput and PSS before publishing a second release build.
+The Linux x86-64 development build based on =89e4e48= passed 3,456 SBCL
+checks and 442 Miser terminal-library checks. Packaged clients verified
+overlapping daemon IDs, two stalled sockets, independent generations,
+UTF-8 and a race between two clients. One answer reached the PTY. When
+the identical dialog returned, the old ID was refused and the new one
+worked. The CLI suite uses controlled PTY programs.
+
+We separately sampled process groups and terminal snapshots from a live
+Linux demo. The revised code recognized Claude Code 2.1.346 behind
+the dynamic loader and an unframed Codex prompt. Both were classified
+idle. Neither version was verified against an exact reader. The Codex
+package exposed no matching CLI version. This one observation leaves
+other states and launch environments to test.
+
+=readers verify= checks whole steps and byte-at-a-time replay. Across the
+four recordings, 19 steps passed and two optional trust screens were
+skipped. The library suite also checks chunks of seven and 513 bytes.
+Testing the earlier Cursor definition against the September recording
+fails first at byte 35,266. The inherited reader with the new rule passes.
+
+Both Linux builds passed the 13-host terminal matrix. The lifecycle
+test detaches with a command half typed, restarts the daemon, checks
+the original shell PIDs and finishes the command after reattachment.
+The server picker passed with both same-runtime and mixed-runtime
+peers, including a stalled socket. Both builds passed a separate
+OpenSSH loopback test. A separate two-guest test above covers a lost
+SSH peer. Physical hosts and WAN performance remain untested.
+
+*** Comparing the Linux servers on test-ui
+
+One paired run on Linux x86-64 after the Desk redesign, before the menu bar.
+Use these numbers to choose what to measure on your workload.
+
+| Measurement                                      | SBCL     | Miser   |
+|--------------------------------------------------+----------+---------|
+| Executable, bytes                                | 45749800 | 6745056 |
+| 40 panes, initial server PSS, MiB                |   185.76 |   12.78 |
+| 40 panes, server PSS after 10 s, MiB             |   189.77 |   48.54 |
+| 40 panes, server RSS after 10 s, MiB             |   192.60 |   50.86 |
+| Idle CPU, percent of one core over 2 s           |     6.00 |   11.50 |
+| Server CPU seconds over the 10 s burst interval  |     0.65 |   12.22 |
+| Median inventory CLI time, ms                    |    11.75 |   22.56 |
+| 16 panes, attached echo p50, ms                  |    0.312 |   6.168 |
+| 16 panes, attached echo p95, ms                  |    0.609 |   9.086 |
+
+The headless trial reads the daemon's =smaps_rollup=, excluding child
+programs and clients. PSS apportions shared pages. The inventory
+median includes nine CLI launches. All 40 PTYs (119 × 40) start
+writing 2,000 colored lines each together. CPU sums all server threads
+over ten seconds including idle time. The harness then checks for every
+completion marker. The timing window does not measure time to completion.
+
+The separate echo trial times an input byte through an attached client
+to a distinct UTF-8 reply in its PTY output, with 15 other panes writing
+about 60 lines per second each. It discards ten warmups and measures
+200 replies. This excludes the terminal emulator's display latency.
+SBCL had lower latency and CPU cost. Miser used less memory. Collection
+timing matters here. Two earlier pairs before the Desk changes ended at
+225–259 MiB on SBCL and 48–50 MiB on Miser.
+
+#+begin_src sh
+d=dist/miser-dev
+make miser-atty
+make "$d/atty-sbcl" ATTY_OUT="$d/atty-sbcl" FASL_DIR="$PWD/$d/sbcl-fasl/"
+python3 -B bench/implementations.py "$d/atty-sbcl" "$d/atty-miser" --panes 40
+python3 -B bench/implementations.py "$d/atty-sbcl" "$d/atty-miser" --echo --panes 16
+#+end_src
+
+Add =--repeat 2= to alternate execution order across two runs.
+
+** Herdr 0.9.5 and Automatty on Linux x86-64
+
+[[file:../bench/herdr.py][The paired runner]] starts an attached client and a daemon in separate
+temporary homes for each run. The [[file:measurements/herdr-0.9.5-linux.jsonl][raw JSON Lines file]] contains four runs
+per product, alternating which goes first. The Automatty binary was
+a test-ui SBCL build after the server menu landed and before the final
+inspector styling. The Herdr executable reported 0.9.5.
+
+#+begin_src sh
+python3 -B bench/herdr.py ./atty /path/to/herdr --repeat 4 > paired.jsonl
+python3 -B bench/herdr.py report paired.jsonl
+#+end_src
+
+[[file:images/comparison.png]]
+
+- The host PTY was 104 × 32 for Desk and 104 × 29 for Herdr with the
+  sidebar hidden. Every worker reported 103 × 28. The runner checks
+  the foreground and background dimensions.
+- Eight background workers each emit 600 colored lines over ten
+  seconds. After eight warmups, the harness measures 120 input writes
+  under load, waiting for each marker in the attached client's output.
+  This timing excludes the host emulator's rendering and the network.
+- Each CLI inventory number is a median of nine fresh processes
+  before the burst. The commands are =atty agent list --json= and
+  =herdr pane list=. Both must return nine panes. The payloads differ.
+- CPU is the sum of client and daemon CPU seconds during output.
+  PSS is their combined proportional memory from =smaps_rollup= after
+  output, excluding workers. History and garbage collection policies
+  differ. This is a short trial on one machine.
+- A background worker exits with status 17. The harness waits for
+  eight panes, verifies more foreground echoes, starts a replacement
+  and checks nine panes and foreground echoes again. This measures
+  continuity during a child failure. Neither server is killed.
+- The report takes the median of the four per-run statistics. The
+  95th percentile for Automatty ranged from 0.79 to 0.93 ms and for
+  Herdr from 0.99 to 1.36 ms. UI approval correctness, SSH recovery,
+  long-term resource use and agent detection require separate tests.
+
+** Reproducing the screenshots and Python exercise
+
+Use Python 3.11+, Xvfb, xdotool, ImageMagick's =import=, Alacritty and
+JetBrains Mono. The AWS example used MiniStack 1.5.6. Set =MINISTACK=
+to its absolute executable path if necessary. Run from the checkout.
+
+#+begin_src sh
+make atty
+python3 -B tests/operations.py ./atty --aws
+python3 -B tools/screenshots.py ./atty dist/captures docs/measurements/herdr-0.9.5-linux.jsonl --aws
+#+end_src
+
+The script captures Alacritty windows on a private X display. The
+comparison screen is the reporter reading the saved samples. Omit
+=--aws= to capture the simpler offline release drill.
+
+In the [[file:../tools/receipts.py][Python exercise]] the two deliveries of one order are deliberately
+separate SQS messages with different message IDs. MiniStack runs on
+loopback with a temporary data directory. The worker writes, reads
+back and checks each S3 object before deleting its queue message.
+Baseline, fixed and replay batches have separate prefixes. The tests
+verify 4, 3 and 3 visible objects, respectively, and zero queued
+messages. They check object counts, not exactly-once processing or
+atomicity under concurrent writes.
+
+The approval program draws a scripted permission dialog. Automatty
+identifies the known screen pattern, stages an answer and sends it to
+that PTY. The worker selects one of two existing key strategies from
+the reply. It does not generate code or contact an AWS account.
+
+** Interrupting Codex with a stale title
+
+The [[file:../readers/codex/0.177.1/expect.lisp][Codex recording]] contains three observed cuts at bytes 7155, 10633 and
+11539. In a local comparison, separate PTYs at 100 × 32 replayed the same
+bytes through those cuts in order. A Python process named =codex= emitted
+the bytes in raw mode. Each server recognized the name. There were no
+agent hooks. After seven seconds at each cut the inventory reported
+
+| Expected | Automatty 89e4e48 | Herdr 0.9.5 |
+|----------+-------------------+-------------|
+| Idle before submission | idle | working |
+| Working | working | working |
+| Idle after Escape | idle | working |
+
+Herdr's =agent explain= identified =osc_title_working= on the final
+title =⠼ test | interrupted=. The [[file:../readers/codex/0.177.1/reader.lisp][Automatty reader]] checks the working
+footer and the prompt widget. This is a regression case for one recorded
+UI. It tests neither process discovery through wrappers nor the accuracy
+of a hook-enabled session. =atty readers verify= checks Automatty's
+recorded expectations independently of the comparison.
+
+** Where the memory went on Linux
+
+Local diagnostic on Linux x86-64, Automatty =89e4e48=, SBCL 2.6.4.
+Values are server PSS in MiB from =/proc/PID/smaps_rollup=. PSS charges
+shared pages proportionally. Other instances mapping the same executable
+can affect absolute values. Each server used a private home and runtime
+directory, updates disabled, Desk enabled and no attached client. The
+programs running inside the panes are excluded.
+
+| Experiment | Default | THP disabled for this process |
+|------------+---------+-------------------------------|
+| One quiet pane after full GC | 33.5 | 23.3 |
+| 40 quiet panes before the next full GC | 172.0 | 101.4–102.3 |
+| 40 quiet panes after full GC | 123.3 | 55.5–55.8 |
+| 40 panes after output and full GC | 135.9 | 66.6–67.2 |
+
+To repeat the comparison, start =atty serve work JOB 44 120=, then
+add 39 windows using =atty agent spawn work --new-window -- JOB=.
+Check =stty size= inside each job for 40 rows and 119 columns. Use
+a common start signal, then have each job emit 2,000 short colored
+lines and remain alive. A diagnostic thread in the temporary Lisp
+configuration took readings at one pane, 40 panes and three seconds
+after output began. At each point sample PSS and =sb-kernel:dynamic-usage=,
+request =(sb-ext:gc :full t)= inside the disposable daemon, and sample
+again after 250 ms. The normal application does not force these collections.
+
+The comparison used a launcher calling =prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0)=
+before executing the test daemon. This affects the process and its children.
+There was one default run bracketed by two runs with transparent huge
+pages disabled. No system settings changed. At 40 quiet panes the
+post-collection dynamic heap was around 30 MiB in all three runs.
+Disabling scrollback alone in a separate run still left 125.5 MiB of
+PSS after collection at 40 quiet panes.
+
+A control kept just one real pane and added 39 sleeping SBCL threads.
+After full collection PSS went from 33.3 to 96.8 MiB by default and
+from 23.3 to 26.6 MiB with THP disabled. Dynamic heap usage stayed
+near 18.2 MiB. The [[file:../src/mux/pane.lisp][pane implementation]] starts a thread per pane.
+The control isolates a substantial thread cost without creating any
+additional terminal grids. It does not identify the exact runtime
+mapping responsible or establish which policy has the best latency.
+
+See the [[file:roadmap.org][development plan]] for the follow-up experiments.
+
+** Opt-in Linux memory experiment
+
+The new =ATTY_SMALL_PAGES= mode requests small pages inside the server
+after the SBCL runtime starts and sets a 16 MiB collection interval.
+These figures include the runtime's existing mappings. No forced GC
+or diagnostic thread was used. Compare the two modes within each row.
+
+| Linux server PSS in MiB | Default | Small pages |
+|---------------------------+---------+-------------|
+| 40 quiet panes | 201.9, 194.0 | 70.6, 86.3 |
+| Four seconds after triggering output | 234.9, 182.0 | 131.3, 124.4 |
+
+Order was default, small, small, default with the same 119 × 40 geometry
+and 2,000 colored lines per pane. All 40 markers were present in each
+run. With a client attached at 140 × 44 and 16 workers emitting 20 lines
+per second, combined PSS was 143.4 and 107.2 MiB. CPU over 8.5 seconds
+was 5.29% and 5.53% of one core respectively. This was one sample per
+setting. All markers were present.
+
+With one foreground PTY echoing alternating Unicode characters and 15
+background PTYs printing a colored line every 16 ms, time from a key
+written to the attached client to seeing the response in its output was
+
+| Echo in ms, 200 keys after warmup | Default | Small pages |
+|------------------------------------+---------+-------------|
+| Median | 0.507, 0.805 | 0.570, 0.515 |
+| p95 | 0.915, 1.676 | 1.457, 1.625 |
+| p99 | 10.508, 15.901 | 6.605, 8.822 |
+
+These short local trials show a memory saving. Latency varies between
+runs. Neither the child programs' memory nor real model latency is
+included. Keep the mode opt-in until child workloads are benchmarked.

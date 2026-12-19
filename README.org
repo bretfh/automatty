@@ -1,34 +1,237 @@
-#+TITLE: automatty
+#+TITLE: Automatty
+#+OPTIONS: toc:nil num:nil
 
-Automatty runs a terminal for every pane and keeps watching when you detach.
-You can leave a coding agent in one session, a test suite in another and an
-SSH connection in a third. Press =C-b w= for the whole server, =C-b N= for
-the questions waiting on you, or =C-b a= to jump to the oldest one.
+*Keep your terminals running. See which jobs need you.*
 
-** Drive the same panes from a shell
+Automatty is a persistent terminal multiplexer for shells, services and
+coding agents. Detach from a build, open another session, and review
+a question from a hidden pane without losing your place.
+
+[[file:docs/install.org][Install]] · [[file:docs/guide.org][User guide]] · [[file:docs/agents.org][Agent API]] · [[file:docs/verification.org][Test results]] · [[file:docs/roadmap.org][Roadmap]]
+
+*Preview on test-ui.* The screenshots below use Desk in Alacritty.
+[[file:docs/releases/v0.1.7.md][v0.1.7]] predates the new layout, templates and server directory.
+
+** Four deliveries, three orders
+
+A Python worker writes a receipt to S3 for each order it receives from
+SQS. Order 1042 arrives twice. The queue drains, every write succeeds,
+and the integration test fails. Can you see why?
+
+[[file:docs/images/desk.png]]
+
+The worker used the message ID for the filename. The second delivery
+had a different ID. Click *Patch review* in the sidebar or press =C-b N=
+to review the proposed change while the failing test stays visible.
+
+[[file:docs/images/review.png]]
+
+Choosing *Yes* stages the answer. Press *Send* to confirm or Escape to
+back out. In this run, confirming switched the worker to order IDs and
+reran the batch. [[file:docs/images/fixed.png][See the passing test and three stored receipts.]]
+
+These are captures of a [[file:tools/receipts.py][working Python example]] using MiniStack's local
+SQS and S3 APIs. A scripted agent presents the decision. The two worker
+implementations are provided. No model or cloud account is required.
+
+From a [[file:docs/install.org][source checkout with build dependencies]], try either exercise.
 
 #+begin_src sh
-atty agent spawn work --name impl -- codex
-atty agent spawn work --new-window --name tests -- sh
-atty agent list                         # every session, including hidden windows
-atty read-pane impl                     # the grid the program actually drew
-atty agent explain impl                 # which rule matched
-atty agent list --blocked --json        # questions and choices for a script
-atty agent list --all-servers --json    # combine named server sockets here
+make demo        # Guided release drill, Python 3.11+
+make demo-aws    # Receipt worker, also needs ministack on PATH
 #+end_src
 
-A pane can run these commands too. A driver can wait for another pane,
-inspect its question, and give it work. The server keeps the screen, the
-agent's state and a log of who acted. =libatty= interprets PTY output into a
-grid of characters and faces. A reader recognizes a program's prompts,
-questions and activity on that grid. A program can also report its own
-state with =atty agent signal=. For an unfamiliar program, output and quiet
-are hints. Check =state_source= before automating a decision.
+Both demos use temporary workspaces. [[file:docs/guide.org][Run the drill or start a persistent workspace.]]
 
-** Declare the workspace once
+** Two servers, one waiting list
 
-Put a definition like this in =~/.config/atty/init.lisp= and start
-=atty -L lab work=. The directory and environment flow down to the panes.
+Press =C-b S= and choose *Waiting* or run =atty servers --waiting=.
+Here the build on =west= needs a decision and =east= wants permission
+to replay the batch. Both are local daemons in the example.
+
+[[file:docs/images/waiting.png]]
+
+Open a row to see the live request on the owning server. Press =C-b d=
+from its terminal to return to the list. [[file:docs/images/inspector.png][Inspect the evidence behind a state]]
+or [[file:docs/agents.org][add a remote server over SSH]].
+
+** Start a workspace
+
+On =test-ui=, run =atty setup= to select Desk and a theme. Without a
+configuration Automatty opens in Classic. Try =atty workspace ops oncall=
+to open console, log and check panes. Repeat the command to resume them.
+
+With =atty= on your PATH,
+start a shell and a separate window for an agent you have installed.
+
+#+begin_src sh
+atty agent spawn work --name tests -- sh
+atty agent spawn work --new-window --name impl -- codex
+atty attach work
+#+end_src
+
+Press Ctrl-b, release it, then press one of these keys.
+
+| Key | What you can do |
+|-----+-----------------|
+| =m= | Open the menu and discover shortcuts in Desk |
+| =h= | Search the user guide, see examples and check this server's settings |
+| =S= | Browse servers and waiting jobs |
+| =w= | See every session and window on this server |
+| =N= | Review questions, including those in hidden panes |
+| =a= | Go to the pane that has waited longest |
+| =e= | Inspect the focused pane and how its state was inferred |
+| =/= | Find text in the pane's history |
+| =d= | Detach and leave the programs running |
+
+From another terminal, the same panes are available to scripts.
+
+#+begin_src sh
+atty read-pane impl
+atty agent explain impl
+atty agent list --blocked --json
+atty agent list --all-servers --json
+#+end_src
+
+Read =state_source= alongside =state=. A program can report its own
+state, a reader can recognize the screen, and an unfamiliar program
+can fall back to activity. A quiet terminal alone tells you little
+about the job. [[file:docs/agents.org][Inspect the evidence before automating a decision.]]
+
+** Ask Automatty how it works
+
+Press =C-b h= or choose *Help → User guide*. Type =persistence= to see
+what survives a restart, then follow a link to the restore settings.
+You can compare this server's values with the defaults without leaving
+your pane. Opening the guide during Review keeps your staged answer.
+
+[[file:docs/images/guide.png][See the guide in Alacritty]] · [[file:docs/guide.org][Navigation and examples]]
+
+Use =C-b := to run a command. From a shell, you can search the same
+built-in descriptions offline or export them for a script.
+
+#+begin_src sh
+atty help split-right           # What does C-b 3 do?
+atty help persistence           # What survives a reboot?
+atty help review --json         # Find related commands and an example
+atty help init                  # What settings does my server use?
+atty help --json                # Give an agent the built-in reference
+atty update --check --json      # Is a newer release available?
+#+end_src
+
+** Reproduce the checks
+
+On Linux, both the SBCL build and the Miser preview passed *325 checks
+each across 13 terminal hosts*. We tested 11 terminal applications
+plus tmux and GNU Screen. The [[file:docs/measurements/terminal-hosts-linux.json][raw replies]] include every cursor position,
+host executable and client frame check. Several applications share an
+engine. [[file:docs/verification.org][See the versions and exactly what was tested.]]
+
+| Question | Run from a source checkout |
+|----------+----------------------------|
+| Can a shell survive a live restart? What returns from disk? | =make test-recovery= |
+| Can two clients accidentally answer the same question? | =make test-ops= |
+| Can I disconnect and reconnect through OpenSSH? | =make test-ssh= |
+| Can I get back to a live shell after another VM goes down? | =make test-guests= |
+| Can one server recover while another keeps running? | =make test-aws= |
+| Do terminal cursor positions agree inside and outside a pane? | =make -s test-terminals > terminals.json= |
+
+The guest test boots two Linux kernels under KVM, connects over SSH and
+takes one VM down while attached. The AWS exercise uses local MiniStack
+records and processes. Separately, a pinned SBCL build passed the recovery
+test in an Amazon Linux 2023 x86-64 filesystem. [[file:docs/verification.org][Repeat the platform tests]]
+with a Linux release binary or run the native recovery check on a Mac.
+
+** A measured comparison with Herdr
+
+We ran Automatty on SBCL and Herdr 0.9.5 on the same Linux machine.
+One foreground terminal echoed input while eight background jobs wrote
+colored logs. All nine panes had the same size in both programs.
+
+[[file:docs/images/comparison.png]]
+
+Automatty returned the 95th percentile echo sooner in all four pairs.
+Herdr used less CPU and memory and listed panes faster. Both kept the
+foreground usable when a worker failed. This test measures terminal
+response under load. It does not measure model speed or network latency.
+
+[[file:docs/verification.org][Method and limits]] · [[file:docs/measurements/herdr-0.9.5-linux.jsonl][Raw samples]] · [[file:bench/herdr.py][Repeat the comparison]]
+
+** Try an on-call handoff
+
+Two operators see the same approval request. One answers while the
+other is still reading. A minute later, the agent asks the same question
+again. How do you keep the first answer out of the new prompt?
+
+On =test-ui= the server gives each observed question an ID. Pass that
+ID back with the answer. The pane accepts one guarded claim and rejects stale
+or duplicate claims with exit status 3. [[file:docs/agents.org][See the protocol and its limits.]]
+
+Run the exercise from a Linux checkout with the [[file:docs/install.org][build dependencies]]
+and Python 3.11 or newer. It uses temporary homes, local servers and
+controlled terminal programs. No agent account or infrastructure access
+is needed.
+
+#+begin_src sh
+make test-ops
+#+end_src
+
+| What happens | What the test checks |
+|--------------+----------------------|
+| [[file:tests/agents.py][Two sockets stop responding]] | Healthy rows survive. The inventory names failed endpoints and exits 1. |
+| [[file:tests/agents.py][Two clients answer at once]] | One choice reaches the PTY. Repeating the prompt invalidates the old ID. |
+| [[file:tests/servers.py][A client presents an old server generation]] | A stale generation is refused even if the target name exists. |
+| [[file:tests/lifecycle.py][An operator detaches mid-command]] | A daemon restart preserves both shells and the unfinished line. |
+
+Use =atty servers= to visit a pane on another daemon and detach back to
+the list. The exercise uses a local SSH stand-in. Test your own routes
+and permissions before relying on them. [[file:docs/agents.org][Configure server connections.]]
+
+** When a CLI changes
+
+A title can keep spinning after a job stops. In our [[file:readers/codex/0.177.1/expect.lisp][Codex 0.177.1 recording]],
+Escape returned to the prompt while the title still contained a spinner
+and the word =interrupted=. The [[file:readers/codex/0.177.1/reader.lisp][Codex reader]] recognized the working footer
+and then the input prompt. Replay gives =idle → working → idle=.
+This recording used an offline provider and covers interruption.
+
+Readers describe screens and the actions available on each one.
+They combine text patterns with [[file:src/agent/widgets.lisp][terminal widgets]] that inspect layout
+and cell attributes. A reader can spot selected text in reverse video
+or distinguish a faint suggestion from typed input.
+
+- *Reuse a reader.* The [[file:readers/cursor-agent/2026.09.18-9a7762b/reader.lisp][newer Cursor reader]] inherits the earlier version
+  and adds a prompt for explaining a denial.
+- *Check a change.* Replay feeds recorded PTY bytes through the emulator
+  and checks expected screens, choices and keystrokes where recorded.
+- *Update running servers.* =atty readers update= fetches the catalog
+  and sends the definitions to reachable running servers. A new kind
+  of widget still needs an implementation in the engine.
+
+On =test-ui=, try the change that taught Automatty about Cursor's
+follow-up question. The older reader misses it at byte 35,266. The
+candidate recognizes it and offers to submit a reply.
+
+#+begin_src sh
+dir=readers/cursor-agent/2026.09.18-9a7762b
+./atty readers check "$dir" "$dir/reader.lisp"
+#+end_src
+
+The checker compares inherited rules, shows the first mismatch on a
+masked grid and replays one byte at a time. It leaves running servers
+alone. You can also [[file:docs/agents.org][guard an answer with the question ID]] so two
+scripts racing to answer the same dialog cannot both send their choice.
+
+The checkout includes recordings for Claude Code, Codex, Cursor Agent
+and Qwen Code. Gemini CLI and OpenCode have provisional screen rules.
+Their entries stay unverified until we have recordings for specific versions.
+An exact version match is reported as =verified=. Other versions may
+use a nearby reader. [[file:docs/agents.org][Learn how to adapt and test a reader.]]
+
+** Customize a workspace with Common Lisp
+
+Put this in =~/.config/atty/init.lisp= and run =atty -L lab work=.
+Start with a shell in place of =codex= if you prefer.
 
 #+begin_src lisp
 (defserver lab :directory "~/" :env '("APP_ENV=dev")
@@ -40,431 +243,44 @@ Put a definition like this in =~/.config/atty/init.lisp= and start
     (window "hosts" (pane "sh" :name "console"))))
 #+end_src
 
-On startup and reload, =lab= creates missing sessions and windows by name
-and leaves existing windows alone. See [[file:examples/init.lisp][the two-server example]] for nested
-layouts, directory overrides, and commands you can define yourself.
+Edit the file and press =C-b R=. The server creates missing sessions
+and windows by name and leaves existing windows alone. Define commands
+in the same language and invoke them from a key binding or the CLI.
+[[file:examples/init.lisp][The example configuration]] opens a Git worktree with Claude beside a shell.
 
-| What you want to see | Where to look |
-|----------------------+---------------|
-| Every pane on one server | =C-b w= or =atty agent list= |
-| Just the questions on that server | =C-b N= or =atty agent list --blocked= |
-| Several independent servers | =atty agent list --all-servers= |
-| One named server | =atty -L lab agent list= |
-| A shell on a remote machine | Run =ssh= in a pane. Automatty sees that terminal. |
-| Individual panes of a remote server | Its own socket must be reachable by the client. |
-
-The switchboard follows the attached server. The combined CLI queries Unix
-sockets in the local Automatty runtime directory. It does no host discovery.
-For the identity and transport rules, see [[file:docs/agents.org][driving panes]]. See also
-[[file:docs/verification.org][terminal coverage, Miser and the development plan]].
-
-** Installing atty
-
-Download the archive for your machine from [[https://github.com/bretfh/automatty/releases/latest][the latest GitHub release]].
-The examples here cover [[file:docs/releases/v0.1.7.md][v0.1.7]], including =defserver=, =:id= and
-=agent list --all-servers=. Check the migration notes if upgrading from v0.1.6.
-
-| Platform | Archive suffix |
-|----------+----------------|
-| Linux x86-64, glibc | =linux-x86_64.tar.gz= |
-| Linux ARM64, glibc | =linux-aarch64.tar.gz= |
-| macOS Apple silicon | =darwin-arm64.tar.gz= |
-| macOS Intel | =darwin-x86_64.tar.gz= |
-| macOS Apple silicon app, macOS 14+ | =darwin-arm64-app.zip= |
-
-In an empty directory, set =platform= to the matching CLI suffix without
-=.tar.gz=. This example checks the Linux x86-64 download before unpacking.
+Each attached client has its own focus, zoom and scroll position.
+The switchboard covers one server, including any SSH panes it owns.
+On =test-ui=, =atty servers= lists panes from several daemons. Select a
+pane and press Return to attach. Detaching brings you back to the list.
+For a remote daemon, supply its socket path on the remote machine.
 
 #+begin_src sh
-set -eu
-tag=v0.1.7
-platform=linux-x86_64
-asset="atty-$tag-$platform.tar.gz"
-base="https://github.com/bretfh/automatty/releases/download/$tag"
-curl -fLSsO "$base/$asset"
-curl -fLSsO "$base/SHA256SUMS"
-awk -v name="$asset" '$2 == name {print}' SHA256SUMS > selected.sha256
-test -s selected.sha256
-if command -v sha256sum >/dev/null; then
-  sha256sum -c selected.sha256
-else
-  shasum -a 256 -c selected.sha256
-fi
-tar xzf "$asset"
-./atty version
+atty servers --ssh build buildbox /run/user/1000/atty/default
 #+end_src
 
-Each tarball contains one executable with the SBCL runtime embedded. Put
-=atty= on PATH. On Apple silicon =atty gui= opens its own window. The app
-zip contains =Atty.app= with the same executable in =Contents/MacOS/atty=.
-On Guix, use the source build below when a generic Linux binary cannot
-find its dynamic loader.
+[[file:docs/agents.org][Declare endpoints, reconnect and handle stale rows.]]
 
-*** Build from source
+** Use the terminal engine on its own
 
-On Guix, run =make atty= from the checkout or install the channel package
-with =guix install atty= after adding this repository as a channel.
-Elsewhere use SBCL, Make, curl and tar. The release workflow pins SBCL
-2.6.8. You can use an installed SBCL or run =make sbcl= and prepend the
-directory printed by =make -s sbcl-bin= to PATH.
-
-#+begin_src sh
-make FOREIGN=1 deps
-make FOREIGN=1 install PREFIX="$HOME/.local"
-#+end_src
-
-*** Staying current
-
-#+begin_src sh
-atty version                  # which build this is, and the server's when it is another
-atty update --check           # compare to latest release, exit 1 if different
-atty update                   # put it where this atty is, and restart the server from it
-#+end_src
-
-Check the versions before updating a development build. =atty update=
-installs the latest release even if your checkout is ahead of it.
-It replaces the file it is running from, so it works where the file
-is yours: a tarball you put on PATH, or =make install PREFIX=$HOME/.local=. Where
-a package manager put it (brew, guix, nix, apt) it says what that manager's
-upgrade is instead, and =atty restart-server= afterwards moves the running server
-onto the new build. Either way the server keeps every session, window and
-pane: they are on disk (see below), and each terminal attached waits for the
-new server and becomes the new build itself, on the same session it was on. The
-server asks once a day whether a release is out and says so to the next
-terminal to attach; =(configure :check-for-updates nil)= in init.lisp stops it
-asking.
-
-** Building
-
-For working on this repo:
-
-#+begin_src sh
-make test                     # SBCL suite, including libatty
-make test-term                # libatty tests with FiveAM
-make test-agents              # real servers, window changes and UTF-8 input
-make -s test-terminals        # Guix, real emulators and a private X display
-make test-miser               # libatty on Miser
-make miser-replay             # standalone PTY capture viewer, built by Miser
-make run CMD='top -b -n 1'    # run a command on a pty, print the screen libatty drew
-make atty                     # the binary, in this directory
-make release                  # local platform only, writes dist/
-#+end_src
-
-[[file:.github/workflows/ci.yml][CI]] tests Linux and macOS on pushes and pull requests. Successful
-=main= builds have downloadable CLI archives in the workflow run.
-A =v*= tag runs [[file:.github/workflows/release.yml][Release]] for all four targets and publishes the archives,
-Apple silicon app and =SHA256SUMS=. Miser currently builds =libatty= and
-the replay tool. The full release uses SBCL. See [[file:docs/verification.org][verification]] for test
-requirements and the exact host coverage.
-
-This is developed on Guix, where =manifest.scm= names what it needs. Without
-guix, =ocicl.csv= pins the same lisp systems and =make FOREIGN=1 deps= fetches
-them into =ocicl/= with curl and tar (=deps.lisp=; the ocicl program is only
-needed to change what is pinned); then =FOREIGN=1= on the SBCL targets uses
-whatever sbcl is on the machine:
-
-#+begin_src sh
-make FOREIGN=1 deps test
-#+end_src
-
-Either way sbcl runs without your init file and sees this directory and the one
-place the dependencies are, so nothing in a home directory reaches a build.
-
-** Using atty
-
-#+begin_src sh
-atty                    # a shell, in a session called 0, made if it isn't there
-atty <name>             # the same, under another name, started where you are
-atty attach [<name>]    # join a session already running
-atty gui [<name>]       # the same as atty <name>, in a window of its own (Apple silicon)
-atty list               # the sessions: windows, panes, what needs you, who is attached
-atty clients            # every terminal attached, and what each is looking at
-atty rename <old> <new> # call a session something else
-atty close-session <name> # close a session, and the programs in it
-atty stop-server        # stop every session
-atty -L <server> ...    # any of these against a server other than your own
-#+end_src
-
-One server holds every session, the way tmux's does. A session holds windows,
-a window holds panes in their splits, and each terminal attached is a client
-looking at one window of one session. The panes are everybody's; which window
-a terminal shows, where its keys go, its zoom, its bar and how far back it is
-reading are its own, so two terminals on one session never move each other. A
-pane's address is
-=session:window.pane=, =todo:1.2=: window 1 of todo, its second pane. The address =:42= follows pane 42 on that server even
-if windows change order. Find its =id= with =atty agent list --json=.
-
-=^-b= is the prefix for everything else, and the one key to learn: press it
-and wait, and a menu rises from the foot with every key that can follow,
-grouped by what it acts on, with no timeout. Type straight through and it
-never shows. Every key runs a named command, and =^-b := lists them all with
-their keys and a line on each, so any can be bound to something else; =^-b ?=
-is the same list grouped by what they act on, and =?= on anything that is up
-lists that thing's keys.
-
-Everything drawn on top of the panes has the same shape: a header saying what
-it is and where you are with =✕= at its right, a toolbar of its controls with
-their keys printed on them, a gutter of marks down the left, a rail down the
-right when there is more than fits, and a footer of keys that are buttons.
-Escape closes any of it. Every rail is drawn the same way: a thin line is the
-whole length, a heavy line is the part in view, and its ends are lit only when
-there is more that way. This terminal is =◆=, another terminal is =⌨= and its
-tty, a pane that typed into another is =⌁= and its address, and the command
-line is =$=. Anything that wants a word from you, a name or a yes, takes the
-one line at the foot where the keys are, and never covers the screen.
-
-#+begin_src sh
-^-b c   ^-b n   ^-b p   # a new window; the next; the one before
-^-b '                   # every session › window, the ones asking first; RET goes, C-RET makes a window there, TAB its panes
-^-b ,   ^-b .   ^-b $   # rename window; rename pane (TAB swaps between them); rename session
-^-b &                   # close this window and every program in it, after a yes
-^-b C                   # another session
-^-b 2   ^-b 3   ^-b 0   ^-b 1   ^-b o   # split below; split beside; close this pane; delete other panes; the next pane
-^-b d   ^-b D           # detach; who is attached, to go to what they see, follow one, or detach one
-#+end_src
-
-The bar lists this session's windows, lit where you are, yellow with a count
-where a pane is asking something, and a =+= that opens one. Then the field
-that opens the palette, what needs you anywhere, the other sessions, who else
-is attached (=←= after one that follows another), =^-b menu=, and the time.
-
-The palette is one prompt with four tabs: =:= the commands, =@= every
-session › window with its panes previewed beside, =#= the terminals
-attached, =/= find in this pane with the hits listed as you type. =^-b :=,
-=^-b '=, =^-b D= and =^-b /= open them; typing another tab's prefix first
-switches to it, and TAB goes round them. In =#=, =C-f= follows the terminal
-chosen: this one shows whatever session that one shows, as it moves, until
-you type something of your own.
-
-Every pane's frame is the colour of what its program is doing: working,
-blocked or idle, with how long; the pane with the focus has a heavy border and
-the others a thin rounded one. A pane that is asking something carries the
-question in its top border and its answers in its bottom one; click one to
-answer.
-
-#+begin_src sh
-^-b N                   # what needs you: every question, where it is, who is looking at it; a digit answers
-^-b w                   # the switchboard: the whole server. A side pane beside a lane for every session; - and + zoom
-                        # out to a row of chips a session and in to one session; \ hides the side pane, / filters
-^-b a                   # go to whatever has been blocked longest
-^-b e                   # why a pane is what it is: what it is, its state, how it was read, who typed there; answers at the foot
-^-b z                   # zoom a pane
-#+end_src
-
-On the switchboard every session is a lane: a header with its name, its
-counts and =+ window=, its windows as boxes showing their panes' last lines
-(a split window divides its box with a dotted rule naming the pane under
-it), and a foot that is the lane's scrollbar and says which windows are in
-view. The box with the cursor has a heavy border in its state's colour and
-carries its answers and =↵ go= in its bottom edge; the lane with the cursor
-lists the lane's keys on its foot (=← →= window, =c= new window, =r= rename
-the session, =⇥= fold);
-the footer lists only the keys that work anywhere (=↑↓= session, =n= the
-oldest question, =- += zoom, =/= filter, =\= side pane). On the box: =x=
-closes, =,= names, =p= prompts, =SPC= picks for a prompt to several, =e=
-opens the details drawer, a digit answers. The side pane shows what is going
-on everywhere: the server, every session and the cursor's session's windows
-each with a sparkline of the last twenty minutes (height is how much was
-written, colour is the most urgent state then: asking outranks working
-outranks idle; a shell is grey), an activity log of what just happened across
-the server (questions, answers and who gave them, typing, programs starting
-and finishing; the wheel scrolls it and a click on a line puts the cursor on
-that window), and who is attached. =atty events= prints the same log.
-
-The mouse works everywhere: chips on the bar, the menu, answers in a frame,
-rows in a prompt, boxes, lanes and rails on the switchboard, questions on the
-needs-you list, the answers at the foot of the drawer. In a pane it works the way it
-would with nothing in between: a program that asked for it gets the wheel and
-the buttons; one with the whole screen gets the wheel as arrow keys; anything
-else has its pane read back.
-
-#+begin_src sh
-^-b [                   # read back from the keys: arrows or j k, PageUp PageDown, ^-u ^-d, g G; q leaves
-^-b /                   # find in pane history, newest hit first
-v  y                    # in reading back: mark the top line; copy from the mark to here (or the screen) to the clipboard
-#+end_src
-
-While a pane is read back its frame says how far from live, which hit this is,
-and carries a =⌕ find= button; a click on the =↓ N to live= chip is back to
-live.
-
-In Find, wheel up for an older match and down for a newer one. The
-counter starts at the newest match and counts across the entire search.
-Return keeps the match. In that pane, the wheel and =n= or =N= move by match,
-Shift-wheel scrolls by line, and =/= reopens the list at the kept row.
-Press =q= to return to live input.
-
-** Guided setup on test-ui
-
-Run =atty setup= in a terminal. Click the choices or use Up and Down to
-pick a row and Left and Right to change it. Try Dream, Harbor or Paper
-to see the colors change. Choose the layout, prefix, wheel speed and
-scrollbars. The wizard starts with Desk selected. Without a config,
-Automatty still starts in Classic.
-
-Press Return to review the exact Lisp and destination, then Return again
-to create =init.lisp=. Escape goes back and =q= cancels. If the file
-already exists the final action prints a snippet you can copy. Setup
-leaves the existing file and running servers alone. Start a new server
-or run =atty restart-server= when ready. For the starter settings on
-standard output without opening the wizard, use =atty setup --print=.
-
-*** Writing settings in Moonli
-
-If you prefer function calls, start with =atty setup --print-moonli=.
-The optional [[file:tools/moonli-init.lisp][converter]] uses SBCL and the Moonli ASDF system on the
-machine where you write the config. Run it from this checkout with
-Moonli and its dependencies available to ASDF. Use only trusted input.
-Moonli can run code while reading source, and Automatty loads the
-result as Lisp.
-
-#+begin_src sh
-atty setup --print-moonli > my-atty.moonli
-# Edit my-atty.moonli, then preview the generated Lisp.
-sbcl --no-userinit --script tools/moonli-init.lisp my-atty.moonli
-# Create a new file. The converter refuses to replace an existing one.
-sbcl --no-userinit --script tools/moonli-init.lisp my-atty.moonli \
-  "${XDG_CONFIG_HOME:-$HOME/.config}/atty/init.lisp"
-#+end_src
-
-Use the generated =init.lisp= on any machine running this build.
-Automatty does not watch =.moonli= files. After edits, convert again
-and review or merge the output. Keep settings self-contained, since the
-running server has no Moonli runtime.
-
-** Trying the split desk
-
-On the =test-ui= branch, add =(configure :desk t)= to the server's
-=init.lisp= before starting it. The classic layout remains the default.
-The top row names your sessions. Each session owns windows, and a
-window can split into panes. Click a session name to return to its live
-terminals. =C-b T= moves the session list to a rail. The window picker
-appears when a session has multiple windows.
-
-The bottom row switches views. The diamond marks the current view.
-=Keys= shows actions for that view. Escape goes back one step, while
-=Desk= returns straight to the live terminals. When entering text, the
-input field takes over the bottom row.
-
-- *Desk* — click a pane title to focus it. =Zoom= and =Restore= work like =C-b z=.
-  Drag the separator marked =↔= or =↕=. =Balance= restores equal shares
-  in this window. Sizes belong to the view and reset when the split
-  layout changes. =Swap= exchanges the focused pane with the next one
-  for everyone in the window. Pane numbers change, stable IDs stay put.
-- *Panes* (=C-b W=) previews one pane at a time. Click a row or use the arrows or
-  wheel to preview. Click a session heading to fold it. =Open= or
-  Return moves focus. Escape leaves it where it was.
-- *Switchboard* (=C-b w=) shows windows grouped by session. Click a card
-  to select it, then =Open= or click the selected card again to enter it.
-  Click =-= or =+= to change the level of detail. The =filter= control
-  narrows the list. Click =keep= to retain the filter or =clear= to remove it.
-- *Review* (=C-b N=) collects waiting questions. You can also click
-  =Review= on a waiting pane to start with that question.
-  Click an option or press its digit to select it, then click =Send=
-  or press Return to confirm. Switching questions drops the selection.
-  =o= opens the pane for direct input, including prompts without a
-  recognized set of options. These two steps apply to the desk queue.
-  Direct terminal input and =atty agent answer= still act immediately.
-
-** Configuration
-
-=~/.config/atty/init.lisp= (or under =$XDG_CONFIG_HOME=)
-is Lisp the server loads when it starts, in the package =automatty/user=, which
-uses =cl= and =automatty= and nothing else. Keys, modes, commands and everything
-drawn over the panes live in the server; a terminal attached only sends what
-is typed and draws what it is sent. The file declares the sessions, windows and
-panes a server holds, binds a key, a button or the wheel to any command by
-name, defines commands, sets settings, and hooks what happens:
+=libatty= is the Common Lisp terminal emulator behind the multiplexer.
+It has no ASDF dependencies. Feed it a progress update that rewrites
+the same line, then inspect what remains on screen.
 
 #+begin_src lisp
-(defserver default :directory "~/code/"
-  (session "site" :directory "site/"
-    (window "edit"
-      (columns (pane "zsh" :name "repl")
-               (pane "claude")))))
-
-(define-key 'pane-mode "M-wheel-up" "scroll page up")
-(undefine-key 'pane-mode "C-b t")
-(defcommand say-hello () (show-note *client* "hi" "hello"))
-(configure :prefix "C-a" :wheel-rows 6 :theme :ef-dream)
-(add-hook 'pane-started (lambda (session pane) ...))
-#+end_src
-
-A =defserver= is what the server of that name (=-L=, or =default=) makes when
-it starts and each time the file is loaded again: whatever session or window is
-missing, by name. A window that is there is left as it is, and nothing the file
-does not name is closed. =session= and =window= take a name, =:directory= and
-=:env= (a list of ="NAME=value"=), and what they hold; =columns= and =rows= lay
-panes side by side or one under another; =pane= takes the command it runs,
-=:name=, =:directory= and =:env=. A directory is taken from the one around it.
-
-[[file:examples/init.lisp][examples/init.lisp]] is one to start from: two servers and the sessions,
-windows and panes in each, and commands that make a worktree window and stop
-the suite from any pane.
-
-Every command is a function of the same name, so the file calls =split-right=
-or =send-keys= the way a key or a command line does. A command is called from
-Lisp, from a key, from =^-b := or by name from a shell, dashes for spaces:
-=atty say-hello=, =atty split-right=. =atty help init= lists every setting with
-what the server has it as now. A file that does not load is said in the log and
-shown as a note to whoever attaches next; atty starts anyway. =^-b R= has the
-server load it again, undoing what the last load did first.
-
-** What is kept when the server stops
-
-Everything the server holds goes to =~/.local/state/atty/<server>/= (or under
-=$XDG_STATE_HOME=): the sessions, their windows and the splits in them, and
-what every pane holds, screen and scrollback with their colours, its log, what
-it ran, what was in front of its shell and where each was. The tree is written
-whenever it changes, each pane when it has been quiet a moment or as soon as
-what is in front of it changes, and everything when the server stops, whether
-asked or by a signal. A server killed outright loses only what changed in the
-last moment.
-
-A server started on the same name brings it all back before it answers
-anybody. Each pane shows what it showed, with a rule under it saying when it
-was brought back, and a shell starts under the rule in the directory it was
-last in. What was in front of that shell is started again in it, so quitting it
-leaves you at the prompt: a full-screen program, vim or htop say, comes back
-on the screen it had until it draws its own, and an agent with a resume
-command comes back through it, =claude --continue= for claude. Anything else,
-a build say, is typed at the prompt for Enter to run.
-=(configure :restore-programs :all)= starts everything again, =:typed= nothing;
-=(configure :restore-command :same)= restarts a pane that ran something other
-than a shell as itself instead. Everything that was behind the screen is still
-behind it.
-
-#+begin_src sh
-atty restart-server     # stop it and start it from this build, keeping everything; clients wait and come back
-atty save               # write it all now
-atty list               # says what is saved when nothing is running
-atty start --fresh      # start with nothing; what was saved is moved aside, not deleted
-#+end_src
-
-The same from a shell, for a program driving other panes:
-
-#+begin_src sh
-atty split-right --name impl -- claude         # a pane beside this one; prints work:1.2
-atty new-window --name agents --directory ~/code/site -- claude   # in a window of its own
-atty send-keys impl C-c                        # keys by name, or text as it is
-atty read-pane work:1.2 --plain                # its screen, without what is only suggested
-atty read-log work:1.2                         # who typed into it: a client, a pane, the command line
-atty rename-pane work:1.2 impl                 # what to call it
-atty agent list --blocked                      # or --json, --session <name>; each with its window
-atty agent answer work:1.2 1                   # exits 3 if it is asking nothing
-atty agent prompt impl 'run the suite'         # a pane by its name alone, from its own session
-atty agent wait work:1.2 idle --after-prompt   # only once it has taken the prompt up
-#+end_src
-
-** Depending on libatty
-
-From the checkout with ASDF loaded, the emulator can be used independently.
-
-#+begin_src lisp
+(require :asdf)
 (asdf:load-asd (truename "libatty.asd"))
 (asdf:load-system :libatty)
+
+(let ((screen (libatty:make-term :width 20 :height 2)))
+  (libatty:term-process-output
+   screen (format nil "building 10%~Cbuilding 90%" #\Return))
+  (string-right-trim " " (libatty:row-chars (libatty:term-grid-row screen 0))))
+;; => "building 90%"
 #+end_src
 
-** License
+Explore the [[file:src/term/package.lisp][library API]], [[file:docs/install.org][build and test targets]], [[file:docs/verification.org][terminal matrix and performance measurements]]
+or the [[file:docs/roadmap.org][development plan]]. See [[file:docs/install.org][the optional Linux memory setting]] for large workspaces. Releases use SBCL.
+The [[file:docs/install.org][experimental Miser build]] runs the multiplexer and client on Linux.
+[[file:docs/verification.org][See measured memory use and input latency]] before choosing a runtime.
 
-GPL-3.0-or-later. See [[file:LICENSE][LICENSE]].
+[[file:LICENSE][GPL-3.0-or-later]]

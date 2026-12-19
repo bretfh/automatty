@@ -45,15 +45,19 @@ CASES = {
     "restore": ("\033[3;2H\0337\033[1;1H\0338", [3, 2]),
     "alternate": ("\033[4;3H\033[?1049h\033[1;1H\033[?1049l", [4, 3]),
     "erase": ("\033[2;5H\033[2K", [2, 5]),
+    "rewrite": ("\033[4;1Hbuilding 10%\rbuilding 90%", [4, 13]),
+    "tab": ("\033[3;1H\tX", [3, 10]),
+    "backspace": ("\033[2;1Hab\b!", [2, 3]),
+    "insert": ("\033[3;2H\033[4hXY\033[4l", [3, 4]),
 }
 SCRIPT = [sys.executable, str(Path(__file__).resolve())]
 
 
-def cursor(text=""):
+def cursor(text="", timeout=0.8):
     os.write(1, text.encode() + b"\033[6n")
     data = b""
-    until = time.monotonic() + 0.8
-    while time.monotonic() < until and select.select([0], [], [], 0.8)[0]:
+    until = time.monotonic() + timeout
+    while (remaining := until - time.monotonic()) > 0 and select.select([0], [], [], remaining)[0]:
         data += os.read(0, 256)
         match = re.search(rb"\033\[(\d+);(\d+)R", data)
         if match:
@@ -62,7 +66,15 @@ def cursor(text=""):
 
 
 def probe():
-    return {name: cursor(text) for name, (text, _) in CASES.items()}
+    # Some GUI hosts start their child before the first frame is ready.
+    # Never let a late reply masquerade as the next case's result.
+    results = {}
+    for name, (text, _) in CASES.items():
+        reply = cursor(text, timeout=3 if not results else 0.8)
+        results[name] = reply
+        if reply is None:
+            break
+    return results
 
 
 def pane(root):
@@ -139,14 +151,14 @@ def host(root, binary):
 
 
 @contextlib.contextmanager
-def display(root):
+def display(root, screen="1280x800x24"):
     # A private X server. FamilyWild and an empty display number allow
     # Xvfb to pick a free number after reading this single-use cookie.
     auth = root / "Xauthority"
     fields = [b"", b"", b"MIT-MAGIC-COOKIE-1", os.urandom(16)]
     auth.write_bytes(b"\xff\xff" + b"".join(struct.pack(">H", len(f)) + f for f in fields))
     with subprocess.Popen(["Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
-                           "-screen", "0", "1280x800x24"], stdout=subprocess.PIPE) as xvfb:
+                           "-screen", "0", screen], stdout=subprocess.PIPE) as xvfb:
         try:
             if not select.select([xvfb.stdout], [], [], 10)[0]:
                 raise TimeoutError("Xvfb")
@@ -222,7 +234,9 @@ def main():
                 results[name] = {"error": traceback.format_exc()}
             print(name, "PASS" if results[name].get("pass") else "FAIL", file=sys.stderr)
     print(json.dumps(results, indent=2, ensure_ascii=False))
-    return int(not all(r.get("pass") for r in results.values()))
+    passed = sum(bool(r.get("pass")) for r in results.values())
+    print(f"{passed}/{len(results)} hosts passed · {2*len(CASES)+1} checks per host", file=sys.stderr)
+    return int(passed != len(results))
 
 
 if __name__ == "__main__":

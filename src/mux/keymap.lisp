@@ -8,10 +8,12 @@
 
 (defparameter +prefix-bindings+
   '(
+    ("m" . menu-bar)
     ("d" . detach)
     ("r" . redraw)
     (":" . commands)
     ("?" . describe-bindings)
+    ("h" . browse-help)
     (:prefix . send-prefix)
     ("t" . toggle-bar)
     ("T" . toggle-rail)
@@ -24,6 +26,7 @@
     ("a" . goto-blocked-pane)
     ("z" . zoom-pane)
     ("N" . show-queue)
+    ("S" . browse-servers)
     ("w" . switchboard)
     ("W" . pane-navigator)
     ("e" . explain-pane)

@@ -69,7 +69,7 @@
 
 (test the-queue-says-where-a-question-is-and-who-is-looking-at-it-and-who-answered
   (with-world (client server (list (list :session "todo" :id 2 :window 1 :window-name "agents" :at 1 :says "impl"
-                                         :kind "claude-code" :state :blocked :for 42000
+                                         :kind "claude-code" :state :blocked :for 42000 :question-id "choice-1"
                                          :asks '(:subject "Bash command" :detail ("python3 -m pytest -q")
                                                  :options ((1 "Yes") (2 "No"))))
                                    (list :session "lib" :order 1 :id 5 :says "core"))
@@ -93,7 +93,7 @@
         (let ((found nil))
           (labels ((walk (w)
                      (when (and (typep w 'mux::bar-button)
-                                (equal '(:answer "todo" 2 1) (mux::bar-button-runs w)))
+                                (equal '(:answer "todo" 2 1 "choice-1") (mux::bar-button-runs w)))
                        (setf found t))
                      (dolist (part (atty/ui:parts w)) (walk part))))
             (walk (mux::queue-laid q)))

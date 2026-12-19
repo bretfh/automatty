@@ -49,6 +49,8 @@
       (is (eql 3 (nth-value 1 (run-by-name server wire "agent answer" '("work:1.1" "1")))))
       (is (eq :refused (fifth (first (mux::pane-log pane)))))
       (blocked server pane)
+      (is (eql 3 (nth-value 1 (run-by-name server wire "agent answer"
+                                           '("work:1.1" "1" "--question" "expired")))))
       (multiple-value-bind (said status) (run-by-name server wire "agent answer" '("work:1.1" "1") :here "todo:4")
         (is (eq t status) "~S" said)
         (is (search "answered 1" said)))

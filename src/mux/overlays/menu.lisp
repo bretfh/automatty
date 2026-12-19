@@ -140,7 +140,7 @@ foot of the panes, and keep the tree for clicks."
             (tty:screen-cursor-visible screen) nil))))
 
 (defcommand (show-menu :group asking) ()
-            "the menu of every key that follows the prefix, as though it had been pressed"
+            "show shortcuts that follow the prefix key"
             (press-chord *client* (event-key +prefix+))
             (when (watcher-partial-chord *client*)
               (setf (watcher-pending-since *client*) (- (now-ms) +menu-delay+)
@@ -163,7 +163,7 @@ foot of the panes, and keep the tree for clicks."
                              :chose (lambda (r watcher) (run-command (first r) watcher))))))
 
 (defcommand (describe-bindings :group asking) ()
-            "every command, its key and what it acts on; RET runs one"
+            "browse commands and shortcuts. Press Enter to run the selected command"
             (open-prompt *client* "keys" (keys-help-rows)
                          :text (lambda (r) (format nil "~(~9A~) ~24A ~10A ~@[~A~]"
                                                    (third r) (first r) (or (second r) "") (command-doc (first r))))

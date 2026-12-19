@@ -9,8 +9,16 @@
 (defun here-server () (or (watcher-server *client*) *server*))
 
 (defcommand (detach :group sessions) ()
-  "leave the session running and give the terminal back"
+  "return to your terminal and keep all jobs running"
   (drop-watcher (here-server) *client* :detached))
+
+(defcommand (browse-servers :group sessions) ()
+  "open the client’s server directory, leaving this session running"
+  (drop-watcher (here-server) *client* :servers))
+
+(defcommand (server-attention :group agents) ()
+  "review waiting panes across connected servers"
+  (drop-watcher (here-server) *client* :attention))
 
 (defcommand (redraw :group asking) ()
   "draw the whole screen again"
@@ -27,36 +35,36 @@
                                     (and state t))))
 
 (defcommand (bar-off :group asking) ()
-  "take the bar off"
+  "hide the status bar"
   (set-bar *client* nil))
 
 (defcommand (bar-on :group asking) ()
-  "put the bar back"
+  "show the status bar"
   (set-bar *client* t))
 
 (defcommand (toggle-bar :group asking) ()
-  "the bar off or on"
+  "show or hide the status bar"
   (set-bar *client* :toggle))
 
 (defun set-rail (watcher state)
   (setf (watcher-rail-p watcher) (if (eq state :toggle)
-                                     (not (watcher-rail-p watcher))
+                                     (not (if +desk+ (rail-shown-p (watcher-view watcher)) (watcher-rail-p watcher)))
                                      (and state t))))
 
 (defcommand (rail-off :group asking) ()
-  "take the rail of sessions off"
+  "hide the session sidebar"
   (set-rail *client* nil))
 
 (defcommand (rail-on :group asking) ()
-  "put the rail of sessions back"
+  "show the session sidebar"
   (set-rail *client* t))
 
 (defcommand (toggle-rail :group asking) ()
-  "the rail of sessions off or on"
+  "show or hide the session sidebar"
   (set-rail *client* :toggle))
 
 (defcommand (commands :group asking) ()
-  "run any command by name; the palette's first tab"
+  "open the command palette and search by name"
   (open-palette *client* :commands))
 
 (defun made-options (args)
@@ -77,25 +85,25 @@
   pane)
 
 (defcommand (split-right :group panes) (&rest options)
-  "another pane beside this one: [--name <name>] [--directory <dir>] [<command>]"
+  "open a pane on the right [--name <name>] [--directory <dir>] [<command>]"
   (multiple-value-bind (command directory name) (made-options options)
     (made-pane (here) (watcher-split *client* :across command directory name))))
 
 (defcommand (split-below :group panes) (&rest options)
-  "another pane under this one: [--name <name>] [--directory <dir>] [<command>]"
+  "open a pane below [--name <name>] [--directory <dir>] [<command>]"
   (multiple-value-bind (command directory name) (made-options options)
     (made-pane (here) (watcher-split *client* :down command directory name))))
 
 (defcommand (next-pane :group panes) ()
-  "the focus to the next pane in this window"
+  "move focus to the next pane in this window"
   (watcher-focus-next *client*))
 
 (defcommand (close-pane :group panes) ()
-  "close this pane and let its program go"
+  "close this pane and stop its program"
   (session-close-pane (here) (watcher-focus *client*)))
 
 (defcommand (delete-other-panes :group panes) ()
-  "close every other pane in this window"
+  "close all other panes in this window and stop their programs"
   (session-delete-other-panes (here) (watcher-focus *client*)))
 
 (defun open-session (server watcher &optional name command directory)
@@ -110,14 +118,14 @@
     session))
 
 (defcommand (new-session :group sessions) (&rest options)
-  "another session, started where this pane is: [--name <name>] [--directory <dir>] [<command>]"
+  "start a session [--name <name>] [--directory <dir>] [<command>]"
   (multiple-value-bind (command directory name) (made-options options)
     (let ((session (open-session (here-server) *client* name command directory)))
       (made-pane session (first (session-panes session)))
       session)))
 
 (defcommand (new-window :group windows) (&rest options)
-  "another window in this session, after this one: [--name <name>] [--directory <dir>] [<command>]"
+  "open a window in this session [--name <name>] [--directory <dir>] [<command>]"
   (multiple-value-bind (command directory name) (made-options options)
     (made-pane (here) (first (window-panes (watcher-add-window *client* command directory name))))))
 
@@ -126,11 +134,11 @@
   (watcher-cycle-window *client* 1))
 
 (defcommand (previous-window :group windows) ()
-  "show the window before"
+  "show the previous window"
   (watcher-cycle-window *client* -1))
 
 (defcommand (close-window :group windows) ()
-  "close this window and every program in it, after a yes"
+  "ask before closing this window and stopping all its programs"
   (let ((session (here))
         (window (watcher-window *client*)))
     (confirm *client* "close this window and every program in it?"
@@ -152,19 +160,19 @@ windows), the window shown being WATCHER's."
           (server-sessions server)))
 
 (defcommand (switch-session :group sessions) ()
-  "every session and its windows, to go to one; the same list as @"
+  "choose a session or one of its windows"
   (prompt-window *client* (session-list (here-server) *client*)))
 
 (defcommand (clients :group sessions) ()
-  "who is attached to this server, and what each is looking at; RET goes there, C-RET detaches one"
+  "inspect attached clients. Enter follows a client and Ctrl+Enter detaches it"
   (open-palette *client* :clients))
 
 (defcommand (switch-window :group windows) ()
-  "every session › window, the ones asking first; RET goes, C-RET makes one, TAB its panes"
+  "choose a window. Tab lists its panes and Ctrl+Enter creates a window"
   (prompt-window *client* (session-list (here-server) *client*)))
 
 (defcommand (rename-window :group windows) ()
-  "what to call this window; TAB names the pane instead"
+  "rename this window. Tab switches to the pane name"
   (let ((session (here))
         (window (watcher-window *client*)))
     (prompt-window-name *client* session window)))
@@ -174,7 +182,7 @@ windows), the window shown being WATCHER's."
   (type-into-pane *client* (string +prefix+)))
 
 (defcommand (rename-pane :group panes) (&optional address name)
-  "what to call a pane: this one, asked for; <pane> <name>; or from inside a pane <name>"
+  "rename the focused pane or specify <pane> <name>"
   (cond ((and address name)
          (multiple-value-bind (pane session) (address-pane address)
            (name-pane (here-server) (session-name session) (pane-id pane) name)
@@ -190,14 +198,14 @@ windows), the window shown being WATCHER's."
                              :address (pane-address-of session pane))))))
 
 (defcommand (send-keys :group panes) (address &rest keys)
-  "keys into a pane: RET, TAB, ESC, SPC, Up, Down, Left, Right and C-x by name, anything else as it is"
+  "send <pane> <key>... using literal text or key names such as RET, ESC and C-c"
   (let ((pane (address-pane address))
         (text (format nil "~{~A~}" (mapcar (lambda (k) (if (find #\Space k) k (agent:press-keys k))) keys))))
     (pane-push-log pane (now-ms) (actor-of *client* *caller*) :keys (length text))
     (pane-write pane text :utf-8)))
 
 (defcommand (read-pane :group panes) (address &rest args)
-  "what is on a pane's screen: <pane> [<lines>] [--plain]"
+  "print the visible text from <pane> [<lines>] [--plain]"
   (let* ((pane (address-pane address))
          (words (positional-args args))
          (n (or (and (first words) (parse-integer (first words) :junk-allowed t)) 24)))
@@ -207,7 +215,7 @@ windows), the window shown being WATCHER's."
       (format t "~&~A~%" line))))
 
 (defcommand (read-log :group panes) (address &optional n)
-  "who typed into a pane, newest first"
+  "list who sent input to a pane, newest first"
   (let* ((pane (address-pane address))
          (n (or (and n (parse-integer (princ-to-string n) :junk-allowed t)) 20))
          (now (now-ms))
@@ -240,7 +248,7 @@ windows), the window shown being WATCHER's."
       (format nil "there is already a session called ~A" (string-trim " " new))))
 
 (defcommand (rename-session :group sessions) (&optional name new)
-  "what to call this session; given a session and a name, that is what it is called"
+  "rename this session or specify <old> <new>"
   (if new
       (let* ((server (here-server))
              (it (session-named server name)))
@@ -252,11 +260,11 @@ windows), the window shown being WATCHER's."
         (prompt-session-name *client* (watcher-session-name *client*)))))
 
 (defcommand (goto-blocked-pane :group agents) ()
-  "go to whatever has been asking longest, in any session"
+  "focus the pane waiting longest for an answer on this server"
   (focus-oldest-blocked (here-server) *client*))
 
 (defcommand (zoom-pane :group panes) ()
-  "this pane has the whole window, or gives it back"
+  "expand this pane to fill the window or restore the split view"
   (session-zoom-pane (here-server) *client*))
 
 (defun mouse-modifiers ()
@@ -303,28 +311,56 @@ windows), the window shown being WATCHER's."
           (search-pane (here-server) *client* nil nil nil (if (eq way :up) :next :back)))
         (handle-wheel *client* way x y (mouse-modifiers)))))
 
-(defcommand natural-scroll-up () (wheel :up))
-(defcommand natural-scroll-down () (wheel :down))
-(defcommand natural-scroll-left () (wheel :left))
-(defcommand natural-scroll-right () (wheel :right))
+(defcommand (natural-scroll-up :group scrolling) ()
+  "apply the mouse wheel up"
+  (wheel :up))
+(defcommand (natural-scroll-down :group scrolling) ()
+  "apply the mouse wheel down"
+  (wheel :down))
+(defcommand (natural-scroll-left :group scrolling) ()
+  "apply the mouse wheel left"
+  (wheel :left))
+(defcommand (natural-scroll-right :group scrolling) ()
+  "apply the mouse wheel right"
+  (wheel :right))
 
-(defcommand scroll-up () (scroll-by 1))
-(defcommand scroll-down () (scroll-by -1))
-(defcommand scroll-up-line () (scroll-by 3))
-(defcommand scroll-down-line () (scroll-by -3))
-(defcommand scroll-page-up () (scroll-by :page-up))
-(defcommand scroll-page-down () (scroll-by :page-down))
-(defcommand scroll-half-page-up () (scroll-by :half-up))
-(defcommand scroll-half-page-down () (scroll-by :half-down))
-(defcommand scroll-to-top () (scroll-by :top))
-(defcommand scroll-to-bottom () (scroll-by :bottom))
+(defcommand (scroll-up :group scrolling) ()
+  "scroll up"
+  (scroll-by 1))
+(defcommand (scroll-down :group scrolling) ()
+  "scroll down"
+  (scroll-by -1))
+(defcommand (scroll-up-line :group scrolling) ()
+  "scroll up three rows"
+  (scroll-by 3))
+(defcommand (scroll-down-line :group scrolling) ()
+  "scroll down three rows"
+  (scroll-by -3))
+(defcommand (scroll-page-up :group scrolling) ()
+  "scroll page up"
+  (scroll-by :page-up))
+(defcommand (scroll-page-down :group scrolling) ()
+  "scroll page down"
+  (scroll-by :page-down))
+(defcommand (scroll-half-page-up :group scrolling) ()
+  "scroll half page up"
+  (scroll-by :half-up))
+(defcommand (scroll-half-page-down :group scrolling) ()
+  "scroll half page down"
+  (scroll-by :half-down))
+(defcommand (scroll-to-top :group scrolling) ()
+  "scroll to top"
+  (scroll-by :top))
+(defcommand (scroll-to-bottom :group scrolling) ()
+  "scroll to bottom"
+  (scroll-by :bottom))
 
 (defcommand (toggle-scrollbars :group scrolling) ()
-  "the scrollbar column off or on, for the programs"
+  "show or hide pane scrollbars"
   (setf (watcher-scrollbars-p *client*) (not (watcher-scrollbars-p *client*))))
 
 (defcommand (reload-init :group asking) ()
-  "have the server read the init file again"
+  "reload init.lisp on this server"
   (let ((server (here-server)))
     (on-server server (lambda () (load-user-init) (make-declared server))))
   (destructuring-bind (text face) (init-load-note)

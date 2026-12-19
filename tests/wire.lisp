@@ -153,3 +153,13 @@
     (pty:pty-write-string (mux:wire-fd sender) (make-string 40 :initial-element #\7))
     (mux:wire-receive reader)
     (signals error (mux:wire-read-message reader))))
+
+(test specialized-strings-use-portable-string-syntax
+  (with-wires (sender reader)
+    (let ((value (coerce "g1" 'simple-base-string)))
+      (mux:wire-send sender (list :visit value))
+      (is (mux:wire-flush sender))
+      (mux:wire-receive reader)
+      (is (search "(:VISIT \"g1\")"
+                  (sb-ext:octets-to-string (mux::wire-in reader) :end (mux::wire-have reader))))
+      (is (equal (list :visit value) (mux:wire-read-message reader))))))

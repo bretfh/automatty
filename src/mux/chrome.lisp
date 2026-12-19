@@ -18,9 +18,12 @@
 (defun chrome-top (watcher rows)
   (if (or (null watcher) (bar-shown-p watcher)) (min 1 (max 0 (1- rows))) 0))
 
+(defun rail-columns ()
+  (if +desk+ (max 22 +rail-width+) +rail-width+))
+
 (declaim (ftype (function (t) fixnum) chrome-left))
 (defun chrome-left (watcher)
-  (if (and watcher (watcher-session watcher) (rail-shown-p (watcher-view watcher))) +rail-width+ 0))
+  (if (and watcher (watcher-session watcher) (rail-shown-p (watcher-view watcher))) (rail-columns) 0))
 
 (declaim (ftype (function (t) fixnum) chrome-bottom))
 (defun chrome-bottom (watcher)
@@ -502,11 +505,7 @@ stands at the right of the rows."
     :keys (:window :single :fg-dim) :find (:window :single :fg-dim)
     :asks (:window :double :yellow) :confirm (:window :single :red)
     :note (:window :none nil))
-  "Where each kind of sheet opens, its border and the colour of its line: a
-plist from the kind to (place border colour). A place is :corner, down from the
-corner; :centre, under the bar over the panes; :window, the bottom right of the
-panes; :top-right; :foot, above the field; or :side, docked at the right. A
-border is :single, :double or :none."
+  "Choose a position, border and color for each overlay. For example, :menu (:corner :single :fg-dim) puts the menu in a corner. Positions include :corner, :centre, :window, :top-right, :foot and :side. Borders can be :single, :double or :none."
   :check #'check-sheets)
 
 (defun sheet-style (kind)

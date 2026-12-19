@@ -127,6 +127,8 @@
                                            (:file "review")
                                            (:file "drawer")
                                            (:file "menu")
+                                           (:file "reference")
+                                           (:file "dropdown")
                                            (:file "scroll")
                                            (:module "board"
                                             :components ((:file "model")
@@ -137,6 +139,8 @@
                              (:file "readers")
                              (:file "bench")
                              (:file "setup")
+                             (:file "workspaces")
+                             (:file "servers")
                              (:file "main")))
 
 (asdf:defsystem #:atty/all

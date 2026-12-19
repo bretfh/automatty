@@ -29,7 +29,7 @@
                (row (board-row b watcher)))
            (when (and row (getf row :asks))
              (answer-pane (watcher-server watcher) watcher (getf row :session) (getf row :id)
-                          (digit-char-p (char said 0)))))))
+                          (digit-char-p (char said 0)) nil (getf row :question-id))))))
       (setf (watcher-behind watcher) t)
       t)))
 
@@ -103,6 +103,7 @@ follows it when it is drawn."
       (when row (focus-pane (here-server) *client* (getf row :session) (getf row :id))))))
 
 (defun board-zoom-to (b watcher level)
+  (when +desk+ (setf (board-live b) (eq level :one)))
   (setf (board-zoom b) level
         (board-scroll-y b) 0
         (board-following b) t
@@ -324,7 +325,7 @@ thumb was taken hold of when it was the thumb, else nil."
            (if (and place (equal session (first place)) (or (null n) (eql n (second place))))
                (let ((*client* watcher)) (switchboard-goto))
                (board-goto b watcher session (or n 1))))))
-      (:option (answer-pane (watcher-server watcher) watcher (car (first it)) (cdr (first it)) (second it)))
+      (:option (answer-pane (watcher-server watcher) watcher (car (first it)) (cdr (first it)) (second it) nil (third it)))
       (:go (close-board b watcher) (go-to watcher (first it)))
       (:zoom (board-zoom-to b watcher (first it)))
       (:side (setf (board-side b) (not (board-side b)) (watcher-behind watcher) t))
@@ -519,8 +520,8 @@ slides"
 (defun open-board (watcher &key (session (watcher-session-name watcher)))
   "Put the switchboard over WATCHER's session, the cursor on where it is
 looking once there are rows."
-  (push-overlay watcher (%make-board :starting session)))
+  (push-overlay watcher (%make-board :starting session :side (not +desk+) :live (not +desk+))))
 
 (defcommand (switchboard :group sessions) ()
-  "the whole server: every session, window and pane, and who is looking"
+  "browse sessions, windows, panes and attached clients on this server"
   (open-board *client*))

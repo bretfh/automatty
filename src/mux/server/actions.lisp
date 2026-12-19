@@ -48,6 +48,7 @@ a title update or moving the highlight is insufficient."
   (let* ((pane (find-pane server name id))
          (agent (and pane (pane-agent pane)))
          (reader (and agent (agent:agent-reader agent)))
+         (question-id (and agent (agent:agent-question-id agent)))
          (before (and reader (with-term (term pane) (agent:observe reader term))))
          (turn (and agent (agent:agent-turn agent)))
          (deadline (+ (now-ms) +action-timeout+)))
@@ -78,11 +79,15 @@ a title update or moving the highlight is insufficient."
                              (cond
                                ((or (not (eq reader (agent:agent-reader agent)))
                                     (/= turn (agent:agent-turn agent))
+                                    (not (equal question-id (agent:agent-question-id agent)))
+                                    (and question-id (equal question-id (agent:agent-answered agent)))
                                     (and (or before seen) (not (same-dialog-p before seen)))) :stale)
                                ((not keys) :not-offered)
                                ((eq action :submit) (start-submission server pane (first keys)))
                                ((pane-enter-pending pane) :busy)
-                               ((pane-send pane (first keys) :utf-8) t)
+                               ((pane-send pane (first keys) :utf-8)
+                                (when question-id (setf (agent:agent-answered agent) question-id))
+                                t)
                                (t :gone))
                              seen)))
                       (case status
@@ -110,18 +115,21 @@ a title update or moving the highlight is insufficient."
 :gone, :not-blocked or :no-such-option."
   (let* ((pane (find-pane server name id))
          (agent (and pane (pane-agent pane)))
-         (asks (and pane (agent:agent-asks agent nil)))
+         (asks nil)
          (outcome
            (if (null pane) :gone
                (with-term (term pane)
+                 (setf asks (agent:agent-asks agent nil))
                  (let* ((reader (agent:agent-reader agent))
+                        (id (agent:agent-question-id agent))
                         (seen (and reader (agent:observe reader term)))
                         (keys (and seen (agent:action-keys reader seen :choose n))))
                    (cond
                      ((not (eq :blocked (agent:agent-state agent))) :not-blocked)
-                     ((or (and expected
-                               (not (equal expected (list (agent:agent-turn agent)
-                                                          (agent:agent-asks agent nil)))))
+                     ((or (and id (equal id (agent:agent-answered agent)))
+                          (and expected
+                               (not (equal expected (if (stringp expected) id
+                                                        (list (agent:agent-turn agent) asks id)))))
                           (pane-enter-pending pane)
                           (and reader (or (not (eq :blocked (getf seen :means)))
                                           (not (same-dialog-p (agent:agent-reason agent) seen))
@@ -131,7 +139,9 @@ a title update or moving the highlight is insufficient."
                           (and asks (not (assoc n (getf asks :options))))) :no-such-option)
                      ;; Only a program explicitly signalling blocked without a
                      ;; reader uses the raw numeric protocol.
-                     ((pane-send pane (if reader (first keys) (princ-to-string n)) :utf-8) t)
+                     ((pane-send pane (if reader (first keys) (princ-to-string n)) :utf-8)
+                      (setf (agent:agent-answered agent) id)
+                      t)
                      (t :gone)))))))
     (when pane
       (pane-push-log pane (now-ms) (actor-of watcher caller-pane) :answer

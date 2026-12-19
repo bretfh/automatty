@@ -8,6 +8,9 @@
   (format s "  atty <name>          the same, under another name~%")
   (format s "  atty <command> [<argument>...]   run a command by name, dashes for spaces: atty split-right~%")
   (format s "  atty run <name> <command> [--name <n>]   the same, running COMMAND~%")
+  (format s "  atty workspace <dev|ops|agents|minimal> [name]   create or resume a workspace~%")
+  (format s "  atty servers --waiting    review blocked panes across connected servers~%")
+  (format s "  atty servers         browse local and forwarded panes. See atty servers --help~%")
   (format s "  atty attach [<name>] join a session already running~%")
   (format s "  atty gui [<name>]    the same as atty <name>, in a window of its own rather than this terminal~%")
   (format s "  atty list            the sessions, their windows and panes, how many need you, who is attached~%")
@@ -16,15 +19,20 @@
   (format s "  atty rename <old> <new>  call a session something else~%")
   (format s "  atty close-session <name>   close a session, and the programs in it~%")
   (format s "  atty stop-server     stop every session~%")
-  (format s "  atty restart-server  stop it and start it again from this build, keeping everything~%")
+  (format s "  atty restart-server  restart the server from this build and hand off live terminals~%")
   (format s "  atty start [--fresh] the server, without attaching; --fresh puts what it had on disk aside~%")
   (format s "  atty save            what every session holds, to disk, now~%")
   (format s "  atty serve           the server itself, in the foreground~%")
   (format s "  atty -L <server> ... any of these, against another server than your own~%")
+  (format s "  C-b h                browse the guide and current settings while attached~%")
+  (format s "  atty help [topic] [--json]   search built-in commands, keys and settings~%")
   (format s "  atty help init       what ~~/.config/atty/init.lisp can say, and every setting~%")
   (format s "  atty setup           choose a layout and colors, preview and create init.lisp~%")
-  (format s "  atty version         which build this is, and the server's when it is another~%")
-  (format s "  atty update [--check] the latest release, put where this atty is, and the server restarted from it~%")
+  (format s "  atty version         show client and server builds and runtimes~%")
+  #+miser
+  (format s "  atty update --check  check the SBCL release. Rebuild Miser with make miser-atty~%")
+  #-miser
+  (format s "  atty update          install a newer release and restart the selected server~%  atty update --check [--json]   compare versions without installing~%")
   (format s "  atty send-keys <pane> <key>...   C-c, RET, Up and the like by name, anything else as it is~%")
   (format s "  atty read-pane <pane> [<lines>] [--plain]   what is on its screen; --plain leaves out~%")
   (format s "                       what is only suggested, drawn faint~%")
@@ -37,8 +45,8 @@
   (format s "  atty agent wait <pane> [<state>...] [--after-prompt]   until it is~%")
   (format s "                       blocked or idle; after a prompt, only once it took it up~%")
   (format s "  atty agent prompt <pane> <text> [--until <state>...]   new work~%")
-  (format s "  atty agent answer <pane> <n>   answer n to what it asks; exit 3 if~%")
-  (format s "                       it is asking nothing~%")
+  (format s "  atty agent answer <pane> <n> [--question <id>]   answer the current question~%")
+  (format s "                       exit 3 if stale, already answered or unavailable~%")
   (format s "  atty agent explain <pane>      which rule says what it is doing~%")
   (format s "  atty agent trace <pane>        every look at it: ms, moved, said, state~%")
   (format s "  atty agent snapshot <pane> [<file>]   its screen, cells and faces, as data~%")
@@ -48,14 +56,18 @@
   (format s "  atty agent wait <pane> --turn  until its turn ends~%")
   (format s "  atty record <agent> [<dir>]  drive the installed agent through its scenario, keep what it drew~%")
   (format s "  atty readers list            which readers there are, for which versions~%")
+  (format s "  atty readers check <dir> <reader.lisp>  test a local candidate offline~%")
   (format s "  atty readers index [<dir>]   write the catalog's index of reader files~%")
   (format s "  atty readers update          fetch the catalog and load it into every running server~%")
+  (format s "  atty readers rollback        restore previous readers on the selected server~%")
   (format s "  atty readers verify [<dir>]  replay every recorded version against its reader~%")
   (format s "  atty agent signal <state>   from inside a pane: what its program is doing~%")
+  #+miser (format s "  atty bench [--sessions 1,10] [--chars 1k,100k] [--soak <seconds>]~%")
+  #-miser
   (format s "  atty bench [--sessions 1,10,100,1000] [--chars 1k,100k,1m] [--trace <dir>] [--profile cpu|alloc|time] [--soak <seconds>]~%~%")
   (format s "  ~C-b N what needs you, ~C-b w the switchboard, ~C-b a the one blocked longest,~%"
           #\^ #\^ #\^)
-  (format s "  ~C-b e why a pane is what it is, ~C-b z zoom, ~C-b , name a pane.~%"
+  (format s "  ~C-b e why a pane is what it is, ~C-b z zoom, ~C-b . name a pane.~%"
           #\^ #\^ #\^)
   (format s "  ~C-b d detaches, ~C-b r redraws, ~C-b ~C-b types a ~C-b,~%"
           #\^ #\^ #\^ #\^ #\^)
@@ -65,7 +77,7 @@
           #\^ #\^ #\^)
   (format s "  one, ~C-b 1 leaves only this one, ~C-b o goes to the next.~%"
           #\^ #\^)
-  (format s "  ~C-b c starts another session, ~C-b b chooses one, ~C-b t the bar.~%"
+  (format s "  ~C-b C starts another session, ~C-b b chooses one, ~C-b t the bar.~%"
           #\^ #\^ #\^))
 
 (defun help-init ()
@@ -78,6 +90,28 @@
         (init-help *standard-output* (second said))
         (init-help *standard-output* (encode-settings) :defaults))))
 
+(defun reference-help (args)
+  "Show exact names first. Otherwise search names and descriptions without starting a server."
+  (let* ((json (member "--json" args :test #'string=))
+         (query (string-left-trim ":" (format nil "~{~A~^ ~}" (remove "--json" args :test #'string=))))
+         (matches (reference-matches query (reference-entries))))
+    (cond (json
+           (if matches (to-json matches *standard-output*) (write-string "[]"))
+           (terpri))
+          (matches
+           (format t "Built-in reference   ·   Default keys and settings~%")
+           (dolist (row matches)
+             (format t "~%~A~A~@[   ~A~]~@[   default ~A~]~%  ~A~%"
+                     (if (eq :setting (getf row :kind)) ":" "")
+                     (getf row :name) (getf row :key) (getf row :default)
+                     (getf row :description))
+             (when (getf row :example)
+               (format t "  Try  ~A~%" (getf row :example)))
+             (when (getf row :related)
+               (format t "  See  ~{~A~^, ~}~%" (getf row :related)))))
+          (t (format *error-output* "No entry for ~S. Try atty help pane or atty help init.~%" query)))
+    (unless matches (sb-ext:quit :unix-status 1))))
+
 (defun ran (outcome)
   "Ending the command line as a command run in the server came to: no server
 is an error, and a command that did not go through exits with its status."
@@ -86,6 +120,19 @@ is an error, and a command that did not go through exits with its status."
     (:no-command (error "the server has no such command"))
     ((t) t)
     (t (sb-ext:quit :unix-status outcome))))
+
+(defun configure-server-memory ()
+  ;; This is deliberately explicit. Linux passes the setting to descendants
+  ;; across posix_spawn, including programs running inside the PTYs.
+  #+(and linux sbcl)
+  (when (equal "1" (sb-ext:posix-getenv "ATTY_SMALL_PAGES"))
+    (unless (zerop (sb-alien:alien-funcall
+                    (sb-alien:extern-alien "prctl"
+                      (function sb-alien:int sb-alien:int sb-alien:unsigned-long
+                                sb-alien:unsigned-long sb-alien:unsigned-long sb-alien:unsigned-long))
+                    41 1 0 0 0)) ; PR_SET_THP_DISABLE
+      (warn "Could not disable transparent huge pages on this server"))
+    (setf (sb-ext:bytes-consed-between-gcs) (* 16 1024 1024))))
 
 (defun main (&optional (args (rest sb-ext:*posix-argv*)))
   (setf *self-inode* (and (executable-path) (inode-of (executable-path))))
@@ -102,6 +149,8 @@ is an error, and a command that did not go through exits with its status."
             ((null what)
              #+(and darwin arm64) (if (in-app-p) (gui-from-app) (attach-or-create))
              #-(and darwin arm64) (attach-or-create))
+            ((string= what "workspace") (workspace-command (rest args)))
+            ((string= what "servers") (servers-command (rest args)))
             ((string= what "setup") (setup-command (rest args)))
             ((string= what "list")
              (unless (run-in-server "list sessions" nil)
@@ -114,7 +163,14 @@ is an error, and a command that did not go through exits with its status."
             ((or (string= what "version") (string= what "--version") (string= what "-V"))
              (print-version))
             ((string= what "update")
-             (update-atty :check (member "--check" args :test #'string=)))
+             #+miser (unless (member "--check" args :test #'string=)
+                       (error "This Miser build is updated with make miser-atty"))
+             (let ((check (member "--check" args :test #'string=))
+                   (json (member "--json" args :test #'string=)))
+               (when (or (and json (not check))
+                         (set-difference (rest args) '("--check" "--json") :test #'string=))
+                 (error "Use atty update or atty update --check [--json]"))
+               (update-atty :check check :json json)))
             ((string= what "clients") (ran (run-in-server "list clients" nil)))
             ((string= what "events") (ran (run-in-server "list events" (rest args))))
             ((string= what "rename")
@@ -141,7 +197,7 @@ is an error, and a command that did not go through exits with its status."
                  (error "nothing is running"))
                (report-exit-reason (or (second args) "the first session")
                                    (attach-through-restarts path :name (second args)))))
-            ((string= what "serve") (serve-foreground (rest args)))
+            ((string= what "serve") (configure-server-memory) (serve-foreground (rest args)))
             ((string= what "gui")
              #+(and darwin arm64) (gui-or-create :name (or (second args) "0"))
              #-(and darwin arm64) (error "atty gui is only for macs with Apple silicon yet"))
@@ -156,9 +212,9 @@ is an error, and a command that did not go through exits with its status."
             ((string= what "readers") (readers-command (rest args)))
             ((or (string= what "-h") (string= what "--help")) (usage *standard-output*))
             ((string= what "help")
-             (if (equal (second args) "init")
-                 (help-init)
-                 (usage *standard-output*)))
+             (cond ((null (rest args)) (usage *standard-output*))
+                   ((equal (rest args) '("init")) (help-init))
+                   (t (reference-help (rest args)))))
             (t (let ((ran (run-in-server (command-word what) (rest args))))
                  (case ran
                    ((t) nil)

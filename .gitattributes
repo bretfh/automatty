@@ -1,0 +1,2 @@
+# PTY recordings require exact control bytes and line endings.
+*.bytes binary

@@ -1,0 +1,148 @@
+#+TITLE: What Automatty should prove next
+
+[[file:../README.org][Automatty]] · [[file:verification.org][Current measurements]] · [[file:agents.org][Agent interface]]
+
+The goal is a terminal library that other programs can embed and a
+multiplexer you can trust with a roomful of agents. The tests below are
+proposed milestones. Track results per build, platform and CLI version.
+A smaller binary, a longer reader list and a correct answer to one prompt
+each tell us something different.
+
+** Implemented on test-ui
+
+- A read-only guide with linked topics, examples and active server settings.
+  The offline reference exports the same built-in descriptions as JSON.
+- Numeric release comparisons, notices for successive releases, and
+  checks for live handoff and disk recovery in Amazon Linux 2023 user space.
+- A loopback OpenSSH reconnect test, a MiniStack EC2 inventory test and
+  a [[file:verification.org][two-VM SSH test]] that takes one guest down during an attachment.
+  Testing across physical hosts and WAN links remains open.
+
+- Server connections from Desk, a cross-server Waiting list, and
+  review on the owning daemon after a guarded attach.
+- A compact Inspector with reader evidence, recent input and Linux
+  leader memory. Four reusable shell layouts and two guided drills.
+- A [[file:verification.org][paired Herdr trial]] with raw samples and a worker failure.
+
+- A Desk menu bar with live key hints, mouse and keyboard navigation,
+  a compact dropdown and staged Review choices that survive dismissal.
+- A local operations exercise (=make test-ops=) and executable-to-executable
+  restart tests in both directions (=make test-runtime-handoff=).
+- Foreground identity, GNU/Linux loader operands, compact Codex prompts
+  and version evidence associated with the matching process.
+- Offline candidate comparison, fragmented replay, batch validation and
+  one level of reader rollback per server.
+- Question IDs, guarded CLI answers and a race test on a real PTY.
+- An optional Linux memory mode and an expanded 13-host terminal matrix.
+- Concurrent CLI inventory and a client directory with guarded pane
+  attachment, private SSH forwards, reconnect and endpoint declarations.
+- A Linux Miser server and client, mixed-runtime attachment tests, live
+  PTY handoff and repeatable comparisons against SBCL.
+- A Qwen Code recording and provisional Gemini CLI and OpenCode rules.
+
+[[file:verification.org][Measurements and limits]] describe the current evidence. The milestones
+below include both those foundations and the remaining work.
+
+** 1. Recognize the program that is actually running
+
+Start here. A live Linux demo identified the Claude pane as the dynamic
+loader and found Codex without recognizing its screen. Both bundled
+recordings passed. Replaying bytes alone misses launch failures.
+
+- Launch through a normal shell, an explicit loader, a wrapper script,
+  a package manager shim and a direct executable. Include a suspended job,
+  a shell returning after exit and a different program taking the pane.
+- Track the foreground job, executable, arguments and trustworthy version
+  hints. Show the winning evidence and rejected candidates in =agent explain=.
+  A pane name chosen by a user is only a label.
+- Exercise lifecycle reports alongside screen observations. Expire old
+  reports when the job changes. Test a stale title, a stale hook and
+  conflicting evidence. Fall back to =unknown= when identity is ambiguous.
+
+Pass when every supported launch form selects the intended reader, missing
+versions stay unverified, and unrelated shell output never enables an
+agent action. Recheck the live packaged CLIs on Linux and macOS.
+
+** 2. Make a changed CLI a small, testable contribution
+
+Build a local authoring command that takes a recording and a candidate
+reader, shows the first divergent screen, and compares inherited rules
+with the proposed change. Show a redacted grid, selected widget, matching
+rule, offered actions and exact input bytes. Keep the previous catalog
+active if validation fails. Make rollback a single operation.
+
+Use the [[file:../readers/cursor-agent/2026.09.18-9a7762b/reader.lisp][Cursor change]] as the first exercise. Then have a new contributor
+support an unfamiliar CLI that uses existing widgets. Track elapsed time
+from capture to passing replay, required engine edits and missed screens.
+Target a reader-only patch for both exercises. Add a reusable widget to
+the library of readers when a genuinely new interaction appears.
+
+Replay every supported version at recorded geometry and with fragmented
+input. Record independent narrow, wide and resized sessions. Include
+interruptions, denial, successful turns, real tool requests in an isolated
+workspace, stale titles and ordinary text that quotes a permission prompt.
+Publish false positives, misses, unknown states and detection delay per
+case. Label skipped and unreachable steps separately from passes.
+
+** 3. Bind every consequential action to one observation
+
+Give a question an identity that includes server generation, pane, job,
+turn and dialog occurrence. Carry it through the UI and the JSON API.
+Recheck at the pane owner immediately before writing. Distinguish a queued
+write, Enter delivery, a changed screen, timeout, closed PTY and completed
+turn. Make refusals explainable in the log.
+
+Race two clients against changing prompts, identical repeated questions,
+reordered options, exits and reconnects. Require zero wrong deliveries
+and zero duplicate answers. Test direct keyboard input separately.
+
+** 4. Cut memory while preserving interactive latency
+
+Run the [[file:verification.org][Linux comparison]] early, alongside reader work. First isolate
+thread cost with sleeping threads, then real PTYs. Compare the current
+runtime with per-process transparent huge page settings. Prototype a
+bounded number of poll loops with serialized pane jobs if the per-thread
+cost remains high. Preserve the single owner of each terminal. Profile
+temporary allocations during pane creation, process scans and snapshots
+before changing GC policy. Measure scrollback separately by retained bytes.
+
+Compare 1, 10, 40 and 100 panes, idle and streaming, attached and detached.
+Record startup, fresh CLI queries, PSS, allocated bytes, pauses, CPU,
+p95 and p99 key echo, and resize latency. Alternate build order. Start
+with a target below 100 MiB for 40 quiet panes under normal collection
+on the measured Linux host. Then beat the measured reference on matched
+workloads. Require equivalent history, no lost input and no regression in
+tail latency. Keep full-grid diffs as an oracle for dirty-row optimization.
+
+** 5. Test the emulator, multiplexer and human interface independently
+
+- Feed =libatty= deterministic byte streams split at arbitrary offsets.
+  Assert grid contents, attributes, graphemes, modes, cursor, replies,
+  alternate screen and resize behavior. Check the public embedding example.
+- Extend the [[file:verification.org][Guix matrix]] with Ghostty when available and a native macOS
+  runner. Add paste during resize, keyboard protocols, IME, focus, wheel,
+  clipboard and mouse round trips. Compare rendered glyphs and colors too.
+- Record attached frames while hovering, dragging dividers, resizing
+  and searching. Fail on a blank intermediate frame, a mismatch between
+  the selected search row and the visible hit, or a button without a
+  working action. Test the same task by mouse and keyboard.
+- Have first-time users start two agents, find a blocked pane, inspect
+  the choices, return to work and reattach. Record wrong turns, completion
+  time and failures for Classic and Desk. Use the results to choose defaults.
+
+** 6. Supervise independent servers in one view
+
+The two-guest test covers overlapping pane addresses and a lost SSH
+peer. Next, introduce packet loss and reconnect the failed host while
+another server has a staged answer. Check that the healthy endpoint stays
+usable and that the answer can reach only the original question. Show
+whether a restored pane has a new process or the original shell.
+
+** 7. Ship and measure both implementations
+
+Keep SBCL as the release baseline. The Linux Miser preview runs the
+client and server. Reduce its per-frame CPU cost and check portability
+of the VM, native bindings and shared library dependencies. Run the same packaged
+client, reader, terminal and performance checks on Linux and macOS.
+Compare executable size, cold startup, working memory and throughput
+independently before offering another release build.

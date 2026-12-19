@@ -38,6 +38,35 @@ place, a file: one in a test."
   "The tag of the latest release, or nil when nothing says."
   (parse-tag (fetch-url (latest-release-url))))
 
+(defun release-numbers (version &key checkout)
+  "Read three numeric components. Local builds may omit v or include a git describe suffix."
+  (when (and (stringp version) (plusp (length version))
+             (or checkout (char= #\v (char version 0))))
+    (let ((start (if (char= #\v (char version 0)) 1 0)))
+      (loop for index from 0 below 3
+            for end = (or (position-if-not #'digit-char-p version :start start)
+                          (length version))
+            unless (< start end) do (return nil)
+            collect (parse-integer version :start start :end end) into parts
+            do (cond ((< index 2)
+                      (unless (and (< end (length version)) (char= #\. (char version end)))
+                        (return nil))
+                      (setf start (1+ end)))
+                     ((or (= end (length version))
+                          (and checkout (char= #\- (char version end))))
+                      (return parts)))))))
+
+(defun release-status (current tag)
+  "Compare a local build with a published tag. Never infer an upgrade from different strings."
+  (let ((installed (release-numbers current :checkout t))
+        (published (release-numbers tag)))
+    (cond ((null published) :invalid)
+          ((null installed) :unknown)
+          (t (loop for a in installed for b in published
+                   when (< a b) return :available
+                   when (> a b) return :ahead
+                   finally (return (if (find #\- current) :ahead :current)))))))
+
 (defun release-asset (tag)
   "What the tarball for TAG on this platform is called."
   (format nil "atty-~A-~A.tar.gz" tag (platform-name)))
@@ -93,7 +122,8 @@ owner and what they run to update it."
           ((not writable)
            (values :somebody (format nil "~A is not yours to write; make FOREIGN=1 install PREFIX=$HOME/.local puts one where it is"
                                      real)))
-          (t (values :atty "atty update")))))
+          #+miser (t (values :miser "make miser-atty rebuilds this development executable"))
+          #-miser (t (values :atty "atty update")))))
 
 (defun release-message (tag)
   "One line for whoever attaches next: a release is out, and what brings it here."
@@ -126,27 +156,36 @@ work happens beside ME, on the same filesystem, and is gone afterwards."
              (unless (probe-file new) (error "~A holds no atty" asset))
              (sb-posix:chmod (namestring new) #o755)
              (sb-posix:rename (namestring new) (namestring me))))
-      (ignore-errors (uiop:delete-directory-tree (pathname dir) :validate t)))))
+      #+miser (ignore-errors (miser-sys:delete-directory dir))
+      #-miser (ignore-errors (uiop:delete-directory-tree (pathname dir) :validate t)))))
 
-(defun update-atty (&key check)
-  "atty update: the latest release put where this program is, and the server
-started again from it, keeping everything. With CHECK only says whether there
-is one. When the program is a package manager's, says what to run instead."
-  (let ((latest (or (latest-release) (error "nothing says what the latest release is"))))
-    (cond ((equal latest *version*)
-           (format t "~&atty ~A is the latest release~%" *version*))
-          (check
-           (format t "~&this is atty ~A; the latest release is ~A~%" *version* latest)
-           (sb-ext:quit :unix-status 1))
-          (t
-           (let ((me (or (executable-path) (error "this atty is not a program to replace; it is in a lisp"))))
-             (multiple-value-bind (owner how) (file-owner me)
-               (unless (eq owner :atty)
-                 (format t "~&atty ~A is out. ~A; then atty restart-server brings the server up to it~%"
-                         latest how)
-                 (sb-ext:quit :unix-status 2)))
-             (install-release latest me)
-             (format t "~&atty ~A → ~A" *version* latest)
-             (if (server-alive-p (server-socket-path) 1)
-                 (format t "; the server is back with ~D session~:P~%" (restart-server))
-                 (format t "~%")))))))
+(defun update-atty (&key check json)
+  "Check the latest published release. Only install a newer version on explicit request."
+  (let* ((latest (ignore-errors (latest-release)))
+         (status (release-status *version* latest)))
+    (when json
+      (to-json (list :current *version* :latest latest :status status) *standard-output*)
+      (terpri))
+    (case status
+      ((:unknown :invalid)
+       (unless json
+         (format *error-output* "~&Cannot compare local build ~A with release ~A. No change made.~%"
+                 *version* (or latest "unknown")))
+       (sb-ext:quit :unix-status 2))
+      (:current (unless json (format t "~&atty ~A is the latest release~%" *version*)))
+      (:ahead (unless json (format t "~&Local build ~A is ahead of or modified from ~A. No change made.~%"
+                                   *version* latest)))
+      (:available
+       (when check
+         (unless json (format t "~&Running ~A. Release ~A is available.~%" *version* latest))
+         (sb-ext:quit :unix-status 1))
+       (let ((me (or (executable-path) (error "Run the installed atty executable to update it."))))
+         (multiple-value-bind (owner how) (file-owner me)
+           (unless (eq owner :atty)
+             (format t "~&atty ~A is available. Use ~A, then run atty restart-server.~%" latest how)
+             (sb-ext:quit :unix-status 2)))
+         (install-release latest me)
+         (format t "~&atty ~A → ~A" *version* latest)
+         (if (server-alive-p (server-socket-path) 1)
+             (format t ". Server restarted with ~D session~:P.~%" (restart-server))
+             (format t "~%")))))))

@@ -9,10 +9,11 @@
 (defstruct (drawer (:constructor %make-drawer))
            (target nil)                          ; (session . id) to open on, else the focus
            (folded nil :type list)
+           sample-pid sample (sample-at 0)
            (laid nil))
 
 (defun drawer-width (cols)
-  (min +drawer-max-width+ (floor cols 3)))
+  (min +drawer-max-width+ (floor cols (if +desk+ 2 3))))
 
 (defun focused-row (watcher)
   "The row of the pane with the focus in WATCHER's session."
@@ -82,6 +83,26 @@
                   (pane-info pane)
                   (mapcar (lambda (e) (encode-log-entry e now))
                           (subseq (pane-log pane) 0 (min 8 (length (pane-log pane))))))))))
+
+(defun drawer-resources (drawer pid)
+  "Sample only the pane leader, only while its inspector is visible."
+  (when (and pid (or (not (eql pid (drawer-sample-pid drawer)))
+                     (> (- (now-ms) (drawer-sample-at drawer)) 1000)))
+    (setf (drawer-sample-pid drawer) pid
+          (drawer-sample-at drawer) (now-ms)
+          (drawer-sample drawer)
+          #+linux
+          (ignore-errors
+            (with-open-file (in (format nil "/proc/~D/status" pid))
+              (let (rss threads)
+                (loop for line = (read-line in nil) while line do
+                  (cond ((eql 0 (search "VmRSS:" line))
+                         (setf rss (parse-integer line :start 6 :junk-allowed t)))
+                        ((eql 0 (search "Threads:" line))
+                         (setf threads (parse-integer line :start 8 :junk-allowed t)))))
+                (when rss (format nil "  Leader  ~,1F MiB RSS~@[  ·  ~D thread~:P~]" (/ rss 1024.0) threads)))))
+          #-linux nil))
+  (and pid (drawer-sample drawer)))
 
 (defun identity-section (info row)
   "What the pane is: its kind and version and who reads it, its pid, size and
@@ -169,7 +190,7 @@ and its log."
                                                      :face :strong)
                                       (append
                                        (list (atty/ui:row :spacing 0 (atty/ui:label " ")
-                                                          (path '(:quiet "default") (getf row :session)
+                                                          (path (list :quiet (server-name)) (getf row :session)
                                                                 (and (getf row :window)
                                                                      (format nil "~D~@[ ~A~]" (getf row :window)
                                                                              (let ((w (getf row :window-name))) (and w (plusp (length w)) w))))
@@ -203,6 +224,65 @@ and its log."
                                       :right (atty/ui:label (format nil " ~A " (key-hint 'pane-mode 'explain-pane)) :face :quiet)
                                       :width width :height height)))))
 
+(defun desk-inspector (d watcher key row width height)
+  ;; Reserve space for the action and truncate the data, never the frame.
+  (multiple-value-bind (explained info log) (drawer-context watcher key)
+    (let* ((pid (getf info :pid))
+           (state (getf row :state))
+           (reader (getf info :reader))
+           (matched (find-if #'fourth (third explained)))
+           (room (max 1 (- width 2)))
+           (lines nil))
+      (flet ((line (text &optional (face :default))
+               (when text (push (slot text room :face face) lines)))
+             (section (title id)
+               (push (section-head d title id) lines)
+               (not (member id (drawer-folded d)))))
+        (line (format nil "  ~A / ~A" (file-namestring (server-path (watcher-server watcher)))
+                      (row-path row)) :strong-accent)
+        (line (format nil "  ~A ~(~A~)   ·   ~A" (state-glyph state) state
+                      (format-duration (row-duration row (now-ms)))) (state-face state))
+        (line "")
+        (when (section "State source" :state)
+          (line (format nil "  ~:(~A~)~@[   ·   ~A~]" (getf row :state-source) reader) :strong)
+          (when reader
+            (line (cond ((getf row :verified) (format nil "  Verified version ~A" (getf row :version)))
+                        (t "  Version unverified")) :quiet))
+          (when matched
+            (line (format nil "  Rule   ~(~A~)   ·   ~(~A~)" (first matched) (second matched)) :here)
+            (loop for text in (seen-lines (fifth matched)) repeat 3
+                  do (line (format nil "  │ ~A" (string-trim " " text))))))
+        (line "")
+        (when (section "Process" :what)
+          (line (format nil "  ~A" (or (first (getf info :programs)) (getf row :command) "Unknown")) :strong)
+          (line (format nil "  PID ~A~@[   ·   ~{~D × ~D~}~]" (or pid "—") (getf info :size)) :quiet)
+          (line (drawer-resources d pid) :key-hint))
+        (line "")
+        (when (section "Recent input" :who)
+          (if log
+              (loop for (nil actor verb nil outcome clock) in log repeat 3
+                    do (line (format nil "  ~A   ~A   ~(~A~)~A" (format-clock-hms clock)
+                                     (log-actor-text watcher actor) verb
+                                     (if (eq outcome :refused) "  refused" ""))))
+              (line "  No input recorded" :quiet)))
+        (when (third explained)
+          (line "")
+          (when (section "All reader rules" :read)
+            (loop for rule in (third explained)
+                  do (line (format nil "  ~A ~(~A~)   ~A" (if (fourth rule) "✓" " ")
+                                   (first rule) (second rule)) :quiet)))))
+      (let* ((max-lines (max 0 (- height 4)))
+             (body (nreverse lines)))
+        (sheet :drawer (atty/ui:label " Inspector " :face :strong)
+               (append (subseq body 0 (min max-lines (length body)))
+                       (list (atty/ui:gap :expand 1)
+                             (if (eq state :blocked)
+                                 (bar-button (lambda () (close-overlay d watcher) (open-review watcher key))
+                                             (slot "  Review request →" room :face :chip-blocked))
+                                 (bar-button :close (slot "  Back to terminal" room :face :key-hint)))))
+               :right (atty/ui:label (format nil " ~A " (key-hint 'pane-mode 'explain-pane)) :face :quiet)
+               :width width :height height)))))
+
 (defmethod draw-overlay ((d drawer) screen)
            (let* ((watcher *client*)
                   (cols (tty:screen-width screen))
@@ -214,8 +294,10 @@ and its log."
                   (key (and row (row-key row))))
              (when key
                (let* ((height (max 1 (sheet-room watcher :drawer rows)))
-                      (tree (drawer-tree d watcher key row width
-                                         (multiple-value-list (drawer-context watcher key)) height)))
+                      (tree (if +desk+
+                                (desk-inspector d watcher key row width height)
+                                (drawer-tree d watcher key row width
+                                             (multiple-value-list (drawer-context watcher key)) height))))
                  (draw-sheet tree watcher :drawer screen width height)
                  (setf (drawer-laid d) tree)))))
 
@@ -229,8 +311,8 @@ its actions."
              (when hit
                (let ((*client* watcher))
                  (case (and (consp runs) (first runs))
-                       (:answer (destructuring-bind (session id n) (rest runs)
-                                  (answer-pane (watcher-server watcher) watcher session id n)))
+                       (:answer (destructuring-bind (session id n &optional question) (rest runs)
+                                  (answer-pane (watcher-server watcher) watcher session id n nil question)))
                        (:fold (setf (drawer-folded d) (if (member (second runs) (drawer-folded d))
                                                           (remove (second runs) (drawer-folded d))
                                                         (cons (second runs) (drawer-folded d)))
@@ -268,11 +350,11 @@ its actions."
 (declaim (ftype (function (watcher &optional t) t) open-drawer))
 (defun open-drawer (watcher &optional target)
   "The drawer over WATCHER's screen, on the pane TARGET names or the focus."
-  (push-overlay watcher (%make-drawer :target target)))
+  (push-overlay watcher (%make-drawer :target target :folded (when +desk+ (list :read)))))
 
 (declaim (ftype (function () t) explain-pane))
 (defcommand (explain-pane :group agents) ()
-            "why this pane is what it is, and who typed into it"
+            "inspect the evidence for this pane’s state and see who sent input"
             (if (find-if (lambda (it) (typep it 'drawer)) (watcher-overlays *client*))
                 (drawer-close *client*)
               (open-drawer *client*)))

@@ -36,7 +36,11 @@
 (test the-command-prompt-shows-each-commands-key-and-what-it-does
   (let ((line (shown (painted (mux::command-item-line "split right") 120 1) 0)))
     (is (search "C-b 3" line) "~S" line)
-    (is (search "beside" line) "~S" line))
+    (let ((entry (find "split-right" (mux::reference-entries)
+                       :key (lambda (row) (getf row :name)) :test #'equal)))
+      (is (search "on the right" (getf entry :description)))
+      (is (search (getf entry :description) line) "~S" line)
+      (is (equal (documentation 'mux::split-right 'function) (getf entry :description)))))
   (is (string= "PANES" (symbol-name (mux::command-group "split right"))))
   (let ((rows (mux::keys-help-rows)))
     (is (string= "PANES" (symbol-name (third (first rows)))) "the help does not start with the panes: ~S" (first rows))

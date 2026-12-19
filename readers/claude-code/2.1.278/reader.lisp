@@ -1,7 +1,7 @@
 (claude-code
   :programs ("claude")
   :title "Claude Code"
-  :version (:exec-path "versions/([0-9][0-9.]*)$")
+  :version (:exec-path "(?:versions/|/[^/]*claude-code-)([0-9]+\\.[0-9]+\\.[0-9]+)(?:/|$)")
   :versions ("2.1.278")
   :launch ("claude" "--permission-mode" "default")
   :submit :typed

@@ -58,6 +58,7 @@
   (env nil :type list)
   (agent nil)
   (group nil)
+  (job nil)
   (programs nil)
   (paths nil)
   (here nil)
@@ -223,13 +224,10 @@ made now takes the next."
   (when (and (pane-started pane) (pane-running pane))
     (if (< (- now (pane-group-at pane)) +group-poll-interval+)
         (pane-look-later pane (+ (pane-group-at pane) +group-poll-interval+))
-        (let ((group (pty:pty-foreground (pane-fd pane)))
-              (reader (agent:agent-reader (pane-agent pane))))
+        (let ((group (pty:pty-foreground (pane-fd pane))))
           (setf (pane-group-at pane) now)
-          (cond
-            ((or (not (eql group (pane-group pane)))
-                 (and (null reader)
-                      (>= (- now (pane-programs-at pane)) +program-poll-interval+)))
+          (when (or (not (eql group (pane-group pane)))
+                    (>= (- now (pane-programs-at pane)) +program-poll-interval+))
              (let* ((running (remove-if (lambda (p) (spawn-wrapper-p pane p))
                                         (and group (pty:group-processes group))))
                     (was (program-name (first (pane-programs pane))))
@@ -237,13 +235,17 @@ made now takes the next."
                     (here (pty:process-directory (pane-pid pane)))
                     (leader (or (find group running :key (lambda (p) (getf p :pid)))
                                 (first running)))
+                    ;; A helper joining the group does not invalidate the job.
+                    (job (and leader (list group (getf leader :pid) (getf leader :path))))
+                    (changed (and (pane-job pane) (not (equal job (pane-job pane)))))
                     (front (and leader
                                 (not (member (program-name (getf leader :line)) +shells+
                                              :test #'string=))
                                 (list :words (getf leader :words)
                                       :directory (getf leader :directory)
                                       :pid (getf leader :pid)))))
-               (setf (pane-group pane) group
+               (setf (pane-job pane) job
+                     (pane-group pane) group
                      (pane-programs-at pane) now
                      (pane-programs pane) (mapcar (lambda (p) (getf p :line)) running)
                      (pane-paths pane) (mapcar (lambda (p) (getf p :path)) running))
@@ -259,13 +261,11 @@ made now takes the next."
                  (when (and (plusp (length was)) (not (member was +shells+ :test #'string=)))
                    (pane-push-event pane now :finished nil was))
                  (when (and (plusp (length is)) (not (member is +shells+ :test #'string=)))
-                   (pane-push-event pane now :started nil is))))
-             (agent:agent-become (pane-agent pane) :title (pane-title pane)
-                                                   :command (pane-command pane)
-                                                   :programs (pane-programs pane)
-                                                   :paths (pane-paths pane)))
-            ((null reader)
-             (pane-look-later pane (+ (pane-programs-at pane) +program-poll-interval+))))))))
+                   (pane-push-event pane now :started nil is)))
+               (agent:agent-become (pane-agent pane) :title (pane-title pane)
+                                   :job-changed changed :command (pane-command pane)
+                                   :programs (pane-programs pane) :paths (pane-paths pane))))
+          (pane-look-later pane (+ (pane-programs-at pane) +program-poll-interval+))))))
 
 (defparameter +cover-patience+ 15000)
 

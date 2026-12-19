@@ -44,7 +44,7 @@ anybody."
         (values 24 80)
         (values rows cols))))
 
-(defun make-client (path &key name open (fd tty:+stdin+) (to tty:+stdout+)
+(defun make-client (path &key name open visit (fd tty:+stdin+) (to tty:+stdout+)
                               (takes (tty:takes-of)))
   "A client on the server at PATH, joined to the session called NAME, or the
 first one when NAME is nil. OPEN is (command directory [label]): the session is
@@ -60,15 +60,18 @@ made with them when it is not there, its first pane called LABEL."
                                               ;; the attach it does know is the
                                               ;; shape it has always been
                                               (wire-send wire (list :who (tty-name fd)))
-                                              (if open
-                                                  (destructuring-bind (command directory &optional label)
-                                                      open
-                                                    (wire-send wire (list :open name command directory
-                                                                          rows cols takes label)))
-                                                  (progn
-                                                    (when name
-                                                      (wire-send wire (list :want name)))
-                                                    (wire-send wire (list :attach rows cols takes))))
+                                              (cond
+                                                (visit
+                                                 (wire-send wire (append (list :visit name (first visit)
+                                                                              (second visit) rows cols takes)
+                                                                         (cddr visit))))
+                                                (open
+                                                 (destructuring-bind (command directory &optional label) open
+                                                   (wire-send wire (list :open name command directory
+                                                                         rows cols takes label))))
+                                                (t
+                                                 (when name (wire-send wire (list :want name)))
+                                                 (wire-send wire (list :attach rows cols takes))))
                                               (wire-flush wire)
                                               client))))
 
@@ -200,9 +203,9 @@ which end of it is wrong.")
          (* +hello-timeout+ internal-time-units-per-second))
       (progn (client-stop client :no-answer) nil)))
 
-(defun attach (path &key name open (fd tty:+stdin+) (to tty:+stdout+)
+(defun attach (path &key name open visit (fd tty:+stdin+) (to tty:+stdout+)
                          (takes (tty:takes-of)))
-  (let ((client (make-client path :name name :open open :fd fd :to to :takes takes))
+  (let ((client (make-client path :name name :open open :visit visit :fd fd :to to :takes takes))
         (since (get-internal-real-time)))
     (unwind-protect
         (tty:with-host (fd :to to)

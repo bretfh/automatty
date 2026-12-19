@@ -58,6 +58,18 @@
                   :text text
                   :ghost (and (plusp (length text)) (ghost-row-p term y from)))))))))
 
+(defun compact-prompt (lines hint)
+  "A bare prompt followed by a reader-specific status footer. Only inspect
+the bottom of the screen, where a quoted transcript cannot match by itself."
+  (let* ((last (position-if-not #'blank-p lines :from-end t))
+         (start (and last (max 0 (- last 4)))))
+    (when (and last (matches hint (nth last lines)))
+      (loop :for y :downfrom (1- last) :to start
+            :for line := (string-left-trim +blank+ (nth y lines))
+            :when (and (plusp (length line)) (char= (char line 0) #\›)
+                       (or (= 1 (length line)) (member (char line 1) +blank+)))
+              :return (list :widget :prompt-input :text (string-trim +blank+ (subseq line 1)))))))
+
 (defun ghost-row-p (term y from)
   (let ((row (term:term-grid-row term y)))
     (loop :with seen := nil

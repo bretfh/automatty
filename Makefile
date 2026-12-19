@@ -7,8 +7,8 @@
 # (deps.lisp; the ocicl program itself is only for changing what is pinned).
 # Either way sbcl runs without the user's init file and sees exactly this
 # directory and the one place the dependencies are, so what is on a machine's
-# sbclrc or in its home never reaches a build. There is nothing to compile
-# either way: atty owns no C.
+# sbclrc or in its home never reaches a build. The SBCL build needs no C compiler. The separate
+# Miser target links its Unix bindings into a fresh VM.
 #
 #   make test                       guix
 #   make FOREIGN=1 deps test        whatever sbcl is on this machine
@@ -204,3 +204,73 @@ test-agents: $(ATTY_OUT)
 test-terminals:
 	@$(MAKE) --no-print-directory "$(ATTY_OUT)" >&2
 	@guix shell --no-grafts -m guix/terminals.scm -- python3 tests/terminals.py --atty "$(ATTY_OUT)" $(if $(HOSTS),--hosts $(HOSTS))
+
+# Standalone Linux application. Use a local Miser checkout with a built
+# world. Rebuild the VM here to enable libffi without changing that tree.
+MISER_ROOT ?= $(abspath ../miser)
+MISER_DIR ?= $(CURDIR)/dist/miser-dev
+MISER_OUT ?= $(MISER_DIR)/atty-miser
+PPCRE ?= $(if $(FOREIGN),$(firstword $(wildcard $(CURDIR)/ocicl/cl-ppcre*)),$$GUIX_ENVIRONMENT/share/common-lisp/sbcl/cl-ppcre)
+MISER_CC ?= gcc
+MISER_CC_ENV = $(if $(FOREIGN),,guix shell gcc-toolchain libffi pkg-config --)
+.PHONY: miser-atty test-miser-atty compare-implementations
+$(MISER_DIR)/miser-vm: $(wildcard $(MISER_ROOT)/src/vm/*.[ch]) src/miser/unix.c
+	mkdir -p "$(MISER_DIR)"
+	$(MISER_CC_ENV) sh -c '$(MISER_CC) -std=c11 -O2 -fno-bit-tests -rdynamic -o "$@" "$(MISER_ROOT)"/src/vm/*.c src/miser/unix.c -ldl -lm -lpthread $$(pkg-config --cflags --libs libffi)'
+
+miser-atty: $(MISER_DIR)/miser-vm
+	$(IN) 'MISER_ROOT="$(MISER_ROOT)" PPCRE="$(PPCRE)" ATTY_VERSION="$(VERSION)" ATTY_OUT="$(abspath $(MISER_OUT))" "$<" --control-stack-size 16 "$(MISER_ROOT)/build/miser.mir" tools/miser.lisp'
+
+test-miser-atty: miser-atty
+	"$(MISER_OUT)" readers verify
+	python3 tests/agents.py "$(MISER_OUT)"
+	python3 tests/servers.py "$(MISER_OUT)"
+	python3 tests/lifecycle.py "$(MISER_OUT)"
+
+.PHONY: demo demo-aws
+demo-aws: $(ATTY_OUT)
+	python3 -B tools/lab.py aws "$(ATTY_OUT)"
+
+demo: $(ATTY_OUT)
+	python3 -B tools/lab.py demo "$(ATTY_OUT)"
+
+.PHONY: test-servers test-ops
+test-ops: test-agents test-servers
+	python3 -B tests/operations.py "$(ATTY_OUT)"
+	"$(abspath $(ATTY_OUT))" readers verify
+
+test-servers: $(ATTY_OUT)
+	python3 tests/servers.py "$(ATTY_OUT)"
+	python3 tests/lifecycle.py "$(ATTY_OUT)"
+
+.PHONY: test-runtime-handoff
+test-runtime-handoff: miser-atty $(ATTY_OUT)
+	python3 tests/lifecycle.py "$(ATTY_OUT)" "$(MISER_OUT)"
+	python3 tests/lifecycle.py "$(MISER_OUT)" "$(ATTY_OUT)"
+
+compare-implementations: miser-atty $(ATTY_OUT)
+	python3 bench/implementations.py "$(ATTY_OUT)" "$(MISER_OUT)"
+
+# Each drill creates disposable state. External services are opt-in.
+.PHONY: test-recovery test-ssh test-guests test-aws test-amazon-linux
+test-recovery: $(ATTY_OUT)
+	python3 -B tests/verification.py "$(ATTY_OUT)"
+
+test-ssh: $(ATTY_OUT)
+	python3 -B tests/openssh.py "$(ATTY_OUT)"
+
+# Two RAM-only guests with distinct kernels. Requires x86-64 Guix System and KVM.
+GUEST_PEER ?= $(ATTY_OUT)
+test-guests: $(ATTY_OUT)
+	guix shell --no-grafts cpio -- python3 -Bu tests/guests.py "$(ATTY_OUT)" "$(GUEST_PEER)"
+
+test-aws: $(ATTY_OUT)
+	python3 -B tests/ec2.py "$(ATTY_OUT)"
+	python3 -B tests/operations.py "$(ATTY_OUT)" --aws
+
+# Supply a generic Linux build. Guix binaries depend on their store paths.
+AMAZON_LINUX_IMAGE ?= public.ecr.aws/amazonlinux/amazonlinux:2023
+test-amazon-linux:
+	docker run --rm --network=none --read-only --tmpfs /tmp -w /tmp \
+	  -v "$(abspath $(ATTY_OUT)):/atty:ro" -v "$(CURDIR)/tests/recovery.sh:/recovery.sh:ro" \
+	  "$(AMAZON_LINUX_IMAGE)" /bin/sh /recovery.sh /atty

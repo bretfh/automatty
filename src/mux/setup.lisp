@@ -14,7 +14,7 @@
     ("Scrollbars" :scrollbars-by-default ("On" t) ("Off" nil))))
 
 (defstruct setup
-  (values (list t :ef-dream "C-b" 3 t))
+  (values (list t :harbor "C-b" 3 t))
   (row 0)
   pressed
   (review nil))
@@ -44,7 +44,7 @@
 (defun setup-guidance (setup)
   (case (setup-row setup)
     (0 (if (first (setup-values setup))
-           "Desk keeps sessions in tabs across the top."
+           "Desk shows sessions and agents beside your terminal."
            "Classic lists sessions along the left."))
     (1 "The colors here match your new workspace.")
     (2 (format nil "Press ~A then ? to see your shortcuts." (third (setup-values setup))))
@@ -65,7 +65,7 @@
 (defun setup-preview (setup)
   (let ((values (setup-values setup)))
     (atty/ui:column :align :stretch :spacing 0
-                    (band (atty/ui:label (if (first values) " ◆ Desk   Panes   Switchboard" " ◆ Classic   Session rail")
+                    (band (atty/ui:label (if (first values) " Desk   Switch   Find   Split" " ◆ Classic   Session rail")
                                          :face :here)
                           (atty/ui:label (format nil " ~A ?  Keys " (third values)) :face :key-hint))
                     (band (list (atty/ui:label "   ● idle   " :face :state-idle)
@@ -156,21 +156,47 @@
                    (progn (setf (setup-pressed setup) action) nil))))))
         (t (first event))))
 
+(defun draw-client-tree (tree cols rows was)
+  (let ((screen (tty:make-screen :width cols :height rows)))
+    (setf (tty:screen-cursor-visible screen) nil)
+    (atty/cells:draw tree (tty:screen-grid screen) cols rows)
+    (let ((runs (if (and was (= cols (tty:screen-width was)) (= rows (tty:screen-height was)))
+                    (tty:screen-diff was screen)
+                    (loop for y below rows collect (tty:make-run y 0 cols)))))
+      (when runs
+        (pty:pty-write-string tty:+stdout+
+                              (with-output-to-string (s)
+                                (tty:encode-frame screen runs s :takes (tty:takes-of))) :utf-8)))
+    (values tree screen)))
+
 (defun draw-setup (setup file exists was)
   (multiple-value-bind (rows cols) (terminal-size tty:+stdin+)
-    (let* ((theme (second (setup-values setup)))
-           (screen (tty:make-screen :width cols :height rows)))
+    (let ((theme (second (setup-values setup))))
       (unless (eq theme (atty/ui:active)) (setf (atty/ui:active) theme))
-      (let ((tree (setup-tree setup file exists cols rows)))
-        (setf (tty:screen-cursor-visible screen) nil)
-        (atty/cells:draw tree (tty:screen-grid screen) cols rows)
-        (let ((runs (if (and was (= cols (tty:screen-width was)) (= rows (tty:screen-height was)))
-                        (tty:screen-diff was screen)
-                        (loop for y below rows collect (tty:make-run y 0 cols)))))
-          (pty:pty-write-string tty:+stdout+
-                                (with-output-to-string (s)
-                                  (tty:encode-frame screen runs s :takes (tty:takes-of))) :utf-8))
-        (values tree screen)))))
+      (draw-client-tree (setup-tree setup file exists cols rows) cols rows was))))
+
+(defun client-events (poll pending timeout handle)
+  "Dispatch full events and retain unfinished escape sequences across reads."
+  (tty:waiting-clear poll)
+  (let ((keys (tty:waiting-add poll tty:+stdin+))
+        (wake (tty:waiting-add poll (tty:wake-fd))))
+    (tty:wait-on poll (if (plusp (length pending)) 50 timeout))
+    (when (tty:readable-p (tty:waiting-back poll wake)) (tty:drain-wake))
+    (when (tty:gone-p (tty:waiting-back poll keys)) (return-from client-events nil))
+    (let ((more (tty:readable-p (tty:waiting-back poll keys))))
+      (when more
+        (let ((chunk (pty:pty-read-string tty:+stdin+ 4096)))
+          (unless chunk (return-from client-events nil))
+          (setf pending (concatenate 'string pending chunk))))
+      (loop while (plusp (length pending)) do
+        (multiple-value-bind (event used)
+            (tty:escape-sequence-to-key-event pending 0 (length pending) more)
+          (when (zerop used)
+            (when (or (not more) (> (length pending) 64)) (setf pending ""))
+            (return))
+          (setf pending (subseq pending used))
+          (funcall handle event)))))
+  pending)
 
 (defun setup-loop (setup file exists poll)
   (let ((tree nil) (screen nil) (pending "") (redraw t))
@@ -178,31 +204,18 @@
       (when (or redraw tty:*resized*)
         (setf tty:*resized* nil redraw nil)
         (multiple-value-setq (tree screen) (draw-setup setup file exists screen)))
-      (tty:waiting-clear poll)
-      (let ((keys (tty:waiting-add poll tty:+stdin+))
-            (wake (tty:waiting-add poll (tty:wake-fd))))
-        (tty:wait-on poll (if (plusp (length pending)) 50 -1))
-        (when (tty:readable-p (tty:waiting-back poll wake)) (tty:drain-wake))
-        (when (tty:gone-p (tty:waiting-back poll keys)) (return))
-        (let ((more (tty:readable-p (tty:waiting-back poll keys))))
-          (when more
-            (let ((chunk (pty:pty-read-string tty:+stdin+ 4096)))
-              (unless chunk (return))
-              (setf pending (concatenate 'string pending chunk))))
-          (loop while (plusp (length pending)) do
-            (multiple-value-bind (event used)
-                (tty:escape-sequence-to-key-event pending 0 (length pending) more)
-              (when (zerop used)
-                (when (or (not more) (> (length pending) 64)) (setf pending ""))
-                (return))
-              (setf pending (subseq pending used))
-              (let ((action (setup-action setup event tree)))
-                (when (and action (or (member action '(:quit :escape))
-                                      (and (>= (tty:screen-width screen) 48) (>= (tty:screen-height screen) 17))))
-                  (case (setup-step setup action)
-                    (:quit (return-from setup-loop nil))
-                    (:finish (return-from setup-loop t)))
-                  (setf redraw t))))))))))
+      (setf pending
+            (client-events poll pending -1
+              (lambda (event)
+                (let ((action (setup-action setup event tree)))
+                  (when (and action (or (member action '(:quit :escape))
+                                        (and (>= (tty:screen-width screen) 48)
+                                             (>= (tty:screen-height screen) 17))))
+                    (case (setup-step setup action)
+                      (:quit (return-from setup-loop nil))
+                      (:finish (return-from setup-loop t)))
+                    (setf redraw t))))))
+      (unless pending (return)))))
 
 (defun setup-command (args)
   (let ((setup (make-setup)))

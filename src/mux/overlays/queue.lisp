@@ -101,7 +101,7 @@ filter matches."
   "The answers as key caps: a click on one is that answer to ROW's pane."
   (declare (ignore selected))
   (loop :for (n text) :in options
-        :append (list (keycap n text :runs (list :answer (getf row :session) (getf row :id) n))
+        :append (list (keycap n text :runs (list :answer (getf row :session) (getf row :id) n (getf row :question-id)))
                       (atty/ui:label " "))))
 
 (defun queue-item (watcher row now i selected)
@@ -286,7 +286,7 @@ typed is the filter."
   (let* ((q (current-queue))
          (row (and q (queue-chosen q *client*))))
     (when row
-      (answer-pane (here-server) *client* (getf row :session) (getf row :id) n))))
+      (answer-pane (here-server) *client* (getf row :session) (getf row :id) n nil (getf row :question-id)))))
 
 (defun close-queue (q watcher)
   (pop-overlay watcher q))
@@ -368,8 +368,8 @@ what it says"
                 (let ((runs (bar-button-runs hit)))
                   (case (and (consp runs) (first runs))
                         (:pick (setf (queue-index q) (second runs) (watcher-behind *client*) t))
-                        (:answer (destructuring-bind (session id n) (rest runs)
-                                   (answer-pane (here-server) *client* session id n)))
+                        (:answer (destructuring-bind (session id n &optional question) (rest runs)
+                                   (answer-pane (here-server) *client* session id n nil question)))
                         (:sort (queue-sort))
                         (:toggle (ecase (second runs) (:every (queue-all-sessions)) (:lately (queue-recent))))
                         (:filter (queue-filter))
@@ -421,5 +421,5 @@ what it says"
 (atty/mode:define-key 'queue-filter-mode "C-g"    #'queue-clear-filter)
 
 (defcommand (show-queue :group agents) ()
-            "every question anywhere, oldest first"
+            "review unanswered questions on this server, oldest first"
             (if +desk+ (open-review *client*) (push-overlay *client* (%make-queue))))

@@ -49,7 +49,7 @@
       (dolist (job (reverse jobs))
         (funcall job)))))
 
-(defparameter +server-specials+ '(*state-home* *error-output* *handing-over*))
+(defparameter +server-specials+ '(*state-home* *error-output* *handing-over* *server-name*))
 
 (defun watcher-start (server watcher)
   (setf (watcher-wake watcher) (open-wake-pipe))

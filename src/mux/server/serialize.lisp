@@ -367,7 +367,9 @@ that in front."
                              programs)))
           (and line (list :words (split-words line)))))
         (and command (not (shell-command-p command))
-             (list :words (list command))))))
+             ;; A pane launch command is shell source, not one executable name.
+             ;; Keep it distinct from a captured argv, which must be quoted.
+             (list :words (list command) :shell-line command)))))
 
 (defun split-words (line)
   (loop :with at := 0
@@ -384,13 +386,17 @@ pane FORM saved, and whether it is entered. Nil when nothing was."
     (when front
       (if (functionp policy)
           (funcall policy form)
-          (destructuring-bind (&key words directory &allow-other-keys) front
+          (destructuring-bind (&key words directory shell-line &allow-other-keys) front
             (let* ((line (format nil "~{~A~^ ~}" words))
-                   (resume (or (session-command front) (resume-command line kind)))
+                   (resume (or (unless (and shell-line (find #\Space shell-line))
+                                 (session-command front))
+                               (resume-command line kind)))
                    (text (format nil "~@[cd ~A; ~]~A"
                                  (and directory (not (equal directory here)) (probe-file directory)
                                       (shell-quote directory))
-                                 (or resume (format nil "~{~A~^ ~}" (mapcar #'shell-quote words))))))
+                                 (or resume
+                                     (and shell-line (every #'graphic-char-p shell-line) shell-line)
+                                     (format nil "~{~A~^ ~}" (mapcar #'shell-quote words))))))
               (values text
                       (case policy
                         (:all t)

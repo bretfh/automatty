@@ -38,6 +38,24 @@ def child():
             out.write(data)
 
 
+def dialog():
+    """Keep the question visible after input to exercise concurrent clients."""
+    tty.setraw(0)
+    screen = ("\033]0;✳ Claude Code\007\033[2J\033[H"
+              "─────────────────────\r\n Bash command\r\n"
+              " Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n"
+              " Esc to cancel\r\n").encode()
+    os.write(1, screen)
+    with open("answers", "wb", buffering=0) as out:
+        out.write(os.read(0, 1))
+        wait(Path("dismiss").exists)
+        os.write(1, b"\033[2J\033[Hdone")
+        wait(Path("repeat").exists)
+        os.write(1, screen)
+        while data := os.read(0, 128):
+            out.write(data)
+
+
 def check(binary, root):
     env = dict(PATH=os.environ["PATH"], TERM="xterm-256color", LANG="C.UTF-8",
                HOME=str(root), SHELL="/bin/sh", XDG_CONFIG_HOME=str(root / "config"),
@@ -65,6 +83,9 @@ def check(binary, root):
         inventory = rows("--all-servers")
         assert len(inventory) == 5, inventory
         assert [r["server"] for r in inventory] == ["left"] * 3 + ["right"] * 2
+        generations = {r["server"]: r["generation"] for r in inventory}
+        assert all(generations.values()) and len(set(generations.values())) == 2
+        assert all(r["generation"] == generations[r["server"]] for r in inventory)
         assert len(rows("--all-servers", "--session", "demo")) == 4
         assert rows("--all-servers", "--blocked") == []
         assert all(r["known"] is False for r in inventory)
@@ -76,7 +97,16 @@ def check(binary, root):
                                     env=env, capture_output=True, timeout=10)
             assert result.returncode == 1 and b"unreachable" in result.stderr
             assert len(json.loads(result.stdout)) == 5
-        print("Two servers, three sessions, filters and partial failure passed")
+        # Two nonresponding daemons must not cost two sequential 3s waits.
+        with socket.socket(socket.AF_UNIX) as a, socket.socket(socket.AF_UNIX) as b:
+            for s, name in ((a, "stalled-a"), (b, "stalled-b")):
+                s.bind(str(root / "atty" / name))
+                s.listen()
+            result = subprocess.run([binary, "-L", "left", "agent", "list", "--all-servers", "--json"],
+                                    env=env, capture_output=True, timeout=5)
+            assert result.returncode == 1 and len(json.loads(result.stdout)) == 5
+            assert b"stalled-a" in result.stderr and b"stalled-b" in result.stderr
+        print("Two servers, three sessions, filters, stalled sockets and partial failure passed")
         wait((root / "id").exists)
         (root / "finish").touch()
         wait(lambda: len(rows()) == 2)
@@ -103,6 +133,46 @@ def check(binary, root):
             wait(lambda: out.stat().st_size >= len(expected))
             assert out.read_bytes() == expected
         print("UTF-8 prompt, raw text and large PTY write passed")
+
+        cmd = shlex.join([sys.executable, str(Path(__file__).resolve()), "dialog"])
+        run("agent", "spawn", "ask", "--new-window", "--", "exec " + cmd)
+
+        def question():
+            current = rows("--session", "ask", "--blocked")
+            return current[0]["question_id"] if current else None
+
+        wait(question)
+        first = question()
+        # The deliberately dead sockets above are still present. A
+        # partial inventory can show an actionable row on a healthy peer.
+        snapshot = subprocess.run([binary, "agent", "list", "--all-servers", "--blocked", "--json"],
+                                  cwd=root, env=env, capture_output=True, timeout=10)
+        assert snapshot.returncode == 1 and b"unreachable" in snapshot.stderr, snapshot
+        pending = json.loads(snapshot.stdout)
+        assert len(pending) == 1 and pending[0]["question_id"] == first, pending
+        target = pending[0]
+        assert target["server"] == "left" and target["session"] == "ask", target
+        address = f":{target['id']}"
+        args = [binary, "-L", target["server"], "agent", "answer", address, "1", "--question"]
+        clients = [subprocess.Popen([*args, first], cwd=root, env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                   for _ in range(2)]
+        results = [p.communicate(timeout=5) for p in clients]
+        assert sorted(p.returncode for p in clients) == [0, 3], results
+        answers = root / "answers"
+        wait(lambda: answers.read_bytes() == b"1")
+        (root / "dismiss").touch()
+        wait(lambda: question() is None)
+        (root / "repeat").touch()
+        wait(question)
+        again = question()
+        assert again != first
+        stale = subprocess.run([*args, first], cwd=root, env=env, timeout=5, capture_output=True)
+        assert stale.returncode == 3, stale
+        run("agent", "answer", address, "2", "--question", again, server=target["server"])
+        wait(lambda: answers.stat().st_size >= 2)
+        assert answers.read_bytes() == b"12"
+        print("Racing answers and a repeated identical question passed")
     finally:
         for server in ("left", "right"):
             run("stop-server", server=server, success=False)
@@ -111,6 +181,8 @@ def check(binary, root):
 if __name__ == "__main__":
     if sys.argv[1] == "child":
         child()
+    elif sys.argv[1] == "dialog":
+        dialog()
     else:
         with tempfile.TemporaryDirectory(prefix="atty-", dir="/tmp") as directory:
             check(str(Path(sys.argv[1]).resolve()), Path(directory))

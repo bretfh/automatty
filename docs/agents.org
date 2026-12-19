@@ -1,5 +1,14 @@
 #+TITLE: Driving panes
 
+** Discover the interface
+
+Run =atty help --json= to read the built-in reference without starting a
+server. For a smaller response, run =atty help review --json=. Follow a
+name in =related= with another query such as =atty help show-queue --json=.
+Treat =example= as documentation. An example can start work if executed.
+A setting's =default= describes the build. Use =atty -L lab help init= to
+inspect the running server named =lab=.
+
 ** Pick a target
 
 =atty agent list= returns every pane across every window and session of
@@ -29,6 +38,9 @@ server start, since a new server can reuse an id.
 
 | JSON field | What it tells you |
 |------------+-------------------|
+| =generation= | On =test-ui=, a fresh identifier for each daemon instance |
+| =identity_source= | On =test-ui=, foreground, command, title, ambiguous or null |
+| =question_id= | On =test-ui=, an opaque ID for the current observed blocking dialog, otherwise null |
 | =state= | Current estimate, including =unknown= |
 | =state_source= | =reader= for a matched screen, =signal= for a program report, =activity= for motion or quiet, =settling= or =unrecognized= when uncertain |
 | =known= | A reader exists or the program has supplied a signal at some point |
@@ -61,7 +73,134 @@ through a trusted connection in a private directory.
 a flat array, including =[]= when no rows match. If a socket fails to reply,
 successful rows go to stdout, the failed name goes to stderr, and the command
 exits 1. Check the exit status before treating an empty list as all clear.
-The requests are sequential and each server supplies its own snapshot.
+Each server supplies its own snapshot. The =test-ui= client overlaps up
+to four socket requests and prints results in name order. The CLI waits
+for replies or timeouts before printing. A server restart changes
+=generation=. Use =(server, generation, id)= when caching rows.
+
+*** Open a pane from another daemon on test-ui
+
+[[file:images/servers.png]]
+
+This capture shows the two local daemons in =make demo-aws=. The
+approval panes run scripted programs. From Desk use the Servers menu or
+=C-b S=. This detaches the client into the directory. Programs in the
+original session continue running.
+
+=atty servers --waiting= or =w= in the directory collects blocked panes
+from fresh snapshots across endpoints, ordered by waiting time. Check
+the online count for missing servers. Open a row to review on its owner.
+The directory only previews options. With Desk on the target, the server
+opens live Review for a still-blocked target. Other panes open directly.
+A question can change between polling and attaching. Check the live
+question before confirming. Use matching test-ui builds for this feature.
+
+=atty servers= discovers local sockets and accepts repeated =--ssh= and
+=--socket= options. Give each endpoint a unique label. Use a trusted SSH
+host that already supports noninteractive login and Unix socket forwarding.
+The remote path belongs to the remote account. Run a compatible Automatty
+server there first. A local path can point to an existing tunnel.
+
+#+begin_src sh
+atty servers --ssh build buildbox /run/user/1000/atty/default
+atty servers --socket lab /path/to/an/existing/socket
+atty servers --file servers.sexp
+#+end_src
+
+To connect from Desk, put the file in =$XDG_CONFIG_HOME/atty/servers.sexp=
+(default =~/.config/atty/servers.sexp=). Press =f= in the directory to
+connect those endpoints explicitly. The command-line =--file= form loads
+them on entry. A file contains one list of declarations. The client reads it as data.
+
+#+begin_src lisp
+((:ssh "build" "buildbox" "/run/user/1000/atty/default")
+ (:socket "lab" "/path/to/an/existing/socket"))
+#+end_src
+
+- Move with arrows, =j= or =k=, or the wheel. Return or a click opens the
+  selected pane. Detach with the normal prefix and =d= to come back.
+- In the directory, =d= pauses polling and closes that client's SSH
+  forward. Press =d= again to reconnect. =r= scans for new local daemons
+  and requests fresh inventories. =q= closes the directory and its tunnels.
+  These controls leave remote jobs and externally owned tunnels running.
+- Up to four requests run concurrently. A failed request retains the last
+  rows as stale. The age is seconds since the last good reply. Stale rows
+  cannot attach. The daemon checks its generation and the pane ID in the
+  same request. Both ends need a build supporting =:visit=.
+- The directory uses private client-owned forwarding paths. Other CLI
+  processes do not discover those forwards in =--all-servers=.
+
+** Answer the question you reviewed on test-ui
+
+Read =agent list --blocked --json=. Show the person deciding the subject,
+details and available options. Keep the server, generation, pane ID and
+=question_id= from that same row. For an approved choice, pass the
+original question ID back with the pane ID.
+
+#+begin_src sh
+atty -L "$server" agent answer ":$pane_id" "$choice" --question "$question_id"
+#+end_src
+
+A mismatch, a second answer to an already claimed question or an
+unavailable choice returns status 3. Refresh and review the new question
+before making another decision. A successful write means the pane
+accepted input. Check the following turn for the program's response.
+An omitted =--question= retains the immediate CLI behavior and cannot
+guard a decision taken from an older snapshot.
+
+The pane owner serializes the check and write. The ID follows a dialog
+across a highlight move. Observing it disappear and return creates
+a new ID, even with identical wording. A terminal alone cannot distinguish
+two identical dialogs if it never observes a transition between them.
+Direct PTY input and =send-keys= bypass this protocol.
+
+** Adapt a reader to a new version
+
+Start with =atty agent explain= on the live pane. Check the process,
+the detected version and the matching screen before editing rules.
+If the command resolves to a loader or wrapper, changing a footer
+pattern may have no effect.
+
+A reader is data. The [[file:../src/agent/reader.lisp][reader parser]] disables read-time evaluation
+and validates the available widgets, meanings and actions. The server
+loads =init.lisp= as executable Common Lisp separately.
+
+1. Find the closest version under =readers/AGENT/VERSION/=.
+   [[file:../readers/codex/0.177.1/reader.lisp][Codex]] shows a small reader. [[file:../readers/claude-code/2.1.278/reader.lisp][Claude Code]] shows named actions.
+2. Put the new definition in its own version directory. Use =:from= to
+   inherit an earlier version of the same agent. A new screen ID takes
+   priority over inherited entries. A repeated ID replaces the parent's
+   rules for that ID. Compare the [[file:../readers/cursor-agent/2026.06.19-20-24-33-653a7fb/reader.lisp][first Cursor reader]] with its
+   [[file:../readers/cursor-agent/2026.09.18-9a7762b/reader.lisp][successor]].
+3. On =test-ui=, test the proposed file before installing it with
+   =./atty readers check RECORDING-DIR FILE=. The checker compares the
+   installed and inherited readers, expected screens and available
+   actions. It shows a masked grid at the first mismatch. It hides
+   submitted text, but other recorded key bytes can still be sensitive.
+   Keep diagnostic output private until reviewed.
+4. Rebuild with =make atty= so the local binary includes the change.
+   Check =./atty readers list=. Add a sanitized =corpus.bytes= and
+   =expect.lisp= with geometry, byte offsets and expected observations.
+   Include a near miss, such as ordinary output quoting a question.
+5. Run =./atty readers verify= from the checkout. Check the reported
+   version and any skipped steps. A nearby reader can pass replay.
+   Verify the live program separately. Update the distribution index
+   with =./atty readers index= when adding a catalog entry.
+
+The [[file:../src/mux/readers.lisp][recorder]] can launch a known program and send the actions in its
+scenario. Inspect the scenario first. It can submit prompts, answer
+dialogs and cause external actions. Use an isolated disposable workspace
+with explicit authorization and review captures for secrets before sharing.
+Offline verification only replays captured bytes.
+
+=atty readers update= fetches the index and reader definitions from the
+project's main branch by default. =ATTY_READERS_URL= selects another
+catalog base. On =test-ui= a refused definition rejects the batch.
+Running servers recheck their panes after loading definitions. Use
+=atty -L lab readers rollback= for one level of undo on server =lab=.
+Updates across multiple servers are independent. Check each response. This operation changes in-memory readers.
+Rebuild or install a release containing the change to carry it across
+a fresh start.
 
 ** Follow the code
 
@@ -71,3 +210,22 @@ The requests are sequential and each server supplies its own snapshot.
 - [[file:../src/mux/server/updates.lisp][pane-rows]] supplies the [[file:../src/mux/overlays/panes.lisp][switchboard]], the socket and [[file:../src/mux/agents.lisp][agent list]].
   [[file:../src/mux/client/cli.lisp][The client]] combines multiple replies and preserves their origins.
 - [[file:../src/mux/server/actions.lisp][Actions]] check the current screen and dispatch input to the pane owner.
+
+** Reader coverage on test-ui
+
+Qwen Code 0.14.5 was captured in an isolated home at 100 × 35. Its corpus
+joins two launches with a terminal reset. The first shows the sign-in
+picker. The second shows an idle prompt and a locally disconnected
+request in progress. No credentials or successful model call were required.
+A separate unit test checks the retry footer. The sign-in reader offers
+no approval action.
+
+A =:programs= entry starting with a slash matches a suffix of the executable
+or script path. This distinguishes =/qwen-code/cli.js= from other Node
+entry points named =cli.js=. On Linux an identical Node parent and direct
+child count as one launch. Pipeline peers remain distinct.
+
+Gemini CLI and OpenCode have provisional rules tested on hand-written
+lines. Gemini recognizes a cancel hint and an empty input prompt. OpenCode
+recognizes an interrupt hint. Neither has a versioned recording or an
+approval mapping. Check the live pane before relying on these observations.

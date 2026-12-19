@@ -1,0 +1,203 @@
+#+TITLE: Install and build Automatty
+
+[[file:../README.org][Automatty]] · [[file:guide.org][User guide]] · [[file:verification.org][Verification]]
+
+** Installing atty
+
+Download the archive for your machine from [[https://github.com/bretfh/automatty/releases/tag/v0.1.7][GitHub releases]].
+These download commands target [[file:releases/v0.1.7.md][v0.1.7]], including =defserver=, =:id= and
+=agent list --all-servers=. Check the migration notes if upgrading from v0.1.6.
+
+| Platform | Archive suffix |
+|----------+----------------|
+| Linux x86-64, glibc | =linux-x86_64.tar.gz= |
+| Linux ARM64, glibc | =linux-aarch64.tar.gz= |
+| macOS Apple silicon | =darwin-arm64.tar.gz= |
+| macOS Intel | =darwin-x86_64.tar.gz= |
+| macOS Apple silicon app, macOS 14+ | =darwin-arm64-app.zip= |
+
+In an empty directory, set =platform= to the matching CLI suffix without
+=.tar.gz=. This example checks the Linux x86-64 download before unpacking.
+
+#+begin_src sh
+set -eu
+tag=v0.1.7
+platform=linux-x86_64
+asset="atty-$tag-$platform.tar.gz"
+base="https://github.com/bretfh/automatty/releases/download/$tag"
+curl -fLSsO "$base/$asset"
+curl -fLSsO "$base/SHA256SUMS"
+awk -v name="$asset" '$2 == name {print}' SHA256SUMS > selected.sha256
+test -s selected.sha256
+if command -v sha256sum >/dev/null; then
+  sha256sum -c selected.sha256
+else
+  shasum -a 256 -c selected.sha256
+fi
+tar xzf "$asset"
+./atty version
+#+end_src
+
+Each tarball contains one executable with the SBCL runtime embedded. Put
+=atty= on PATH. On Apple silicon =atty gui= opens its own window. The app
+zip contains =Atty.app= with the same executable in =Contents/MacOS/atty=.
+On Guix, use the source build below when a generic Linux binary cannot
+find its dynamic loader.
+
+*** Build from source
+
+On Guix, run =make atty= from the checkout or install the channel package
+with =guix install atty= after adding this repository as a channel.
+Elsewhere use SBCL, Make, curl and tar. The release workflow pins SBCL
+2.6.8. You can use an installed SBCL or run =make sbcl= and prepend the
+directory printed by =make -s sbcl-bin= to PATH.
+
+#+begin_src sh
+make FOREIGN=1 deps
+make FOREIGN=1 install PREFIX="$HOME/.local"
+#+end_src
+
+*** Experimental Miser multiplexer on Linux x86-64
+
+Use a sibling checkout of Miser with a built =build/miser.mir= world.
+The tested revision was =bd780c8=. Override =MISER_ROOT= for another path.
+The Guix target builds a separate VM from that source with GCC, libffi and
+Automatty's Unix bindings. It loads the CL-PPCRE sources, terminal library,
+client, server and workspace definitions into one saved executable.
+
+#+begin_src sh
+make miser-atty
+dist/miser-dev/atty-miser version
+dist/miser-dev/atty-miser -L experiment work
+make test-miser-atty
+#+end_src
+
+=MISER_DIR= selects the build directory and =MISER_OUT= the executable.
+For =FOREIGN=1= provide GCC, pkg-config, libffi development files and
+=PPCRE=/path/to/cl-ppcre= pointing at the sources. The executable still
+requires the system libraries it was linked against. The Guix build
+therefore depends on its store paths. Use a distinct server name when
+trying the preview. Rebuild to update it. Published archives, the Mac
+app and the sampling profiler still use SBCL.
+
+*** Pick a runtime per server on test-ui
+
+SBCL is the release build on Linux and macOS. Guix can build it from
+the checkout. The optional Linux Miser build uses less memory in our
+[[file:verification.org][local measurements]]. It costs more CPU under load. A client built with
+either implementation can attach to a compatible daemon running the other.
+
+The executable that starts the daemon selects its runtime. Connecting
+to an existing server leaves its runtime alone. To try both, use two
+new server names. These commands assume both builds from this checkout.
+
+#+begin_src sh
+./atty -L interactive agent spawn ops --name console -- sh
+dist/miser-dev/atty-miser -L compact agent spawn ops --name monitor -- sh
+./atty -L compact version
+./atty servers
+#+end_src
+
+To change a running server, invoke =restart-server= from the destination
+binary. This interrupts every attached client on that server. Test the
+handoff on a disposable workspace first. Keep both executables available
+and use the same user, runtime directory, configuration and source revision.
+
+#+begin_src sh
+./atty -L compact restart-server
+./atty -L compact version
+dist/miser-dev/atty-miser -L compact restart-server
+./atty -L compact version
+#+end_src
+
+The Linux handoff test covers detached shells and unfinished input in
+both directions. It does not guarantee that arbitrary Lisp extensions
+or live attached clients survive a runtime change. A machine short on
+disk can install only the chosen executable and its dependencies.
+
+*** Smaller Linux servers on test-ui
+
+For a new named server, try the opt-in memory setting.
+
+#+begin_src sh
+ATTY_SMALL_PAGES=1 atty -L compact work
+#+end_src
+
+On SBCL it requests small pages for future allocations on Linux and reduces the
+SBCL allocation interval between collections from 64 to 16 MiB. Linux
+passes the transparent huge page setting to processes started in panes.
+Consider this when running databases, compilers or other memory-intensive
+programs. The setting leaves system defaults and existing servers alone.
+Start a new server without the variable to use the regular settings.
+See [[file:verification.org][the measured memory and latency tradeoffs]].
+
+*** Staying current
+
+The =test-ui= client checks the latest published GitHub release.
+A push to a branch does not trigger an update. Use Git separately to
+check whether your source checkout has fallen behind.
+
+#+begin_src sh
+atty version
+atty update --check --json
+git fetch origin main
+git rev-list --left-right --count HEAD...origin/main  # local-only, upstream-only commits
+#+end_src
+
+=--check= never installs anything. It exits 0 for =current= or =ahead=,
+1 for =available= and 2 for =unknown= or =invalid=, including an unreachable
+release feed. A checkout built after the current tag counts as ahead.
+For automation, read the JSON fields =current=, =latest= and =status=.
+A build without a comparable version cannot self-update. These checks
+and exit codes apply to this branch. The v0.1.7 updater can replace a
+development build with an older published version.
+
+On SBCL, =atty update= installs a newer release into a writable standalone
+executable after verifying the archive checksum. For managed installations,
+use the package manager. Rebuild the Miser preview with =make miser-atty=.
+The selected server can hand off live terminals to the new build. Check
+each named server separately with =atty -L ops version= and run
+=atty -L ops restart-server= from the new binary when ready. Update each
+remote host there. Opening an SSH forward does not update the remote host.
+
+The server checks about a minute after startup and then daily. Each newer
+tag can notify the next client that attaches. The background check only
+fetches release metadata. Disable it with =(configure :check-for-updates nil)=.
+Reader definitions have their own channel. =atty readers update= loads the
+catalog from the repository's main branch into running local servers.
+
+** Building and testing the checkout
+
+#+begin_src sh
+make test                     # SBCL suite, including libatty
+make test-term                # libatty tests with FiveAM
+make test-agents              # real servers, window changes and UTF-8 input
+make -s test-terminals        # Guix, real emulators and a private X display
+make test-servers             # interactive directory and live restart
+make test-recovery            # offline reference, release checks and recovery
+make test-ssh                 # real OpenSSH on loopback
+make test-guests              # two Linux VMs on x86-64 Guix System with KVM
+make test-miser               # libatty on Miser
+make miser-replay             # standalone PTY capture viewer, built by Miser
+make run CMD='top -b -n 1'    # run a command on a pty, print the screen libatty drew
+make atty                     # the binary, in this directory
+make release                  # local platform only, writes dist/
+#+end_src
+
+[[file:../.github/workflows/ci.yml][CI]] tests Linux and macOS on pushes and pull requests. Successful
+=main= builds have downloadable CLI archives in the workflow run.
+A =v*= tag runs [[file:../.github/workflows/release.yml][Release]] for all four targets and publishes the archives,
+Apple silicon app and =SHA256SUMS=. The Linux Miser preview builds separately from source. See [[file:verification.org][verification]] for test
+requirements and the exact host coverage.
+
+On Guix, =manifest.scm= lists the build dependencies. On other systems,
+=ocicl.csv= pins the Lisp systems. Run the following from the checkout
+to fetch them into =ocicl/= with curl and tar, then build and test.
+
+#+begin_src sh
+make FOREIGN=1 deps
+make FOREIGN=1 atty test
+#+end_src
+
+Both build paths run SBCL without your personal init file. You only
+need the ocicl program to change the pinned dependencies.

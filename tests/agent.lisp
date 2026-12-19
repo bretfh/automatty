@@ -300,9 +300,9 @@
                "(other :programs (\"other\") :versions (\"1.0\") :screens ((:idle :widget :prompt-input :means :idle)))"
                "(broken :programs #.(error \"ran\") :screens ())"
                "(broken :programs (\"b\") :screens ((:x :widget :telepathy :means :idle)))"
-               "(unfinished :programs ("))
+               "17" "(other :versions 1)" "(unfinished :programs ("))
       (is (equal '("other 1.0" "other 1.1") loaded))
-      (is (= 3 (length refused)) "~S" refused)
+      (is (= 5 (length refused)) "~S" refused)
       (is (null (agent:reader-named "broken"))))))
 
 (test a-choice-inside-a-box-is-read-inside-the-box
@@ -448,3 +448,66 @@
     (is (equal "atty" (mux::pane-kind pane)))
     (agent:agent-become (mux:pane-agent pane) :title "✳ Claude Code")
     (is (equal "claude-code" (mux::pane-kind pane)))))
+
+(test the-live-job-wins-over-a-title-or-the-launch-command
+  (let ((a (agent:make-agent :title "Claude Code" :command "claude"
+                             :programs '("sh" "codex") :paths '("/opt/codex-0.177.1/sh" "/bin/codex"))))
+    (is (equal "codex" (agent:agent-kind a)))
+    (is-false (agent:agent-verified a))
+    (is (eq :foreground (agent:agent-identity-source a)))
+    (agent:agent-hear a :blocked)
+    (agent:agent-become a :programs '("bash") :title "Claude Code" :command "claude" :job-changed t)
+    (is-false (agent:agent-known-p a))
+    (is-false (agent:agent-heard a))
+    (agent:agent-become a :programs '("codex" "claude"))
+    (agent:agent-look a (screen-of '("› prompt" "? for shortcuts")) 42 t)
+    (is (eq :ambiguous (agent:agent-identity-source a)))
+    (is (eq :unknown (agent:agent-state a))))
+  (let ((a (agent:make-agent :programs '("claude")
+                             :paths '("/gnu/store/abc-claude-code-2.1.346/libexec/claude-code/claude"))))
+    (is (equal "2.1.346" (agent:agent-version a)))
+    (is-false (agent:agent-verified a))))
+
+(test codex-compact-prompt-needs-its-own-footer
+  (let ((reader (agent:reader-named "codex")))
+    (flet ((seen (&rest lines) (getf (agent:observe reader (screen-of lines)) :means)))
+      (is (eq :idle (seen "› Ask Codex to do anything" "" "  GPT high · /tmp" "  ← for agents · ? for shortcuts")))
+      (is (eq :working (seen "• Working (1s • esc to interrupt)" "› " "? for shortcuts")))
+      (is-false (seen "› quoted prompt"))
+      (is-false (seen "hello" "? for shortcuts"))
+      (is-false (seen "› prompt" "? for shortcuts" "transcript continues")))))
+
+(test identical-questions-in-one-turn-have-distinct-occurrences
+  (with-probe
+    (let ((a (agent:make-agent :command "probe")))
+      (agent:agent-look a (screen-of +probe-asking+) 1 t)
+      (let ((id (agent:agent-question-id a)))
+        (is-true id)
+        (agent:agent-look a (screen-of +probe-asking+) 2 t)
+        (is (equal id (agent:agent-question-id a)))
+        (agent:agent-look a (screen-of +probe-idle+) 3 t)
+        (is-false (agent:agent-question-id a))
+        (agent:agent-look a (screen-of +probe-asking+) 4 t)
+        (is-true (agent:agent-question-id a))
+        (is-false (equal id (agent:agent-question-id a)))))))
+
+(test a-script-reader-requires-the-package-path
+  (let* ((path "/gnu/store/example-qwen-code-0.14.5/share/qwen-code/cli.js")
+         (a (agent:make-agent :programs (list path) :paths (list path))))
+    (is (equal "qwen" (agent:agent-kind a)))
+    (is-true (agent:agent-verified a))
+    (dolist (other '("/tmp/cli.js" "/tmp/notqwen-code/cli.js" "echo /share/qwen-code/cli.js"))
+      (is-false (agent:agent-known-p (agent:make-agent :programs (list other)))))))
+
+(test provisional-readers-only-report-the-tested-cues
+  (dolist (sample '(("opencode" "  esc to interrupt" :working)
+                    ("gemini" "  Thinking (esc to cancel)" :working)
+                    ("gemini" "> Type your message or @path/to/file" :idle)
+                    ("qwen" "  ✕ [API Error: Connection error.] (Press Ctrl+Y to retry)" :blocked)))
+    (destructuring-bind (name line state) sample
+      (let* ((a (agent:make-agent :programs (list name)))
+             (reader (agent:agent-reader a)))
+        (is (equal name (agent:agent-kind a)))
+        (is-false (agent:agent-verified a))
+        (is (eq state (getf (agent::observe reader (screen-of (list line))) :means)))
+        (is-false (agent::observe reader (screen-of '("ordinary output"))))))))

@@ -13,8 +13,12 @@
 
 (defclass agent ()
   ((reader :initform nil :accessor agent-reader)
+   (identity-source :initform nil :accessor agent-identity-source)
    (version :initform nil :accessor agent-version)
    (verified :initform nil :accessor agent-verified)
+   ;; Published together so a watcher cannot pair new choices with an old ID.
+   (question :initform nil :accessor agent-question)
+   (answered :initform nil :accessor agent-answered)
    (observation :initform nil :accessor agent-observation)
    (lines :initform nil :accessor agent-lines)
    (looked :initform nil :accessor agent-looked)
@@ -44,23 +48,31 @@
 (defun agent-submits-typed-p (agent)
   (and (agent-reader agent) (eq :typed (reader-submit (agent-reader agent)))))
 
-(defun agent-become (agent &key title command programs paths)
-  (let* ((known (reader-for :title title :command command :programs programs))
-         (version (and known (version-from known paths)))
-         (exact (and version (reader-for-version (reader-name known) version)))
-         (reader (or exact (and known version (nearest-reader (reader-name known) version)) known)))
-    (unless (eq reader (agent-reader agent))
-      (setf (agent-reader agent) reader
-            (agent-observation agent) nil
-            (agent-looked agent) nil
-            (agent-state agent) :unknown
-            (agent-reason agent) nil
-            (agent-quiet-since agent) nil
-            (agent-still-since agent) nil
-            (agent-heard agent) nil))
-    (setf (agent-version agent) version
-          (agent-verified agent) (and exact t))
-    agent))
+(defun agent-become (agent &key title command programs paths job-changed)
+  (multiple-value-bind (known source index)
+      (reader-for :title title :command command :programs programs)
+    (let* ((version (and known index (version-from known (list (nth index paths)))))
+           (exact (and version (reader-for-version (reader-name known) version)))
+           (reader (or exact (and known version (nearest-reader (reader-name known) version)) known)))
+      (when (or job-changed (not (eq reader (agent-reader agent))))
+        (setf (agent-reader agent) reader
+              (agent-question agent) nil
+              (agent-answered agent) nil
+              (agent-observation agent) nil
+              (agent-looked agent) nil
+              (agent-state agent) :unknown
+              (agent-reason agent) nil
+              (agent-quiet-since agent) nil
+              (agent-still-since agent) nil
+              (agent-prompted-at agent) nil
+              (agent-in-turn agent) nil
+              (agent-idle-since agent) nil
+              (agent-heard agent) nil
+              (agent-told agent) nil))
+      (setf (agent-version agent) version
+            (agent-identity-source agent) source
+            (agent-verified agent) (and exact t))
+      agent)))
 
 (defun make-agent (&key title command programs paths)
   (agent-become (make-instance 'agent) :title title :command command
@@ -189,6 +201,26 @@
       ((not (eq state :idle))
        (setf (agent-idle-since agent) nil)))))
 
+(defun agent-question-id (agent)
+  (car (agent-question agent)))
+
+(declaim (ftype (function (t) t) asks-of))
+
+(defun publish-question (agent state reason before)
+  ;; A new observed occurrence gets a fresh ID even when the same question
+  ;; returns in the same turn. Cursor movement alone preserves the claim.
+  (cond
+    ((not (eq state :blocked)) (setf (agent-question agent) nil))
+    ((or (null (agent-question agent))
+         (not (every (lambda (key) (equal (getf before key) (getf reason key)))
+                     '(:screen :question :subject :options :details :text))))
+     (setf (agent-question agent)
+           (cons (format nil "~32,'0X" (random (ash 1 128) (make-random-state t)))
+                 (asks-of reason))
+           (agent-answered agent) nil))
+    ((not (equal before reason))
+     (setf (agent-question agent) (cons (agent-question-id agent) (asks-of reason))))))
+
 (defun agent-look (agent term now moved)
   (setf (agent-moved agent) moved)
   (when (or moved (null (agent-lines agent)))
@@ -202,13 +234,15 @@
         (was-reason (agent-reason agent))
         (was-events (length (agent-events agent))))
     (multiple-value-bind (state reason said)
-        (if (agent-reader agent)
-            (look-with-reader agent term now moved)
-            (look-without-reader agent now moved))
+        (cond ((eq :ambiguous (agent-identity-source agent))
+               (values :unknown '(:ambiguous) :ambiguous))
+              ((agent-reader agent) (look-with-reader agent term now moved))
+              (t (look-without-reader agent now moved)))
       (unless (and (eq state (agent-state agent)) (agent-since agent))
         (became agent now state))
       (setf (agent-state agent) state
             (agent-reason agent) reason)
+      (publish-question agent state reason was-reason)
       (keep-turns agent was now)
       (traced agent now moved said state))
     (or (not (eq was (agent-state agent)))

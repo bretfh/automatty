@@ -279,23 +279,45 @@ paste itself makes before the program has started on it."
                   (format t "~&~(~A~)~%" state)
                   (sb-ext:quit :unix-status 1))))))))
 
+(defun inventory-replies (paths)
+  "Overlap daemon deadlines without spawning an unbounded number of threads.
+Only the caller renders the results, in the original socket order."
+  (let* ((files (coerce paths 'vector))
+         (n (length files))
+         (replies (make-array n :initial-element nil))
+         (cursor (list 0)))
+    (flet ((worker ()
+             (loop for i = (sb-ext:atomic-incf (car cursor))
+                   while (< i n)
+                   do (setf (aref replies i)
+                            (find :panes (request (namestring (aref files i)) '((:panes))
+                                                 :done (lambda (f) (eq :panes (first f))))
+                                  :key #'first)))))
+      (let ((threads (loop repeat (max 0 (min 3 (1- n)))
+                           collect (sb-thread:make-thread #'worker :name "atty inventory"))))
+        (unwind-protect (worker)
+          (mapc #'sb-thread:join-thread threads))))
+    replies))
+
+(defun inventory-paths ()
+  (sort (remove-if-not
+         (lambda (path)
+           (ignore-errors
+             (sb-posix:s-issock (sb-posix:stat-mode (sb-posix:lstat (namestring path))))))
+         (directory (merge-pathnames "*" (socket-directory)) :resolve-symlinks nil))
+        #'string< :key #'file-namestring))
+
 (defun list-server-panes (args)
   "Query existing sockets only. A failed server must not look empty."
-  (let ((rows nil) (failed nil))
-    (dolist (path (sort (directory (merge-pathnames "*" (socket-directory))
-                                   :resolve-symlinks nil)
-                        #'string< :key #'file-namestring))
-      (let ((name (file-namestring path))
-            (file (namestring path)))
-        (when (ignore-errors (sb-posix:s-issock (sb-posix:stat-mode (sb-posix:lstat file))))
-          (let ((reply (find :panes (request file '((:panes))
-                                              :done (lambda (f) (eq :panes (first f))))
-                             :key #'first)))
-            (if reply
-                (dolist (row (second reply)) (push (list* :server name row) rows))
-                (progn
-                  (format *error-output* "~&atty: no inventory from ~A~%" name)
-                  (setf failed t)))))))
+  (let* ((paths (inventory-paths))
+         (rows nil) (failed nil))
+    (loop for path in paths for reply across (inventory-replies paths)
+          for name = (file-namestring path)
+          do (if reply
+                 (dolist (row (second reply)) (push (list* :server name row) rows))
+                 (progn
+                   (format *error-output* "~&atty: no inventory from ~A~%" name)
+                   (setf failed t))))
     (print-agent-list (nreverse rows) args :qualified t)
     (when failed (finish-output) (sb-ext:quit :unix-status 1))))
 
@@ -345,6 +367,8 @@ the server that comes back is another build, this becomes it first."
 
 (defun report-exit-reason (name why)
   (case why
+    (:servers (servers-command nil))
+    (:attention (servers-command '("--waiting")))
     (:detached (format t "~&detached from ~A~%" name))
     (:done nil)
     (:restarting nil)

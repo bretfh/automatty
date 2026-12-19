@@ -93,8 +93,8 @@
       (setf (navigator-laid nav)
             (draw-overlay-tree
              (overlay-tree
-              :title "Panes · Preview" :path (atty/ui:label (if row (row-path row) "Sessions") :face :quiet)
-              :right (unless +desk+ (keycap "w" "Switchboard" :runs "navigator board"))
+              :title "Switch pane" :path (atty/ui:label (if row (row-path row) "Sessions") :face :quiet)
+              :right (keycap "w" "All windows" :runs "navigator board")
               :body (atty/ui:row :align :stretch :expand 1 :spacing 0
                                  rail (atty/ui:rule :upright t :face :card)
                                  (navigator-preview nav watcher row))
@@ -130,7 +130,8 @@ forward a click in a preview to the terminal underneath."
             ((or (< y (chrome-top *client* (watcher-rows *client*)))
                  (< x (chrome-left *client*)))
              (when (typep (region-at *client* x y) 'bar-button)
-               (leave-desk-views *client*)
+               (unless (typep (region-at *client* x y) 'desk-menu-tab)
+                 (leave-desk-views *client*))
                (handle-click *client* x y))
              t)))))
 

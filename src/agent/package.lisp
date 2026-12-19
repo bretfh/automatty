@@ -7,6 +7,9 @@
    #:agent
    #:make-agent
    #:agent-kind
+   #:agent-question
+   #:agent-question-id
+   #:agent-answered
    #:agent-asks
    #:asks-of
    #:agent-doing
@@ -23,6 +26,7 @@
    #:agent-state
    #:agent-reason
    #:agent-turn
+   #:agent-identity-source
    #:agent-version
    #:agent-verified
    #:agent-observation

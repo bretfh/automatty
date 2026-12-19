@@ -220,3 +220,21 @@ until the first quiet moment: a program that is asleep has not finished."
                      do (sleep 0.01))
                "the program went on after its terminal was closed")
       (ignore-errors (pty:pty-reap pid 1)))))
+
+(test wrapper-target-is-an-operand-not-an-arbitrary-argument
+  (let ((loader "/gnu/store/glibc/lib/ld-linux-x86-64.so.2"))
+    (is (equal "/pkg/claude"
+               (pty::process-target (list loader "--library-path" "/libs"
+                                         "--argv0" "alias" "/pkg/claude" "codex") loader)))
+    (is-false (pty::process-target (list loader "--unknown" "/pkg/claude") loader))
+    (is-false (pty::process-target '("bash" "-c" "codex") "/bin/bash"))
+    (is-false (pty::process-target '("cat" "/bin/codex") "/bin/cat"))
+    (is (equal "/bin/codex" (pty::process-target '("node" "/bin/codex") "/bin/node")))))
+
+(test only-a-node-child-relaunching-the-same-command-is-folded
+  (let* ((parent '(:pid 10 :words ("node" "/lib/qwen-code/cli.js") :path "/lib/qwen-code/cli.js"))
+         (child (list* :pid 11 :parent 10 (cddr parent))))
+    (is-true (pty::node-relaunch-p child parent))
+    (is-false (pty::node-relaunch-p (list* :parent 9 child) parent))
+    (is-false (pty::node-relaunch-p (list* :words '("node" "/lib/qwen-code/cli.js" "-m" "x") child)
+                                    parent))))

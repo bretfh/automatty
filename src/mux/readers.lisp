@@ -152,29 +152,99 @@
          (format say "~&~A ~A: no reader~%" name version)
          nil)
         (t
-         (let ((verdict (agent:replay reader expect octets)))
+         (let ((verdict (agent:replay reader expect octets))
+               (streamed (agent:replay reader expect octets :chunk-size 1)))
            (format say "~&~A ~A, read with ~A ~{~A~^ ~}~:[ (not its own)~;~]~%"
                    name version (agent:reader-name reader) (agent::reader-versions reader) exact)
            (dolist (row verdict)
              (format say "  ~(~12A~) ~(~A~)~{ ~S~}~%" (first row) (second row) (cddr row)))
-           (agent:verdict-passed-p verdict)))))))
+           (unless (equal verdict streamed)
+             (format say "  fragmented replay differs ~S~%" streamed))
+           (and (equal verdict streamed) (agent:verdict-passed-p verdict))))))))
+
+(defun masked-grid (term)
+  ;; Preserve layout only. Captured labels, paths and prompts can be private.
+  (loop for line in (agent:screen-lines term) for y from 1
+        unless (every (lambda (ch) (char= ch #\Space)) line)
+          do (format t "~3D |~A~%" y
+                     (map 'string (lambda (ch)
+                                    (if (find ch " │─╭╮╰╯›❯▶") ch #\·))
+                          line))))
+
+(defun check-candidate (dir file)
+  "Replay an isolated reader definition. Never publish it or launch an agent."
+  (multiple-value-bind (expect octets) (agent:load-corpus (uiop:ensure-directory-pathname dir))
+    (let* ((agent:*readers* agent:*readers*)
+           (info (cddr expect))
+           (name (getf info :agent))
+           (version (getf info :version))
+           (base (agent:nearest-reader name version))
+           (candidate (with-open-file (s file :external-format :utf-8)
+                        (agent:register-reader (agent:read-reader s))))
+           (first-error t))
+      (unless (equal name (agent:reader-name candidate))
+        (error "Recording for ~A cannot test ~A" name (agent:reader-name candidate)))
+      (format t "~A ~A  ~Dx~D  candidate ~{~A~^, ~}~%"
+              name version (getf info :width) (getf info :height)
+              (agent::reader-versions candidate))
+      (when base
+        (format t "baseline ~{~A~^, ~}  ~{~(~A~)~^ ~}~%"
+                (agent::reader-versions base)
+                (mapcar #'second (agent:replay base expect octets))))
+      (when (agent::reader-from candidate)
+        (let ((parent (agent:reader-for-version name (agent::reader-from candidate))))
+          (format t "inherited ~A  ~{~(~A~)~^ ~}~%" (agent::reader-from candidate)
+                  (mapcar #'second (agent:replay parent expect octets)))))
+      (flet ((report (row step term before seen)
+               (format t "~6D  ~(~A~)  observed ~(~A~) via ~(~A~)  ~(~A~)  offers ~{~(~A~)~^, ~}~%"
+                       (getf step :at) (first row) (getf seen :screen) (getf seen :widget)
+                       (second row) (and seen (agent:offered candidate seen)))
+               (when (and first-error (not (eq :pass (second row))))
+                 (setf first-error nil)
+                 (format t "First mismatch at byte ~D~%" (getf step :at))
+                 (when (getf step :sent)
+                   (if (eq :submit (first (getf step :via)))
+                       (format t "Submission text hidden~%")
+                       (flet ((bytes (chunks)
+                                (loop for s in chunks append
+                                      (coerce (sb-ext:string-to-octets s :external-format :utf-8)
+                                              'list))))
+                         (format t "Expected bytes ~S, candidate ~S~%"
+                                 (bytes (getf step :sent))
+                                 (bytes (agent:step-keys candidate before (getf step :via)))))))
+                 (masked-grid term))))
+        (let ((rows (agent:replay candidate expect octets :on-step #'report)))
+          (unless (equal rows (agent:replay candidate expect octets :chunk-size 1))
+            (error "Byte-at-a-time replay differs from whole steps"))
+          (and (some (lambda (row) (eq :pass (second row))) rows)
+               (agent:verdict-passed-p rows)))))))
 
 (defun readers-command (args)
   (let ((what (first args)))
     (cond
       ((or (null what) (string= what "list"))
        (dolist (reader agent:*readers*)
-         (format t "~&~A~{ ~A~}~%" (agent:reader-name reader) (agent::reader-versions reader))))
+         (format t "~&~A~{ ~A~}~%" (agent:reader-name reader)
+                 (or (agent::reader-versions reader) '("unverified")))))
+      ((string= what "check")
+       (unless (= 3 (length args)) (error "atty readers check <recording-dir> <reader.lisp>"))
+       (unless (check-candidate (second args) (third args)) (sb-ext:quit :unix-status 1)))
       ((string= what "index")
        (let ((dir (or (second args) "readers/")))
          (format t "~&~{~A~%~}" (agent:write-index dir))))
+      ((string= what "rollback")
+       (let ((answer (request (server-socket-path) '((:readers-rollback))
+                              :done (lambda (f) (eq :readers-restored (first f))))))
+         (unless (second (find :readers-restored answer :key #'first))
+           (error "No previous reader catalog on this server"))
+         (format t "Restored previous readers~%")))
       ((string= what "update") (update-readers))
       ((string= what "verify")
        (let ((dirs (corpus-dirs (or (second args) "readers/"))))
          (unless dirs (error "no corpora under ~A" (or (second args) "readers/")))
          (unless (every #'identity (mapcar #'verify-corpus dirs))
            (sb-ext:quit :unix-status 1))))
-      (t (error "atty readers list, index, update or verify; not ~A" what)))))
+      (t (error "atty readers list, check, index, update, rollback or verify; not ~A" what)))))
 
 (defun catalog-url ()
   (let ((said (sb-ext:posix-getenv "ATTY_READERS_URL")))
@@ -193,6 +263,8 @@
     (multiple-value-bind (loaded refused)
         (let ((agent:*readers* nil)) (agent:register-reader-texts texts))
       (dolist (why refused) (format *error-output* "~&atty: refused ~A~%" why))
+      (when (or refused (null loaded))
+        (error "Invalid or empty catalog, no running servers changed"))
       (format t "~&~D from ~A~{~%  ~A~}~%" (length loaded) base loaded)
       (dolist (path (remove-duplicates
                      (remove-if-not #'server-alive-p
@@ -202,6 +274,8 @@
         (let* ((said (request path (list (list :readers-load texts))
                             :done (lambda (f) (eq :readers-loaded (first f)))))
                (answer (find :readers-loaded said :key #'first)))
+          (when (or (null answer) (third answer))
+            (error "Reader activation failed for ~A ~S" (file-namestring path) (third answer)))
           (format t "~&~A ~:[did not answer~;loaded ~:*~D~]~%"
                   (file-namestring path) (and answer (length (second answer)))))))))
 

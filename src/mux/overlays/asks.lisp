@@ -5,6 +5,7 @@
 (defstruct (asks (:constructor %make-asks) (:conc-name asks-of-))
            (session "" :type string)
            (pane 0)
+           (question nil)
            (laid nil))
 
 (defun asks-pane (a)
@@ -15,8 +16,10 @@
 (defun asks-tree (a width)
   (multiple-value-bind (pane session) (asks-pane a)
     (let* ((agent (and pane (pane-agent pane)))
-           (asks (and agent (agent:agent-asks agent nil)))
+           (question (and agent (agent:agent-question agent)))
+           (asks (cdr question))
            (options (getf asks :options)))
+      (setf (asks-of-question a) (car question))
       (sheet :asks
              (atty/ui:row :spacing 0
                           (atty/ui:label " ▲ " :face :state-blocked-strong)
@@ -34,7 +37,7 @@
                    (atty/ui:label "")
                    (if options
                        (atty/ui:row :spacing 0 (atty/ui:label " ")
-                                    (option-buttons session pane options (- width 4)))
+                                    (option-buttons session pane options (- width 4) (car question)))
                        (atty/ui:label " nothing to answer here now" :face :quiet)))
              :hints (atty/ui:row :spacing 0
                                  (hint (format nil "1-~D" (max 1 (length options))) "answer")
@@ -85,7 +88,8 @@
              (when (and said (= 1 (length said)) (digit-char-p (char said 0))
                         (plusp (digit-char-p (char said 0))))
                (when (eq t (answer-pane (session-server (watcher-session watcher)) watcher
-                                        (asks-of-session a) (asks-of-pane a) (digit-char-p (char said 0))))
+                                        (asks-of-session a) (asks-of-pane a) (digit-char-p (char said 0))
+                                        nil (or (asks-of-question a) :expired)))
                  (pop-overlay watcher a))
                (setf (watcher-behind watcher) t)
                t)))

@@ -55,6 +55,11 @@ the one the pane it is running in belongs to, else the user's own."
   (namestring (merge-pathnames (format nil "~A.log" (server-file-name name "a server"))
                                (socket-directory))))
 
+(defun socket-present-p (path)
+  ;; A daemon can unlink its socket between the initial stat and truename
+  ;; inside PROBE-FILE, particularly while waiting for a restart.
+  (handler-case (probe-file path) (file-error () nil)))
+
 (defun probe-socket (path &optional (patience 3))
   "What a server at PATH says when knocked on, or nil when nothing answers.
 
@@ -62,7 +67,7 @@ Something listening is not the same as a server: one wedged on its way out
 still holds its socket, so a connection to it succeeds and then nothing ever
 comes back, and a client that took that for a living server would sit at a
 screen that never arrives."
-  (and (probe-file path)
+  (and (socket-present-p path)
        (handler-case
            (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream)))
              (sb-bsd-sockets:socket-connect socket path)
@@ -92,7 +97,7 @@ screen that never arrives."
   (and (probe-socket path patience) t))
 
 (defun socket-listening-p (path)
-  (and (probe-file path)
+  (and (socket-present-p path)
        (handler-case
            (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream)))
              (unwind-protect (progn (sb-bsd-sockets:socket-connect socket path) t)

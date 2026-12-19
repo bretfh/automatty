@@ -34,6 +34,9 @@
         (error "TIOCGWINSZ: ~A" (sb-int:strerror (sb-alien:get-errno)))))
     (values (sb-alien:deref size 0) (sb-alien:deref size 1))))
 
+#+miser
+(defun host-raw (fd) (sb-posix:raw fd))
+#-miser
 (defun host-raw (fd)
   "Put the terminal on FD into raw mode and answer what it was, for putting back.
 
@@ -65,7 +68,8 @@ echo, no signal characters, no translation in either direction."
 
 (defun host-put-back (fd was)
   (when was
-    (sb-posix:tcsetattr fd sb-posix:tcsaflush was)))
+    #+miser (sb-posix:restore fd was)
+    #-miser (sb-posix:tcsetattr fd sb-posix:tcsaflush was)))
 
 (defvar *resized* nil
   "Set by the SIGWINCH handler and read by the loop. A handler does this and
@@ -123,6 +127,7 @@ stop or a resize, so a wait with nothing else to wake it still ends."
 
 (declaim (ftype (function () t) drain-wake))
 (defun drain-wake ()
+  #+miser (sb-sys:dispatch-signals)
   (when *wake*
     (let ((octets (make-array 64 :element-type '(unsigned-byte 8))))
       (sb-sys:with-pinned-objects (octets)

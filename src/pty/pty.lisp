@@ -573,7 +573,9 @@ have it."
                     (read-line in nil))))
            (close (and line (position #\) line :from-end t)))
            (fields (and close (words-of (subseq line (1+ close))))))
-      (and (>= (length fields) 3) (parse-integer (third fields) :junk-allowed t))))
+      (when (>= (length fields) 3)
+        (values (parse-integer (third fields) :junk-allowed t)
+                (parse-integer (second fields) :junk-allowed t)))))
 
   ;; Panes poll independently. Share one short-lived census across owners,
   ;; including pipeline members. Recheck live membership before using a pid.
@@ -581,6 +583,8 @@ have it."
   (defvar *groups* nil)
   (defvar *groups-until* 0)
 
+  #+miser (defun scan-groups () (sb-posix:scan-groups))
+  #-miser
   (defun scan-groups ()
     (let ((groups (make-hash-table)))
       (dolist (path (directory "/proc/*/" :resolve-symlinks nil) groups)
@@ -607,13 +611,17 @@ have it."
       (if (and said (> (length said) 1)) (string-right-trim "/" said) said)))
 
   (defun command-line (pid)
-    (let ((octets (ignore-errors
-                   (with-open-file (in (format nil "/proc/~D/cmdline" pid)
-                                       :element-type '(unsigned-byte 8))
-                     (let ((room (make-array +arguments-room+
-                                             :element-type '(unsigned-byte 8))))
-                       (subseq room 0 (read-sequence room in)))))))
-      (and octets (nul-separated octets 0 (length octets) most-positive-fixnum)))))
+    ;; Most argv vectors fit in one small read. Keep the old upper bound
+    ;; without allocating 64 KiB per process on every foreground poll.
+    (ignore-errors
+      (with-open-file (in (format nil "/proc/~D/cmdline" pid)
+                          :element-type '(unsigned-byte 8))
+        (loop :with room := (make-array 512 :element-type '(unsigned-byte 8))
+              :for start := 0 :then end
+              :for end := (read-sequence room in :start start)
+              :when (or (< end (length room)) (= end +arguments-room+))
+                :return (nul-separated room 0 end most-positive-fixnum)
+              :do (setf room (adjust-array room (* 2 end))))))))
 
 #-(or darwin linux)
 (progn
@@ -643,11 +651,52 @@ have it."
         :for words := (process-words pid)
         :when words :collect (format nil "~{~A~^ ~}" words)))
 
+(defun process-target (words executable)
+  "Identify an explicit loader's operand without searching other arguments.
+Keep the original argv intact for restore. Unknown flags fail closed."
+  (when executable
+    (let ((base (subseq executable (1+ (or (position #\/ executable :from-end t) -1))))
+          (args (rest words)))
+      (cond
+        ((and (or (eql 0 (search "ld-linux" base)) (eql 0 (search "ld-musl-" base)))
+              (search ".so" base))
+         (loop :for arg := (pop args) :while arg
+               :do (cond ((member arg '("--library-path" "--preload" "--audit" "--argv0"
+                                        "--inhibit-rpath" "--glibc-hwcaps-mask"
+                                        "--glibc-hwcaps-prepend") :test #'string=)
+                          (pop args))
+                         ((string= arg "--inhibit-cache"))
+                         ((or (zerop (length arg)) (char= (char arg 0) #\-)) (return nil))
+                         (t (return arg)))))
+        ;; Only the script operand, never the contents of -c, -e or -m.
+        ((and (member base '("node" "nodejs" "bun" "python" "python3" "bash" "sh" "dash")
+                      :test #'string=)
+              (first args) (eql 0 (position #\/ (first args))))
+         (first args))))))
+
+(defun node-relaunch-p (child parent)
+  ;; Some Node CLIs relaunch the same script in a child with the same argv.
+  ;; Never coalesce peers in a pipeline, or two versions with a shared name.
+  (and parent (eql (getf child :parent) (getf parent :pid))
+       (equal (getf child :words) (getf parent :words))
+       (equal (getf child :path) (getf parent :path))
+       (equal (second (getf child :words)) (getf child :path))
+       (member (file-namestring (first (getf child :words))) '("node" "nodejs") :test #'equal)))
+
 (defun group-processes (group)
-  (loop :for pid :in (and group (group-members group))
-        :for words := (process-words pid)
-        :when words :collect (list :pid pid
-                                   :line (format nil "~{~A~^ ~}" words)
-                                   :words words
-                                   :path (process-path pid)
-                                   :directory (process-directory pid))))
+  (let ((processes
+          (loop :for pid :in (and group (group-members group))
+                :for words := (process-words pid)
+                :for executable := (and words (process-path pid))
+                :for target := (process-target words executable)
+                :when words :collect (list :pid pid
+                                           #+linux :parent #+linux (and target (nth-value 1 (group-of pid)))
+                                           :line (if target target (format nil "~{~A~^ ~}" words))
+                                           :words words
+                                           :path (or target executable)
+                                           :directory (process-directory pid)))))
+    (remove-if (lambda (p)
+                 (and (getf p :parent)
+                      (node-relaunch-p p (find (getf p :parent) processes
+                                                 :key (lambda (r) (getf r :pid))))))
+               processes)))

@@ -54,9 +54,9 @@ waits, and comes back. Answers how many sessions came back."
                         :done (lambda (f) (eq :restarting (first f)))))
            (by-itself (second (find :restarting said :key #'first))))
       (loop repeat 3000
-            while (probe-file path)
+            while (socket-present-p path)
             do (sleep 0.01)
-            finally (when (probe-file path)
+            finally (when (socket-present-p path)
                       (error "the server did not stop; ~A says why" (log-path))))
       ;; a server that is a program starts its successor itself, and it is
       ;; this atty when this is one; one in a lisp cannot, and this does
@@ -70,7 +70,7 @@ waits, and comes back. Answers how many sessions came back."
 (defun server-back-p (path)
   "Wait for the server at PATH to go and come back, as a restart does: first
 until its name is gone, then until it answers again. Answers whether it did."
-  (loop repeat 3000 while (probe-file path) do (sleep 0.01))
+  (loop repeat 3000 while (socket-present-p path) do (sleep 0.01))
   (loop repeat 6000
         until (server-alive-p path 1)
         do (sleep 0.01)
@@ -125,16 +125,21 @@ become: the same file, unchanged."
     path))
 
 (defun stop-server (path)
-  "Ask the server at PATH to go. Answers whether it went.
-
-The programs in it go with it, which is what stopping it means, so it is never
-something anything else does on your behalf."
-  (and (server-alive-p path)
-       (progn (request path '((:stop)) :patience 0)
-              (loop repeat 300
-                    while (server-alive-p path 1)
-                    do (sleep 0.01))
-              (not (server-alive-p path 1)))))
+  "Ask the selected server to stop and wait for its final save before reading the snapshot."
+  (when (server-alive-p path)
+    (let* ((name (file-namestring path))
+           (pid (server-pid-saved name)))
+      (request path '((:stop)) :patience 0)
+      (loop repeat 300 while (server-alive-p path 1) do (sleep 0.01))
+      (unless (server-alive-p path 1)
+        ;; SERVER-CLOSE unlinks the socket before saving. Only the original
+        ;; daemon's PID marker belongs to this stop, even if a new one starts.
+        (when pid
+          (loop repeat 1000
+                while (eql pid (server-pid-saved name)) do (sleep 0.01)
+                finally (when (eql pid (server-pid-saved name))
+                          (error "Server ~A stopped answering. Its final save is unconfirmed." name))))
+        t))))
 
 (defun serve-foreground (args)
   "atty serve [<name> [<command> [<rows> <cols>]]]: this user's server, in the

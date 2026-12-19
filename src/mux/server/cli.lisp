@@ -47,7 +47,7 @@ answered."
   "Which build the server at PATH is, when one answers: it says so when
 knocked. A server from before this said nothing, and is \"unknown\"."
   (let ((here (probe-socket path 1)))
-    (and here (or (fourth here) "unknown"))))
+    (when here (values (or (fourth here) "unknown") (fifth here)))))
 
 (defun platform-name ()
   "The system and the machine this build is for, said the way uname says
@@ -58,21 +58,19 @@ them, since that is how make names a release: darwin-arm64, linux-x86_64."
           #+x86-64 "x86_64" #-(or arm64 x86-64) (string-downcase (machine-type))))
 
 (defun print-version ()
-  "atty version: this build, the platform it is for, and the server's build
-when a server is running and is another."
+  "Show the local executable and the selected server, even at the same revision."
   (format t "~&atty ~A (~A, ~A ~A)~%"
           *version* (platform-name)
           (lisp-implementation-type) (lisp-implementation-version))
-  (let ((theirs (server-version (server-socket-path))))
-    (when (and theirs (not (equal theirs *version*)))
-      (format t "~&the server is ~A; atty restart-server starts it again from this build~%"
-              theirs))))
+  (multiple-value-bind (version runtime) (server-version (server-socket-path))
+    (when version
+      (format t "server ~A  ~A (~A)~%" (server-name) version (or runtime "runtime unknown")))))
 
 ;;; Commands a command line runs by name: each says what it has to say, and
 ;;; that is what the command line prints.
 
 (defcommand (list-sessions :group sessions) ()
-  "every session, its windows and panes, how many need you, who is attached"
+  "list sessions, windows, pane counts, waiting jobs and attached clients"
   (let* ((server (here-server))
          (rows (session-list server))
          (clients (encode-clients server (now-ms))))
@@ -94,7 +92,7 @@ when a server is running and is another."
             (format t "~&~12A another server; atty -L ~A list~%" name name))))))
 
 (defcommand (list-clients :group sessions) ()
-  "every terminal attached, where it is looking, and for how long"
+  "list connected clients, their current views and connection times"
   (let ((rows (encode-clients (here-server) (now-ms))))
     (if (null rows)
         (format t "~&nobody is attached~%")
@@ -108,7 +106,7 @@ when a server is running and is another."
                                      (if led (client-name led) following)))))))))
 
 (defcommand (list-events :group sessions) (&optional n)
-  "what happened lately across the server, newest first"
+  "list recent events on this server, newest first"
   (let* ((n (or (and n (parse-integer (princ-to-string n) :junk-allowed t)) 20))
          (events (encode-events (here-server) n (now-ms))))
     (if events
@@ -119,7 +117,7 @@ when a server is running and is another."
         (format t "~&nothing has happened yet~%"))))
 
 (defcommand (close-session :group sessions) (name)
-  "close the session called NAME and the programs in it"
+  "close the named session and stop its programs"
   (let* ((server (here-server))
          (it (session-named server name)))
     (unless it (error "nothing called ~A is running" name))
@@ -128,7 +126,7 @@ when a server is running and is another."
     (format t "~&stopped ~A~%" name)))
 
 (defcommand (save :group sessions) ()
-  "what every session holds, to disk, now"
+  "save all sessions to disk now"
   (let ((server (here-server)))
     (when (server-saving server) (save-all server))
     (format t "~&~:[nothing is kept on disk~;saved~]~%" (server-saving server))))

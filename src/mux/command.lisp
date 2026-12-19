@@ -42,7 +42,7 @@ BODY is one line on what it does, shown beside it when it is offered."
           (doc (and (stringp (first body)) (rest body) (first body)))
           (group (second (member :group marks))))
       `(progn
-         (defun ,name ,lambda-list ,@(if doc (rest body) body))
+         (defun ,name ,lambda-list ,@body)
          (setf (gethash ,said *commands*) (function ,name))
          ,@(when doc `((setf (gethash ,said *command-docs*) ,doc)))
          ,@(when group `((setf (gethash ,said *command-groups*) ',group)))

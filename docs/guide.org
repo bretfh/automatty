@@ -1,0 +1,410 @@
+#+TITLE: The Automatty user guide
+
+[[file:../README.org][Automatty]] · [[file:install.org][Installation]] · [[file:agents.org][Driving panes]]
+
+The first section describes Classic. Guided setup, Desk and the new Find
+controls are available on the =test-ui= branch.
+
+** Try a guided workspace on test-ui
+
+From the checkout, =make demo= starts a simulated release in two temporary
+local daemons. Try it in a terminal at least 130 columns wide and 30 rows
+high to see the sidebar and instructions together. The approval programs
+imitate a CLI dialog. The traffic and rollout are simulated.
+
+For an integration test with a Python worker, install MiniStack and run
+=make demo-aws=. Set =MINISTACK=/path/to/ministack= if it is outside PATH.
+This exercise uses a private home and a fresh loopback port. It creates a
+local SQS queue and S3 bucket with MiniStack. No AWS credentials are read.
+
+1. Check the failed receipt assertion. Compare the two deliveries of
+   order 1042 with the four keys in =s3://shop-receipts/baseline/=.
+2. Open =C-b N=, press =1= and Return, then Escape. The worker runs
+   its order-ID implementation. Look for three keys under =fixed/=.
+3. Press =C-b S=, then =w= to filter the directory. Open the replay
+   on =east=. Approve it the same way. The worker writes a separate
+   =replay/= prefix. The Events window under =orders= shows the batches.
+4. Close Review with Escape. From a visited terminal, =C-b d= goes
+   back to the list. Quit the directory with =q= to end the exercise.
+
+The demo launcher stops its servers and drops the temporary state when
+it exits. In regular use, detach keeps the processes alive.
+
+** Make a persistent workspace
+
+=atty workspace TEMPLATE [name]= starts named shells in your current
+directory. Run the same command again to attach without reapplying the
+template. The name defaults to the template. An existing session with
+that name wins, even if it has another layout. No agents launch on their
+own. Start the programs you want in the shells.
+
+| Template | First window | Other windows |
+|----------+--------------+---------------|
+| =dev= | Editor and tests | Server |
+| =ops= | Console and logs | Metrics and probes |
+| =agents= | Author and reviewer | Tests |
+| =minimal= | Shell | None |
+
+#+begin_src sh
+atty workspace agents receipts
+# Press Ctrl-b then d before reattaching.
+atty attach receipts
+#+end_src
+
+** Using atty
+
+#+begin_src sh
+atty                    # a shell, in a session called 0, made if it isn't there
+atty <name>             # the same, under another name, started where you are
+atty attach [<name>]    # join a session already running
+atty gui [<name>]       # the same as atty <name>, in a window of its own (Apple silicon)
+atty list               # the sessions: windows, panes, what needs you, who is attached
+atty clients            # every terminal attached, and what each is looking at
+atty rename <old> <new> # call a session something else
+atty close-session <name> # close a session, and the programs in it
+atty stop-server        # stop every session
+atty -L <server> ...    # any of these against a server other than your own
+#+end_src
+
+One server holds every session, the way tmux's does. A session holds windows,
+a window holds panes in their splits, and each terminal attached is a client
+looking at one window of one session. The panes are everybody's; which window
+a terminal shows, where its keys go, its zoom, its bar and how far back it is
+reading are its own, so two terminals on one session never move each other. A
+pane's address is
+=session:window.pane=, =todo:1.2=: window 1 of todo, its second pane. The address =:42= follows pane 42 on that server even
+if windows change order. Find its =id= with =atty agent list --json=.
+
+=^-b= is the prefix for everything else, and the one key to learn: press it
+and wait, and a menu rises from the foot with every key that can follow,
+grouped by what it acts on, with no timeout. Type straight through and it
+never shows. Every key runs a named command, and =^-b := lists them all with
+their keys and a line on each, so any can be bound to something else; =^-b ?=
+is the same list grouped by what they act on, and =?= on anything that is up
+lists that thing's keys.
+
+Everything drawn on top of the panes has the same shape: a header saying what
+it is and where you are with =✕= at its right, a toolbar of its controls with
+their keys printed on them, a gutter of marks down the left, a rail down the
+right when there is more than fits, and a footer of keys that are buttons.
+Escape closes any of it. Every rail is drawn the same way: a thin line is the
+whole length, a heavy line is the part in view, and its ends are lit only when
+there is more that way. This terminal is =◆=, another terminal is =⌨= and its
+tty, a pane that typed into another is =⌁= and its address, and the command
+line is =$=. Anything that wants a word from you, a name or a yes, takes the
+one line at the foot where the keys are, and never covers the screen.
+
+#+begin_src sh
+^-b c   ^-b n   ^-b p   # a new window; the next; the one before
+^-b '                   # every session › window, the ones asking first; RET goes, C-RET makes a window there, TAB its panes
+^-b ,   ^-b .   ^-b $   # rename window; rename pane (TAB swaps between them); rename session
+^-b &                   # close this window and every program in it, after a yes
+^-b C                   # another session
+^-b 2   ^-b 3   ^-b 0   ^-b 1   ^-b o   # split below; split beside; close this pane; delete other panes; the next pane
+^-b d   ^-b D           # detach; who is attached, to go to what they see, follow one, or detach one
+#+end_src
+
+The bar lists this session's windows, lit where you are, yellow with a count
+where a pane is asking something, and a =+= that opens one. Then the field
+that opens the palette, what needs you anywhere, the other sessions, who else
+is attached (=←= after one that follows another), =^-b menu=, and the time.
+
+The palette is one prompt with four tabs: =:= the commands, =@= every
+session › window with its panes previewed beside, =#= the terminals
+attached, =/= find in this pane with the hits listed as you type. =^-b :=,
+=^-b '=, =^-b D= and =^-b /= open them; typing another tab's prefix first
+switches to it, and TAB goes round them. In =#=, =C-f= follows the terminal
+chosen: this one shows whatever session that one shows, as it moves, until
+you type something of your own.
+
+Every pane's frame is the colour of what its program is doing: working,
+blocked or idle, with how long; the pane with the focus has a heavy border and
+the others a thin rounded one. A pane that is asking something carries the
+question in its top border and its answers in its bottom one; click one to
+answer.
+
+#+begin_src sh
+^-b N                   # what needs you: every question, where it is, who is looking at it; a digit answers
+^-b w                   # the switchboard: the whole server. A side pane beside a lane for every session; - and + zoom
+                        # out to a row of chips a session and in to one session; \ hides the side pane, / filters
+^-b a                   # go to whatever has been blocked longest
+^-b e                   # why a pane is what it is: what it is, its state, how it was read, who typed there; answers at the foot
+^-b z                   # zoom a pane
+#+end_src
+
+On the switchboard every session is a lane: a header with its name, its
+counts and =+ window=, its windows as boxes showing their panes' last lines
+(a split window divides its box with a dotted rule naming the pane under
+it), and a foot that is the lane's scrollbar and says which windows are in
+view. The box with the cursor has a heavy border in its state's colour and
+carries its answers and =↵ go= in its bottom edge; the lane with the cursor
+lists the lane's keys on its foot (=← →= window, =c= new window, =r= rename
+the session, =⇥= fold);
+the footer lists only the keys that work anywhere (=↑↓= session, =n= the
+oldest question, =- += zoom, =/= filter, =\= side pane). On the box: =x=
+closes, =,= names, =p= prompts, =SPC= picks for a prompt to several, =e=
+opens the details drawer, a digit answers. The side pane shows what is going
+on everywhere: the server, every session and the cursor's session's windows
+each with a sparkline of the last twenty minutes (height is how much was
+written, colour is the most urgent state then: asking outranks working
+outranks idle; a shell is grey), an activity log of what just happened across
+the server (questions, answers and who gave them, typing, programs starting
+and finishing; the wheel scrolls it and a click on a line puts the cursor on
+that window), and who is attached. =atty events= prints the same log.
+
+The mouse works everywhere: chips on the bar, the menu, answers in a frame,
+rows in a prompt, boxes, lanes and rails on the switchboard, questions on the
+needs-you list, the answers at the foot of the drawer. In a pane it works the way it
+would with nothing in between: a program that asked for it gets the wheel and
+the buttons; one with the whole screen gets the wheel as arrow keys; anything
+else has its pane read back.
+
+#+begin_src sh
+^-b [                   # read back from the keys: arrows or j k, PageUp PageDown, ^-u ^-d, g G; q leaves
+^-b /                   # find in pane history, newest hit first
+v  y                    # in reading back: mark the top line; copy from the mark to here (or the screen) to the clipboard
+#+end_src
+
+While a pane is read back its frame says how far from live, which hit this is,
+and carries a =⌕ find= button; a click on the =↓ N to live= chip is back to
+live.
+
+On =test-ui=, in Find, wheel up for an older match and down for a newer one. The
+counter starts at the newest match and counts across the entire search.
+Return keeps the match. In that pane, the wheel and =n= or =N= move by match,
+Shift-wheel scrolls by line, and =/= reopens the list at the kept row.
+Press =q= to return to live input.
+
+** Guided setup on test-ui
+
+Run =atty setup= in a terminal. Click the choices or use Up and Down to
+pick a row and Left and Right to change it. Try Dream, Harbor or Paper
+to see the colors change. Choose the layout, prefix, wheel speed and
+scrollbars. The wizard starts with Desk and Harbor selected. Without a config,
+Automatty still starts in Classic.
+
+Press Return to review the exact Lisp and destination, then Return again
+to create =init.lisp=. Escape goes back and =q= cancels. If the file
+already exists the final action prints a snippet you can copy. Setup
+leaves the existing file and running servers alone. Start a new server
+or run =atty restart-server= when ready. For the starter settings on
+standard output without opening the wizard, use =atty setup --print=.
+
+*** Writing settings in Moonli
+
+If you prefer function calls, start with =atty setup --print-moonli=.
+The optional [[file:../tools/moonli-init.lisp][converter]] uses SBCL and the Moonli ASDF system on the
+machine where you write the config. Run it from this checkout with
+Moonli and its dependencies available to ASDF. Use only trusted input.
+Moonli can run code while reading source, and Automatty loads the
+result as Lisp.
+
+#+begin_src sh
+atty setup --print-moonli > my-atty.moonli
+# Edit my-atty.moonli, then preview the generated Lisp.
+sbcl --no-userinit --script tools/moonli-init.lisp my-atty.moonli
+# Create a new file. The converter refuses to replace an existing one.
+sbcl --no-userinit --script tools/moonli-init.lisp my-atty.moonli \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/atty/init.lisp"
+#+end_src
+
+Use the generated =init.lisp= on any machine running this build.
+Automatty does not watch =.moonli= files. After edits, convert again
+and review or merge the output. Keep settings self-contained, since the
+running server has no Moonli runtime.
+
+** Using Desk on test-ui
+
+Run =atty setup= or add =(configure :desk t :theme :harbor)= to your
+=init.lisp=. Start a new server to try the layout. Desk and Classic
+use the same persistent sessions. Detach with =C-b d= and reattach
+with =atty attach NAME=, using the same server label if you set one.
+
+[[file:images/menu.png]]
+
+Click =Menu= or press =C-b m=. The bar keeps the server, session and
+window on the right as space allows. At 88 columns the categories
+appear across the top. On smaller screens, use the arrows in the
+dropdown header to reach the same categories.
+
+- Left and Right change menus. Up, Down or the wheel move the selection.
+- Click a command or press Return to run it. Its shortcut follows your bindings.
+- Press Escape or click outside to dismiss. Opening and dismissing a menu
+  in Review preserves a staged choice. Running a command leaves Review.
+- Under =Agents=, pick =Inspect pane= to inspect the focused pane.
+  Use =Review queue= to see pending decisions across the current server.
+- =Servers= opens the client directory. Press =w= to switch between
+  all panes and requests waiting across connected servers.
+
+[[file:images/inspector.png]]
+
+The Inspector shows which rule matched the terminal and whether the
+program version was verified. Here a Python fixture draws a Claude-style
+permission prompt. On Linux, the memory and thread counts are for the
+pane leader PID. They exclude other processes in the same pane. Recent
+input records the actor and operation. Fold sections to see more rules.
+
+The open menu belongs to your client. Other attached people can keep
+working. Opening it does not resize the panes.
+
+A session contains windows. Each window contains one or more terminal
+panes. At 130 columns and 14 rows or more, the sidebar lists sessions,
+windows and agents. Click a waiting agent to review its question or
+a working agent to visit its pane. =C-b T= toggles the sidebar when
+there is room. On a compact screen use the session and window names
+in the header.
+
+The bottom row offers Switch, Find, split and swap actions as space
+allows. =Keys= shows shortcuts for the current view. Escape goes back
+one step. Click =‹ Terminal= to go straight to the live terminals.
+
+- *Desk* — click a pane title to focus it. =Zoom= and =Restore= work like =C-b z=.
+  Drag the separator marked =↔= or =↕=. =Balance= restores equal shares
+  in this window. Sizes belong to the view and reset when the split
+  layout changes. =Swap= exchanges the focused pane with the next one
+  for everyone in the window. Pane numbers change, stable IDs stay put.
+- *Switch* (=C-b W=) previews one pane at a time. Click a row or use the arrows or
+  wheel to preview. Click a session heading to fold it. =Open= or
+  Return moves focus. Escape leaves it where it was.
+- *All windows* (=C-b w=) groups windows by session. Press =l= to toggle live previews. Click a card
+  to select it, then =Open= or click the selected card again to enter it.
+  Click =-= or =+= to change the level of detail. The =filter= control
+  narrows the list. Click =keep= to retain the filter or =clear= to remove it.
+- *Review* (=C-b N=) collects waiting questions. You can also click
+  =Review= on a waiting pane to start with that question.
+  Click an option or press its digit to select it, then click =Send=
+  or press Return to confirm. Switching questions drops the selection.
+  =r= reads the pane and =o= opens it for direct input, including prompts without a
+  recognized set of options. These two steps apply to the desk queue.
+  Direct terminal input and =atty agent answer= still act immediately.
+
+** Configuration
+
+=~/.config/atty/init.lisp= (or under =$XDG_CONFIG_HOME=)
+is Lisp the server loads when it starts, in the package =automatty/user=, which
+uses =cl= and =automatty= and nothing else. Keys, modes, commands and everything
+drawn over the panes live in the server; a terminal attached only sends what
+is typed and draws what it is sent. The file declares the sessions, windows and
+panes a server holds, binds a key, a button or the wheel to any command by
+name, defines commands, sets settings, and hooks what happens:
+
+#+begin_src lisp
+(defserver default :directory "~/code/"
+  (session "site" :directory "site/"
+    (window "edit"
+      (columns (pane "zsh" :name "repl")
+               (pane "claude")))))
+
+(define-key 'pane-mode "M-wheel-up" "scroll page up")
+(undefine-key 'pane-mode "C-b t")
+(defcommand say-hello () (show-note *client* "hi" "hello"))
+(configure :prefix "C-a" :wheel-rows 6 :theme :ef-dream)
+(add-hook 'pane-started (lambda (session pane) ...))
+#+end_src
+
+A =defserver= is what the server of that name (=-L=, or =default=) makes when
+it starts and each time the file is loaded again: whatever session or window is
+missing, by name. A window that is there is left as it is, and nothing the file
+does not name is closed. =session= and =window= take a name, =:directory= and
+=:env= (a list of ="NAME=value"=), and what they hold; =columns= and =rows= lay
+panes side by side or one under another; =pane= takes the command it runs,
+=:name=, =:directory= and =:env=. A directory is taken from the one around it.
+
+[[file:../examples/init.lisp][examples/init.lisp]] is one to start from: two servers and the sessions,
+windows and panes in each, and commands that make a worktree window and stop
+the suite from any pane.
+
+Every command is a function of the same name, so the file calls =split-right=
+or =send-keys= the way a key or a command line does. A command is called from
+Lisp, from a key, from =^-b := or by name from a shell, dashes for spaces:
+=atty say-hello=, =atty split-right=. =atty help init= lists every setting with
+what the server has it as now. A file that does not load is said in the log and
+shown as a note to whoever attaches next; atty starts anyway. =^-b R= has the
+server load it again, undoing what the last load did first.
+
+** Look up a command or setting
+
+Press =C-b h= or choose *Help → User guide* in Desk. Try typing
+=persistence=. Open the article, then follow the link to =restore-command=
+to compare this server's policy with the built-in default. The guide reads
+settings and shortcuts when it opens. Reopen it after a configuration change.
+
+[[file:images/guide.png]]
+
+| Action | How |
+|--------+-----|
+| Find a topic, command, setting or shortcut | Type to search. =C-u= clears the search. |
+| Move through results or scroll an article | Use the wheel, arrows or Page Up and Page Down. |
+| Read an entry | Click its name or press Enter. On a narrow screen this replaces the index. |
+| Follow a related link | Click the link or press its number while reading. |
+| Return to the previous article or search | Press Left or Backspace while reading. |
+| Close the guide | Press Escape. |
+
+Reading a command never runs it. Even in Review, the keys you type into
+the guide leave a staged answer alone. Use =C-b := to run commands and
+=C-b ?= to browse shortcuts.
+
+From the shell, try =atty help split-right= or =atty help restore=.
+Exact names and key chords take priority. Case matters in a binding.
+=atty help 'C-b c'= finds New window and =atty help 'C-b C'= finds New session.
+
+The offline reference includes six short guides alongside the built-in
+command and setting definitions.
+=atty help --json= exports the list. Each object has =kind=, =name= and
+=description=. Topics add =title=, =example= and =related=, a list of
+entry names you can look up with the same command. Commands add =group= and a default =key= (null if unbound).
+Settings add =default= as display text. Search with =atty help pane --json=.
+An empty search result prints =[]= in JSON mode and exits 1. No server
+starts and no user code runs. Use =atty help init= for the selected
+server's current settings. Local extensions may add or change bindings.
+
+** What survives a disconnect, restart or reboot?
+
+| Action | What happens to your work |
+|--------+---------------------------|
+| Detach with =C-b d= or lose the client | The server keeps running your programs. Reattach with =atty attach NAME=. |
+| Run =atty restart-server= | The server hands live terminals to the new build. A successful handoff keeps processes and unfinished input. |
+| Run =atty stop-server= and then =atty start= | Programs stop. The server reads saved sessions and opens new processes. |
+| Reboot or lose the server process | Start the same named server to recover its last saved state. Unsaved changes can be lost. |
+
+Each machine keeps its own state under =$XDG_STATE_HOME/atty/<server>/=
+or =~/.local/state/atty/<server>/=. SSH forwarding lets you control the
+remote server. Its snapshots stay on that host. Use persistent storage
+for that directory on replaceable machines. Treat saved terminal output
+as private data.
+
+Automatty saves the session layout, pane names, working directories,
+screen contents, scrollback and recent input activity. By default a changed
+pane is saved after five quiet seconds or about once a minute under
+continuous output. Run =atty save= before a planned interruption. A failed
+live handoff can fall back to disk recovery.
+
+On disk recovery, a divider separates the saved screen from the new shell.
+By default, full-screen programs and known resume commands run again.
+Other commands wait at the prompt for Enter. To review them all first,
+put =(configure :restore-programs :typed)= in your init file. The =:all=
+policy can repeat jobs with side effects. =:restore-command :same= reruns
+the original pane command directly. Check [[file:install.org][how to update each server]]
+before changing a live deployment.
+
+#+begin_src sh
+atty -L ops save
+atty -L ops version
+atty -L ops restart-server
+atty -L ops list
+#+end_src
+
+The same from a shell, for a program driving other panes:
+
+#+begin_src sh
+atty split-right --name impl -- claude         # a pane beside this one; prints work:1.2
+atty new-window --name agents --directory ~/code/site -- claude   # in a window of its own
+atty send-keys impl C-c                        # keys by name, or text as it is
+atty read-pane work:1.2 --plain                # its screen, without what is only suggested
+atty read-log work:1.2                         # who typed into it: a client, a pane, the command line
+atty rename-pane work:1.2 impl                 # what to call it
+atty agent list --blocked                      # or --json, --session <name>; each with its window
+atty agent answer work:1.2 1                   # exits 3 if it is asking nothing
+atty agent prompt impl 'run the suite'         # a pane by its name alone, from its own session
+atty agent wait work:1.2 idle --after-prompt   # only once it has taken the prompt up
+#+end_src

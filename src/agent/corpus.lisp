@@ -72,7 +72,8 @@
           (wrong (list* :fail (nreverse wrong)))
           (t (list :pass)))))
 
-(defun replay (reader expect octets)
+(defun replay (reader expect octets &key chunk-size on-step)
+  (when chunk-size (check-type chunk-size (integer 1 *)))
   (destructuring-bind (&key width height steps &allow-other-keys) (nthcdr 2 expect)
     (let ((term (term:make-term :width width :height height))
           (decoder (term:make-decoder))
@@ -82,11 +83,19 @@
             :collect (if (eq :skipped (getf step :cut))
                          (list (getf step :screen) :skipped)
                          (progn
-                           (feed term decoder octets at (getf step :at))
-                           (setf at (getf step :at))
-                           (let ((seen (observe reader term)))
-                             (prog1 (list* (getf step :screen) (judge-step reader step seen before))
-                               (setf before seen)))))))))
+                           (let ((end (getf step :at)))
+                             (unless (and (integerp end) (<= at end (length octets)))
+                               (error "Invalid recording offset ~S" end))
+                             (if chunk-size
+                                 (loop for pos from at below end by chunk-size
+                                       do (feed term decoder octets pos (min end (+ pos chunk-size))))
+                                 (feed term decoder octets at end))
+                             (setf at end))
+                           (let* ((seen (observe reader term))
+                                  (row (list* (getf step :screen) (judge-step reader step seen before))))
+                             (when on-step (funcall on-step row step term before seen))
+                             (setf before seen)
+                             row)))))))
 
 (defun verdict-passed-p (verdict)
   (every (lambda (row) (member (second row) '(:pass :skipped))) verdict))

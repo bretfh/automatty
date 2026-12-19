@@ -3,11 +3,15 @@
 (in-package #:atty)
 
 (defun answer-buttons (row width)
+  (when +desk+
+    (return-from answer-buttons
+      (bar-button (lambda () (open-review *client* (row-key row)))
+                  (atty/ui:label " Review → " :face :chip-blocked))))
   (let ((options (getf (getf row :asks) :options)))
     (apply #'atty/ui:row :spacing 1
            (loop :for (n) :in options
                  :for text :in (fit-options options (max 8 (- width 4)))
-                 :collect (keycap n text :runs (list :option (row-key row) n))))))
+                 :collect (keycap n text :runs (list :option (row-key row) n (getf row :question-id)))))))
 
 (defun state-chip (row)
   "ROW's state as a chip: the glyph, on the state's ground."
@@ -95,10 +99,45 @@ them, a rule between; a pane under another has its title in the rule."
 (defun client-glyph (c watcher)
   (atty/ui:label (if (this-client-p c watcher) "◆" "⌨") :face (if (this-client-p c watcher) :here :client)))
 
+(defun desk-window-summary (b watcher session window width height)
+  ;; A small tile cannot carry a terminal transcript. Put names, live
+  ;; states and questions here. The one-window zoom keeps the full grid.
+  (let* ((n (first window))
+         (place (board-place b watcher))
+         (active (and place (equal session (first place)) (eql n (second place))))
+         (rows (window-rows watcher session window))
+         (waiting (find :blocked rows :key #'row-state))
+         (asks (getf waiting :asks))
+         (room (- height 2))
+         (title (format nil " ~A ~A" (if active "›" " ") (board-window-name watcher session window))))
+    (bar-button
+     (list :cursor session n)
+     (fixed
+      (apply #'atty/ui:column :align :stretch :spacing 0 :background-color (bar-face :bg-well)
+             (append
+              (list (slot title width :face (if active :ws-active :strong)))
+              (loop for row in (if waiting (list waiting) rows) repeat room
+                    for state = (row-state row)
+                    collect (slot (format nil "  ~A ~A~@[   ~(~A~)~]" (state-glyph state)
+                                          (row-name row) state)
+                                  width :face (if state (state-face state) :default)))
+              (when asks
+                (list (slot (format nil "    ~A" (or (getf asks :question)
+                                                     (first (getf asks :detail))
+                                                     (getf asks :subject) "Waiting for input"))
+                            width :face :strong)))
+              (list (atty/ui:gap)
+                    (band (when waiting (answer-buttons waiting width))
+                          (when active (keycap "↵" "Open" :runs "switchboard goto"))
+                          :ground :bg-well))))
+      width height))))
+
 (defun window-card (b watcher session window width height)
   "One window as a card: its number and name in the header row with who is
 looking at it, its panes inside, the answers of the one that asks in the
 footer row."
+  (when (and +desk+ (not (board-live b)) (eq (board-zoom b) :cards))
+    (return-from window-card (desk-window-summary b watcher session window width height)))
   (destructuring-bind (n label tree focus shownp) window
                       (declare (ignore label focus shownp))
                       (let* ((place (board-place b watcher))
@@ -183,7 +222,7 @@ pane in it asks, lit where the cursor is."
     (destructuring-bind (asking working idle other) counts
                         (band (list (atty/ui:label (if cursor "▶" " ") :face :cursor)
                                     (bar-button (list :go session) (atty/ui:label (format nil " ~A " session) :face :strong))
-                                    (unless (side-shown-p b watcher)
+                                    (unless (or +desk+ (side-shown-p b watcher))
                                       (atty/ui:row :spacing 0 (atty/ui:label " ") (spark (session-cells watcher session)) (atty/ui:label " ")))
                                     (atty/ui:label (format nil " ~D window~:P   " (length windows)) :face :quiet)
                                     (atty/ui:label (if (plusp asking) (format nil "▲~D " asking) "") :face :state-blocked-strong)
@@ -203,7 +242,7 @@ and the footer."
 (defun card-size (b watcher)
   "How wide and tall a card is at this zoom."
   (ecase (board-zoom b)
-         (:cards (values +card-width+ +card-height+))
+         (:cards (if (and +desk+ (not (board-live b))) (values 36 5) (values +card-width+ +card-height+)))
          (:one (values +big-card-width+ (max +card-height+ (- (board-height watcher) 3))))
          (:overview (values 0 1))))
 
@@ -426,7 +465,7 @@ clients, in ROOM rows."
                                     (atty/ui:row :spacing 1
                                                  (atty/ui:label (format nil "▲ asks ~A" (getf asks :subject)) :face :state-blocked-strong)
                                                  (atty/ui:label (truncate-string (or (first (getf asks :detail)) (getf asks :question) "") 40) :face :quiet))
-                                  (atty/ui:label (truncate-string (or (getf row :doing) "") 60) :face :quiet)))))
+                                  (atty/ui:label (if +desk+ "" (truncate-string (or (getf row :doing) "") 60)) :face :quiet)))))
             (append (and asks (list (answer-buttons row 60) (atty/ui:label " ")))
                     (let* ((sessions (board-sessions b watcher))
                            (windows (windows-of watcher (first place))))
@@ -521,21 +560,21 @@ card to be in sight."
                         :initial-value '(0 0 0 0)))
         (n-windows (loop :for s :in sessions :sum (length (windows-of watcher s)))))
     (destructuring-bind (asking working idle other) counts
-                        (header-band (if +desk+ "Switchboard" "switchboard")
+                        (header-band (if +desk+ "All windows" "switchboard")
                                      :path (atty/ui:row :spacing 0
                                                         (when (plusp (length (board-query b)))
                                                           (bar-button '(:filter)
                                                                       (atty/ui:label (format nil "filter ~A · " (truncate-string (board-query b) 16))
                                                                                      :face :key-hint)))
-                                                        (atty/ui:label "server " :face :quiet)
-                                                        (atty/ui:label (server-name) :face :strong)
+                                                        (unless +desk+ (atty/ui:label "server " :face :quiet))
+                                                        (unless +desk+ (atty/ui:label (server-name) :face :strong))
                                                         (atty/ui:label (format nil " · ~D session~:P · ~D window~:P · ~D pane~:P    "
                                                                                (length sessions) n-windows (length (pane-rows-of watcher)))
                                                                        :face :quiet)
                                                         (atty/ui:label (if (plusp asking) (format nil "▲ ~D asking  " asking) "") :face :state-blocked-strong)
                                                         (atty/ui:label (if (plusp working) (format nil "◐ ~D working  " working) "") :face :state-working)
                                                         (atty/ui:label (if (plusp idle) (format nil "○ ~D idle  " idle) "") :face :state-idle)
-                                                        (atty/ui:label (if (plusp other) (format nil "· ~D other" other) "") :face :quiet))
+                                                        (unless +desk+ (atty/ui:label (if (plusp other) (format nil "· ~D other" other) "") :face :quiet)))
                                      :right (list (when (>= (- (watcher-cols watcher) (chrome-left watcher)) +side-from+)
                                                     (bar-button '(:side) (atty/ui:label (if (board-side b) "\\ Hide side pane" "\\ Show side pane") :face :key-hint)))
                                                   (atty/ui:label "  ")
