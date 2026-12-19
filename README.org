@@ -1,58 +1,67 @@
 #+TITLE: automatty
 #+OPTIONS: toc:nil num:nil
 
-*“The tests are already running in the other window. Go look.”*
-
-Automatty is a terminal multiplexer for Linux and macOS. Every pane has
-a terminal of its own. Your agent can read the one next to it.
+Automatty is a programmable terminal multiplexer and agent harness for
+Linux and macOS. It keeps your shells, builds and coding agents running
+when you disconnect. When you come back, you can see what needs your
+attention across machines and jump straight into the right pane.
 
 [[file:docs/images/automatty.png]]
 
-Name a pane =tests= and =atty read-pane tests= gets you what’s on its
-screen. Run it yourself, put it in a script, or let the agent run it.
-Detach and the server keeps the tests running and the
-terminal up to date.
+[[file:docs/install.org][Install]] · [[file:docs/guide.org][User guide]] · [[file:docs/agents.org][Scripting and SSH]] · [[file:examples/init.lisp][Example config]] · [[file:docs/verification.org][Benchmarks]]
 
-Now turn that around. Of all the agents you’ve left running, which ones
-are waiting on /you/? =atty servers --waiting= brings you their questions,
-oldest first. [[file:docs/agents.org][Connect a server over SSH]] and its panes show up alongside
-yours. Open a question and you’re in the terminal that asked it.
+** A terminal you can share with your agents
 
-[[file:docs/install.org][Install]] · [[file:docs/guide.org][Using atty]] · [[file:docs/agents.org][Driving panes]] · [[file:docs/verification.org][Run the benchmarks]]
+Your agent can read the output of tests you ran by hand. You can use
+the shell it’s working in, with the same history, environment and
+working directory. If you name a pane =tests=, a script can read it with
+=atty read-pane tests=.
 
-** How much of your terminal can you program?
+Automatty runs a terminal emulator for every pane, including the ones
+nobody’s looking at. When Codex or Claude Code asks for permission
+three windows away, Automatty can read the question, the choices
+and even which one is highlighted.
 
-Right down to what counts as a question. Automatty keeps the screen a
-program drew, including the cursor, colors and highlighted choices.
-That’s how a [[file:readers/][reader]] can tell which answer is selected. When a CLI changes,
-you can teach Automatty the new screen, replay a recording against it
-and load the change into a running server.
+=atty servers --waiting= brings those questions together, oldest first.
+[[file:docs/agents.org][Connect a server over SSH]] and its panes join the same list. Open a
+question to answer it in its own terminal. Detach to go back to the list.
 
-[[file:examples/init.lisp][One init file]] can describe your servers, the
-projects on each one, where the shells start and what runs in them.
-Reload it and Automatty makes what’s missing by name. The build you’ve
-got going in an existing window keeps going.
+** Make it yours
 
-It’s written in Common Lisp. The [[file:src/term/package.lisp][terminal emulator]] works on its own
-and has no library dependencies.
+You can split panes with the mouse or keyboard, or describe an entire
+server in [[file:examples/init.lisp][init.lisp]], right down to the directory and command in each
+pane. Reload the file and Automatty adds what’s missing while your
+programs keep running.
 
-** What happens when it’s busy?
+The example defines =atty worktree= to create a Git worktree and open
+a shell and Claude Code side by side in it. The config is ordinary
+Common Lisp. You can teach Automatty to recognize a new agent with a
+[[file:readers/][reader]] of your own and test it against recordings.
 
-We had 15 panes printing colored logs and typed into the sixteenth.
-In two Linux runs on SBCL, 95% of keystrokes came back through the client in
-under 1.6 ms. In a separate run, 100 panes wrote 200,000 lines between
-them. We read the last line back from every one.
+** Try it
 
-You can even upgrade Automatty halfway through typing a command.
-[[file:tests/lifecycle.py][We test that literally]]. Type half a line, detach, restart the server,
-reattach and finish the line in the same shell.
+For the layout above, [[file:docs/install.org][build the test-ui branch from source]] and choose
+Desk during setup. Start in any project directory.
 
-[[file:docs/verification.org][Measurements, raw results and the 16-terminal test suite]]
+#+begin_src sh
+atty setup
+atty workspace agents
+#+end_src
 
-** Getting started
+You get two shells side by side and a separate window for tests.
+Run whichever tools you like. Press =Ctrl-b= then =d= to detach.
+Run =atty workspace agents= again to rejoin the same session.
 
-[[file:docs/install.org][Build test-ui]] for the Desk layout above. Run =atty setup=, then
-=atty workspace agents=. Detach with =Ctrl-b d=. Run the same workspace
-command tomorrow and pick up where you left off.
+** Under load
 
-[[file:LICENSE][GPL-3.0-or-later]]
+With 15 panes streaming colored logs, 95% of keystrokes in the
+sixteenth echoed back through the client in under 1.6 ms. That held
+across two Linux runs on SBCL. A separate test wrote 200,000 lines
+across 100 panes and checked the final line in every one.
+
+We also [[file:tests/lifecycle.py][restart the server halfway through typing a command]] and
+finish it in the same shell. The [[file:docs/verification.org][verification guide]] includes the raw
+measurements, SSH recovery tests and checks you can run across 16
+terminal hosts.
+
+[[file:src/term/package.lisp][libatty terminal library]] · [[file:LICENSE][GPL-3.0-or-later]]
