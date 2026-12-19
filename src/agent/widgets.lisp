@@ -261,6 +261,23 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
 
 (defparameter +changed-line-scanner+ (ppcre:create-scanner "^\\d+\\s+[+-]"))
 
+(defparameter +file-count-scanner+ (ppcre:create-scanner "^• Edited (\\d+) files "))
+
+(defun visible-edit-p (excerpt destinations)
+  "Require a visible change for each destination. A folded file can have
+a heading and a Show details hint without a single changed line."
+  (when excerpt
+    (let ((count nil) (files 0) (changed nil))
+      (ppcre:register-groups-bind (number) (+file-count-scanner+ (first excerpt))
+        (setf count (parse-integer number)))
+      (dolist (line excerpt)
+        (cond ((starts line "└ ")
+               (when (and (plusp files) (not changed)) (return-from visible-edit-p nil))
+               (incf files)
+               (setf changed nil))
+              ((matches +changed-line-scanner+ line) (setf changed t))))
+      (and changed (if count (= destinations count files) (and (= destinations 1) (zerop files)))))))
+
 (defun confirmation-context (above start kind)
   "Keep the displayed operation first. Bind edit decisions to the visible
 diff as well as the destination, even when the filename stays the same."
@@ -273,10 +290,8 @@ diff as well as the destination, even when the filename stays the same."
                       (position-if (lambda (line) (starts line "• Added " "• Edited " "• Deleted "))
                                    above :end start)))
            (excerpt (and diff (subseq above diff start))))
-      ;; A folded change can show only its heading and "+ Show details".
-      ;; Keep all visible hunks in the question, including earlier files.
       (when (and at (or (eq kind :permission)
-                        (some (lambda (line) (matches +changed-line-scanner+ line)) excerpt)))
+                        (visible-edit-p excerpt (count-if (lambda (line) (starts line prefix)) body))))
         (append (nthcdr at body) (subseq body 0 at) excerpt)))))
 
 (defun confirmation-choice (lines question footer actions kind)

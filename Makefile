@@ -201,7 +201,13 @@ miser-replay: test-miser
 # The matrix writes JSON to stdout, progress to stderr. SPACE-separated HOSTS
 # runs a subset of the adapters in tests/terminals.py.
 HOSTS ?=
-.PHONY: test-agents test-codex test-terminals
+.PHONY: test-agents test-codex test-terminals test-clipboard test-packaged
+test-packaged: $(ATTY_OUT)
+	python3 -B tests/packaged.py "$(ATTY_OUT)"
+
+test-clipboard: $(ATTY_OUT)
+	guix shell --no-grafts -m guix/terminals.scm xclip xdotool -- python3 -B tests/clipboard.py "$(ATTY_OUT)"
+
 test-agents: $(ATTY_OUT)
 	python3 tests/agents.py "$(ATTY_OUT)"
 

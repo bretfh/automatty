@@ -1,5 +1,5 @@
 """Optional live Codex TUI test. A loopback provider requests a harmless
-command or file edit. We approve only a fixed printf in a disposable project.
+command or file edit. The approved actions print a marker or add known files in a disposable project.
 No model key is needed."""
 import http.server
 import json
@@ -19,6 +19,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        if self.server.case == "recover" and request.get("tools"):
+            self.server.turns.append((self.headers.get("thread-id"), json.dumps(request.get("input", []))))
         for item in request.get("input", []):
             if item.get("call_id") == "call_local" and item.get("type") == "function_call_output":
                 self.server.output = item["output"]
@@ -37,8 +39,11 @@ class Provider(http.server.BaseHTTPRequestHandler):
             self.server.first = False
             command = dict(cmd="printf atty-probe", sandbox_permissions="require_escalated",
                            justification="Allow printing the test marker?")
-            if self.server.case == "edit":
-                command = dict(cmd="apply_patch <<'PATCH'\n*** Begin Patch\n*** Add File: note.txt\n+hello\n*** End Patch\nPATCH")
+            if self.server.case.startswith("edit"):
+                patch = "*** Add File: note.txt\n+hello\n"
+                if self.server.case == "edit-multi":
+                    patch += "*** Add File: next.txt\n+world\n"
+                command = dict(cmd=f"apply_patch <<'PATCH'\n*** Begin Patch\n{patch}*** End Patch\nPATCH")
             item = dict(type="function_call", call_id="call_local", name="exec_command",
                         arguments=json.dumps(command), id="fc_local")
         else:
@@ -51,7 +56,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
 def check(binary, home, server, case):
     server.case = case
     server.output = None
-    server.first = True
+    server.first = case != "recover"
+    server.turns = []
     port = server.server_port
     folder = home / "work"
     folder.mkdir()
@@ -59,7 +65,7 @@ def check(binary, home, server, case):
     codex_home.mkdir()
     (codex_home / "config.toml").write_text(f'[projects."{folder}"]\ntrust_level = "trusted"\n')
     env = dict(HOME=str(home), CODEX_HOME=str(codex_home), TERM="xterm-256color",
-               LANG="C.UTF-8", PATH=os.environ["PATH"], XDG_CONFIG_HOME=str(home / "config"),
+               LANG="C.UTF-8", SHELL="/bin/sh", PATH=os.environ["PATH"], XDG_CONFIG_HOME=str(home / "config"),
                XDG_STATE_HOME=str(home / "state"), XDG_RUNTIME_DIR=str(home))
     init = home / "config/atty/init.lisp"
     init.parent.mkdir(parents=True)
@@ -68,6 +74,13 @@ def check(binary, home, server, case):
                 f'base_url="http://127.0.0.1:{port}/v1",wire_api="responses"}}')
     args = ["codex", "-c", "check_for_update_on_startup=false", "-c", 'model_provider="offline"',
             "-c", provider, "-m", "gpt-5.4", "-a", "on-request", "-s", "read-only"]
+
+    if case == "recover":
+        # An explicit resume policy in a fresh Codex home containing a single
+        # conversation. Keep all turns on the private loopback provider.
+        resume = shlex.join([*args, "resume", "--last"])
+        init.write_text("(configure :desk t :check-for-updates nil :resume-commands "
+                        f"'((\"codex\" . {json.dumps(resume)})))")
 
     def run(*args, code=0):
         result = subprocess.run([binary, *args], env=env, cwd=folder,
@@ -82,36 +95,85 @@ def check(binary, home, server, case):
             if row["state"] == state and (not chosen or (row["asks"] or {}).get("chosen") == chosen):
                 return row
             time.sleep(.1)
-        raise AssertionError((state, chosen, row, run("read-pane", "probe", "32")))
+        raise AssertionError((state, chosen, row, run("read-pane", "probe", "80")))
 
+    daemon = None
     try:
-        run("agent", "spawn", "test", "--name", "probe", "--", "exec " + shlex.join(args))
+        if case in ("edit-multi", "recover"):
+            # The default 24-row pane clips the first file's heading.
+            daemon = subprocess.Popen([binary, "serve", "test", "exec " + shlex.join(args), "50", "125"],
+                                      env=env, cwd=folder, stdin=subprocess.DEVNULL)
+            for _ in range(100):
+                if (home / "atty/default").is_socket():
+                    break
+                time.sleep(.05)
+            run("agent", "name", "test:1.1", "probe")
+        else:
+            run("agent", "spawn", "test", "--name", "probe", "--", "exec " + shlex.join(args))
         assert wait("idle")["kind"] == "codex"
+        if case == "recover":
+            def turn(prompt):
+                run("agent", "prompt", "probe", prompt)
+                for _ in range(150):
+                    if any(prompt in text for _, text in server.turns):
+                        wait("idle")
+                        return
+                    time.sleep(.1)
+                raise AssertionError((prompt, run("read-pane", "probe", "80"), server.turns))
+
+            turn("before-restart-179")
+            original = server.turns[-1][0]
+            run("save")
+            # Kill only the foreground daemon created for this fixture.
+            daemon.kill()
+            daemon.wait(timeout=8)
+            run("start")
+            restored = wait("idle")
+            assert restored["origin"] == "disk" and restored["restore_action"] == "resume", restored
+            turn("after-restart-281")
+            resumed, text = server.turns[-1]
+            assert original and resumed == original, (original, resumed)
+            assert "before-restart-179" in text and "after-restart-281" in text
+            rollout, = (codex_home/"sessions").rglob("rollout-*.jsonl")
+            assert original in rollout.name
+            print("Codex disk recovery kept the thread ID and the prior turn after daemon failure")
+            return
         run("agent", "prompt", "probe", "test")
         row = wait("blocked", 1)
         question = row["question_id"]
-        marker = "Destination: " if case == "edit" else "$ printf atty-probe"
+        marker = "Destination: " if case.startswith("edit") else "$ printf atty-probe"
         assert question and row["asks"]["detail"][0].startswith(marker), row
         assert marker in run("agent", "observe", "probe")
-        if case == "edit":
-            assert "1 +hello" in row["asks"]["detail"]
-            assert row["asks"]["detail"][0].endswith("/note.txt")
+        if case.startswith("edit"):
+            details = row["asks"]["detail"]
+            assert "1 +hello" in details, details
+            if case == "edit-multi":
+                assert "1 +world" in details, details
+                assert {Path(line.removeprefix(marker)).name for line in details
+                        if line.startswith(marker)} == {"note.txt", "next.txt"}, details
+            else:
+                assert details[0].endswith("/note.txt")
         run("send-keys", "probe", "Down")
         moved = wait("blocked", 2)
         assert moved["question_id"] == question
         denial, = [o for o in moved["asks"]["options"] if o["text"].startswith("No,")]
         answer = ["agent", "answer", "probe", str(denial["n"]), "--question"]
         if case != "number":
-            action = "approve" if case == "printf" else "deny"
+            action = "approve" if case in ("printf", "edit-accept", "edit-multi") else "deny"
             answer = ["agent", "act", "probe", action, "--question"]
             run(*answer, code=1)
         run(*answer, "expired", code=3)
         assert wait("blocked", 2)["question_id"] == question
         run(*answer, question)
         wait("idle")
-        text = run("read-pane", "probe", "32")
+        text = run("read-pane", "probe", "80")
         if case == "printf":
             assert "atty-probe" in (server.output or "") and "Test complete." in text, (server.output, text)
+        elif case in ("edit-accept", "edit-multi"):
+            assert (folder / "note.txt").read_text() == "hello\n", text
+            if case == "edit-multi":
+                assert (folder / "next.txt").read_text() == "world\n", text
+            assert "Test complete." in text, (server.output, text)
         else:
             expected = "Conversation interrupted" if case == "edit" else "canceled the request"
             assert expected in text, text
@@ -121,13 +183,15 @@ def check(binary, home, server, case):
     finally:
         if (home / "atty/default").is_socket():
             run("stop-server")
+        if daemon:
+            daemon.wait(timeout=10)
 
 
 if __name__ == "__main__":
     with http.server.HTTPServer(("127.0.0.1", 0), Provider) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            for case in ("edit", "printf", "number", "deny"):
+            for case in ("recover", "edit-accept", "edit-multi", "edit", "printf", "number", "deny"):
                 with tempfile.TemporaryDirectory(prefix="atty-codex-") as home:
                     check(Path(sys.argv[1]).resolve(), Path(home), server, case)
         finally:

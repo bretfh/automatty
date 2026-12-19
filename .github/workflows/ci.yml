@@ -24,6 +24,11 @@ jobs:
       - run: make FOREIGN=1 test-portable
       - run: make FOREIGN=1 atty && ./atty version
       - run: ./atty readers verify
+      - name: Verify the native client's Unicode pasteboard write
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: |
+          make FOREIGN=1 eval FORM='(load "tests/clipboard-macos.lisp")'
+          python3 -c 'import subprocess; assert subprocess.check_output(["pbpaste"]).decode() == "ATTY-COPY é 中 👩‍💻"'
       - run: python3 tests/agents.py ./atty
       - name: Check offline help, updates and session recovery
         run: make FOREIGN=1 test-recovery

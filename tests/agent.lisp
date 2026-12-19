@@ -599,6 +599,15 @@
          (reader (agent:reader-named "codex"))
          (seen (agent:observe reader (codex-menu lines))))
     (is (eq :edit (getf seen :screen)))
+    (let* ((multi (append '("• Edited 2 files (+2 -0)" "  └ other.txt (+1 -0)" "    1 +world"
+                            "  └ note.txt (+1 -0)" "    1 +hello" "    + Show details")
+                          (subseq lines 3 6) '("  Destination: /tmp/other.txt") (nthcdr 6 lines)))
+           (both (agent:observe reader (codex-menu multi))))
+      (is (eq :edit (getf both :screen)))
+      (dolist (missing '("    1 +hello" "    1 +world" "  Destination: /tmp/other.txt" "  └ other.txt (+1 -0)"))
+        (is-false (agent:asks-of (agent:observe reader (codex-menu (remove missing multi :test #'equal))))))
+      (is-false (mux::same-dialog-p both (agent:observe reader
+                            (codex-menu (substitute "    1 +new" (third multi) multi))))))
     (is (equal '("3") (agent:action-keys reader seen :deny)))
     (is (equal '("2") (agent:action-keys reader seen :approve-always)))
     (is-false (agent:asks-of (agent:observe reader (codex-menu (rest lines)))))
