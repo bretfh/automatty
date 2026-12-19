@@ -8,6 +8,34 @@ proposed milestones. Track results per build, platform and CLI version.
 A smaller binary, a longer reader list and a correct answer to one prompt
 each tell us something different.
 
+** Starting with v0.1.9
+
+These seven goals span several releases. A check here means the behavior
+has a repeatable test in the development tree.
+
+1. Agent support
+   - [X] Read Codex command requests at two widths and decline by ID
+     in a live CLI. See [[file:verification.org][how to reproduce it]].
+   - [ ] Verify edit approvals, successful turns and more packaged CLIs.
+2. One workstation across servers
+   - [ ] Keep the healthy host interactive while a second reconnects.
+     Verify the original question before sending a staged answer.
+3. Performance
+   - [ ] Reduce 40-pane memory, fresh inventory time and p99 echo latency
+     under load. Report both SBCL and Miser on the same workloads.
+4. Terminal fidelity
+   - [ ] Preserve decomposed accents and joined emoji through readback,
+     scrollback, redraw and recovery.
+5. Recovery
+   - [ ] Show whether each agent survived, resumed a saved conversation
+     or started fresh. Test retained history limits and crash recovery.
+6. Programmable workflows
+   - [X] Guard named actions with the same question ID as numeric answers.
+   - [ ] Expose a resumable event stream with explicit gaps on reconnect.
+7. Everyday use
+   - [ ] Check that new users can find, review and return to a remote
+     question with either keyboard or mouse, then reattach after restart.
+
 ** Included in v0.1.8
 
 - A read-only guide with linked topics, examples and active server settings.
@@ -42,11 +70,11 @@ each tell us something different.
 - A Qwen Code recording and provisional Gemini CLI and OpenCode rules.
 
 [[file:verification.org][Measurements and limits]] describe the current evidence. The milestones
-below include both those foundations and the remaining work.
+below give the test plan behind those goals, including earlier results.
 
 ** 1. Recognize the program that is actually running
 
-Start here. A live Linux demo identified the Claude pane as the dynamic
+An early Linux demo identified the Claude pane as the dynamic
 loader and found Codex without recognizing its screen. Both bundled
 recordings passed. Replaying bytes alone misses launch failures.
 

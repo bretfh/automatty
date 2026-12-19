@@ -264,7 +264,10 @@ The index ties version evidence to the matched process in a pipeline."
               :do (ppcre:register-groups-bind (version) (scanner path)
                     (return version))))))
 
-(defun entry-sees (entry term lines)
+(defun entry-named (reader id)
+  (find id (reader-screens reader) :key #'entry-id))
+
+(defun entry-sees (reader entry term lines)
   (let ((match (entry-match entry)))
     (ecase (entry-widget entry)
       (:prompt-input (or (prompt-input term lines)
@@ -272,12 +275,22 @@ The index ties version evidence to the matched process in a pipeline."
       (:spinner (spinner lines))
       (:footer (footer lines :match match :count (entry-lines entry)))
       (:title (title term :match match))
-      (:choice (let ((seen (choice term lines)))
-                 (and seen
-                      (or (null (entry-question entry))
-                          (matches (entry-question entry) (getf seen :text)))
-                      (or (null match) (matches match (or (getf seen :hint) "")))
-                      seen)))
+      (:choice
+       (let ((question (entry-question entry))
+             (attention (and (eq :permission (entry-id entry)) (entry-named reader :attention))))
+         ;; Pair a permission menu with its title signal. The title on
+         ;; its own still matches the later, non-actionable attention rule.
+         (if (and attention (eq :title (entry-widget attention)))
+             (and question match (eq :digits (entry-choose entry))
+                  (matches (entry-match attention) (term:term-title term))
+                  (not (term:term-cursor-visible term))
+                  (not (term:term-synchronized-output term))
+                  (confirmation-choice lines question match (entry-actions entry)))
+             (let ((seen (choice term lines)))
+               (and seen
+                    (or (null question) (matches question (getf seen :text)))
+                    (or (null match) (matches match (or (getf seen :hint) "")))
+                    seen)))))
       (:framed (let ((seen (framed lines)))
                  (and seen
                       (or (null match)
@@ -286,7 +299,7 @@ The index ties version evidence to the matched process in a pipeline."
 
 (defun observe (reader term &optional (lines (screen-lines term)))
   (loop :for entry :in (reader-screens reader)
-        :for seen := (entry-sees entry term lines)
+        :for seen := (entry-sees reader entry term lines)
         :when seen
           :return (list* :screen (entry-id entry) :means (entry-means entry) seen)))
 
@@ -294,17 +307,18 @@ The index ties version evidence to the matched process in a pipeline."
   (let ((lines (screen-lines term))
         (won nil))
     (loop :for entry :in (reader-screens reader)
-          :for seen := (entry-sees entry term lines)
+          :for seen := (entry-sees reader entry term lines)
           :collect (list (entry-id entry) (entry-widget entry) (entry-means entry)
                          (and seen (not won) (setf won t))
                          seen))))
 
-(defun entry-named (reader id)
-  (find id (reader-screens reader) :key #'entry-id))
-
 (defun offered (reader observation)
   (let ((entry (entry-named reader (getf observation :screen))))
-    (append (mapcar #'car (and entry (entry-actions entry)))
+    (append (loop for (name kind value) in (and entry (entry-actions entry))
+                  when (or (eq kind :keys)
+                           (some (lambda (option) (matches value option))
+                                 (getf observation :options)))
+                    collect name)
             (when (eq :choice (getf observation :widget)) '(:choose))
             (when (or (eq :prompt-input (getf observation :widget)) (and entry (entry-input entry)))
               '(:submit))

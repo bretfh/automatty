@@ -141,8 +141,8 @@ here handles, or one that needs a session the watcher has not joined."
                           (and (eq said t) (agent:agent-reader (pane-agent pane))
                                (agent:agent-turn (pane-agent pane))))))))
 
-(define-message-handler :agent-act (name id action &optional argument)
-  (act-on-pane server watcher name id action argument))
+(define-message-handler :agent-act (name id action &optional argument expected)
+  (act-on-pane server watcher name id action argument expected))
 
 (defun activate-readers (server readers)
   (setf (server-previous-readers server) (list agent:*readers*)

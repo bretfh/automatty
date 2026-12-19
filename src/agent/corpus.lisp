@@ -46,7 +46,8 @@
      term (term:decode-utf-8 decoder (map 'string #'code-char (subseq octets from to))))))
 
 (defun same-choice-p (seen saw)
-  (and (equal (getf seen :question) (getf saw :question))
+  (and (equal (getf seen :context) (getf saw :context))
+       (equal (getf seen :question) (getf saw :question))
        (equal (getf seen :options) (getf saw :options))
        (eql (getf seen :selected) (getf saw :selected))))
 
@@ -58,9 +59,11 @@
     (when (and (eq want (getf seen :screen)) (eq :choice (getf seen :widget))
                (eq want (getf (getf step :saw) :screen))
                (not (same-choice-p seen (getf step :saw))))
-      (push (list :choice (list :question (getf seen :question) :options (getf seen :options)
+      (push (list :choice (list :question (getf seen :question) :context (getf seen :context)
+                                :options (getf seen :options)
                                 :selected (getf seen :selected))
                   :recorded (list :question (getf (getf step :saw) :question)
+                                  :context (getf (getf step :saw) :context)
                                   :options (getf (getf step :saw) :options)
                                   :selected (getf (getf step :saw) :selected)))
             wrong))

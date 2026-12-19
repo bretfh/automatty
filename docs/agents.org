@@ -46,7 +46,7 @@ server start, since a new server can reuse an id.
 | =known= | A reader exists or the program has supplied a signal at some point |
 | =version= and =verified= | Detected program version, when available, and whether an exact reader version matched |
 | =turn= | The agent turn counter on this pane |
-| =asks= | The question, detail and numbered options when recognized |
+| =asks= | The question, details and numbered options. =chosen= is the highlighted option, counting from one, when visible. |
 | =driven_by= and =queued= | Last controlling pane and pending work, when available |
 
 Review the question and the proposed effect before answering. A recognized
@@ -148,6 +148,20 @@ accepted input. Check the following turn for the program's response.
 An omitted =--question= retains the immediate CLI behavior and cannot
 guard a decision taken from an older snapshot.
 
+On the development build you can also use a named action with the ID.
+For example, to decline a command and wait for the screen to change, run
+
+#+begin_src sh
+atty -L "$server" agent act ":$pane_id" deny --question "$question_id"
+#+end_src
+
+The same guard works with =approve=, =approve-always= and =choose N=.
+A stale or claimed ID returns 3. An action the reader cannot offer
+returns 2. If the screen transition times out, inspect the pane before
+retrying. A write may already have reached the program. Use an updated
+client and server together. Older clients can ignore extra arguments to
+=agent act=. With v0.1.8 use =agent answer= for guarded decisions.
+
 The pane owner serializes the check and write. The ID follows a dialog
 across a highlight move. Observing it disappear and return creates
 a new ID, even with identical wording. A terminal alone cannot distinguish
@@ -212,6 +226,20 @@ a fresh start.
 - [[file:../src/mux/server/actions.lisp][Actions]] check the current screen and dispatch input to the pane owner.
 
 ** Reader coverage
+
+Codex 0.177.1 has recordings for the idle prompt and working indicator.
+The development build also reads the command approval menu. In
+=agent list --blocked --json=, =asks.detail= starts with the command,
+followed by the environment and reason when visible. =agent observe=
+shows which choice is highlighted. Moving that highlight keeps the ID.
+
+The reader requires the Action Required title, a hidden cursor, a
+complete question, a command, a known set of numbered choices with one
+selection, and the confirmation hint at the bottom. A title alone can
+flag a pane for attention. If there are no choices, open the pane.
+A custom title, a clipped menu or different CLI wording may prevent
+review. Other Codex dialogs still need their own tests. See the
+[[file:verification.org][recordings and live test]].
 
 Qwen Code 0.14.5 was captured in an isolated home at 100 × 35. Its corpus
 joins two launches with a terminal reset. The first shows the sign-in

@@ -249,3 +249,45 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                                 (string= marker s :end2 (length marker)))))
                        (above-prompt-box lines) :from-end t)))
     (and line (string-trim (append +blank+ (coerce marker 'list)) line))))
+
+(defun confirmation-labels (body options end)
+  "A label can wrap. Keep even a long scope such as an allowed command prefix."
+  (loop for (option next) on options
+        for from = (1+ (getf option :y))
+        for to = (if next (getf next :y) end)
+        for rest = (loop for line in (subseq body from to)
+                         unless (blank-p line) collect (string-trim +blank+ line))
+        collect (format nil "~{~A~^ ~}" (cons (getf option :label) rest))))
+
+(defun confirmation-choice (lines question footer actions)
+  "Read a numbered confirmation from its heading down to the last visible
+hint. Require a single selection and a known meaning for every option."
+  (let* ((end (position-if-not #'blank-p lines :from-end t))
+         (hint (and end (string-trim +blank+ (nth end lines)))))
+    (unless (matches footer hint) (return-from confirmation-choice nil))
+    (let* ((body (subseq lines 0 end))
+           (options (numbered-options body))
+           (selected (position-if (lambda (o) (getf o :marker)) options)))
+      (unless (and selected (= 1 (count-if (lambda (o) (getf o :marker)) options)))
+        (return-from confirmation-choice nil))
+      (let* ((above (loop for line in body repeat (getf (first options) :y)
+                          unless (blank-p line) collect (string-trim +blank+ line)))
+             (start (position-if (lambda (line) (matches question line)) above :from-end t))
+             (header (and start (nthcdr start above)))
+             (command (position-if (lambda (line) (and (starts line "$ ") (> (length line) 2)))
+                                   (rest header)))
+             (labels (confirmation-labels body options end))
+             (meanings
+               (loop for label in labels
+                     collect (loop for (name kind pattern) in actions
+                                   when (and (eq kind :option) (matches pattern label))
+                                     return name))))
+        ;; Missing, duplicated, reordered or unfamiliar options require
+        ;; opening the pane. Never infer an answer from its position alone.
+        (when (and command
+                   (member meanings '((:approve :deny) (:approve :approve-always :deny))
+                           :test #'equal))
+          (list :widget :choice :question (first header)
+                :context (append (nthcdr command (rest header)) (subseq (rest header) 0 command))
+                :text (format nil "~{~A~^~%~}" header)
+                :options labels :numbered t :selected selected :hint hint))))))

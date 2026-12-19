@@ -237,12 +237,21 @@ paste itself makes before the program has started on it."
     (let* ((action (find (third args) '(:approve :approve-always :deny :choose :submit :interrupt)
                          :test #'string-equal))
            (argument (case action
-                       (:choose (and (fourth args) (parse-integer (fourth args) :junk-allowed t)))
-                       (:submit (fourth args)))))
+                       (:choose (and (fourth args) (parse-integer (fourth args))))
+                       (:submit (fourth args))))
+           (extra (nthcdr (if (member action '(:choose :submit)) 4 3) args)))
       (unless action
         (error "~A is not something atty can do: approve, approve-always, deny, choose, submit or interrupt"
                (third args)))
-      (let* ((said (request path (list (list :agent-act session id action argument))
+      (when (and (member action '(:choose :submit)) (null argument))
+        (error "~(~A~) requires an argument" action))
+      (when (and extra
+                 (not (and (member action '(:approve :approve-always :deny :choose))
+                           (= 2 (length extra)) (string= "--question" (first extra))
+                           (plusp (length (second extra))))))
+        (error "Expected --question <id> after approve, approve-always, deny or choose <n>"))
+      (let* ((message (list* :agent-act session id action argument (and extra (rest extra))))
+             (said (request path (list message)
                           :patience 15
                           :done (lambda (f) (eq :agent-acted (first f)))))
              (form (find :agent-acted said :key #'first)))
@@ -255,7 +264,9 @@ paste itself makes before the program has started on it."
                      (second args) screen detail)
              (sb-ext:quit :unix-status 2))
             (:busy (error "~A is still submitting a prompt" (second args)))
-            (:stale (error "~A changed before the action could be sent" (second args)))
+            (:stale
+             (format *error-output* "~&atty: ~A changed or was already answered~%" (second args))
+             (sb-ext:quit :unix-status 3))
             (:failed
              (format *error-output* "~&atty: ~A did not confirm the expected transition~%"
                      (second args))

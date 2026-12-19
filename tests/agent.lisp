@@ -516,3 +516,73 @@
         (is-false (agent:agent-verified a))
         (is (eq state (getf (agent::observe reader (screen-of (list line))) :means)))
         (is-false (agent::observe reader (screen-of '("ordinary output"))))))))
+
+(defparameter +codex-command+
+  '("  Would you like to run the following command?"
+    "  Environment: local"
+    "  Reason: May I print this?"
+    "  $ printf check"
+    "› 1. Yes, proceed (y)"
+    "  2. No, and tell Codex what to do differently (esc)"
+    "  Press enter to confirm or esc to cancel"))
+
+(defun codex-menu (lines)
+  (let ((term (screen-of lines :width 100 :height 24)))
+    (say term (csi "?25l") (osc "0;[ ! ] Action Required | test | work"))
+    term))
+
+(test codex-approval-uses-the-command-and-the-whole-menu
+  (let* ((reader (agent:reader-named "codex"))
+         (term (codex-menu (append '("prior output?" "  1. Something else") +codex-command+)))
+         (seen (agent:observe reader term))
+         (asks (agent:asks-of seen)))
+    (is (eq :permission (getf seen :screen)))
+    (is (equal "Would you like to run the following command?" (getf asks :question)))
+    (is (equal '("$ printf check" "Environment: local" "Reason: May I print this?")
+               (getf asks :detail)))
+    (is (eql 1 (getf asks :chosen)))
+    (is (equal '("1") (agent:action-keys reader seen :approve)))
+    (is (equal '("2") (agent:action-keys reader seen :deny)))
+    (is-false (member :approve-always (agent:offered reader seen)))
+    (is-false (agent:action-keys reader seen :approve-always))
+    (is-false (agent:action-keys reader seen :choose 3))
+    (say term (csi "?2026h"))
+    (is-false (agent:asks-of (agent:observe reader term)))
+    (say term (csi "?2026l") (csi "?25h"))
+    (is-false (agent:asks-of (agent:observe reader term)))
+    (say term (csi "?25l") (osc "0;Ordinary transcript"))
+    (is-false (agent:observe reader term))))
+
+(test codex-declines-to-guess-from-a-partial-or-quoted-menu
+  (let ((reader (agent:reader-named "codex")))
+    (dolist (lines (list (rest +codex-command+)
+                         (remove (fourth +codex-command+) +codex-command+)
+                         (butlast +codex-command+)
+                         (append +codex-command+ '("another message"))
+                         (substitute "  1. Yes, proceed (y)" (fifth +codex-command+) +codex-command+)
+                         (substitute "› 2. No, and tell Codex what to do differently (esc)"
+                                     (sixth +codex-command+) +codex-command+)
+                         (substitute "  2. A new, unknown option" (sixth +codex-command+) +codex-command+)))
+      (is-false (agent:offered reader (agent:observe reader (codex-menu lines)))))
+    (let ((term (codex-menu (butlast +codex-command+))))
+      (say term (osc "0;[ ! ] Action Required | test | work"))
+      (let ((seen (agent:observe reader term)))
+        (is (eq :blocked (getf seen :means)))
+        (is-false (agent:offered reader seen))
+        (is-false (agent:asks-of seen))))))
+
+(test codex-choice-movement-preserves-the-claim-but-a-new-command-invalidates-it
+  (let* ((a (agent:make-agent :programs '("codex")))
+         (moved (append (subseq +codex-command+ 0 4)
+                        '("  1. Yes, proceed (y)"
+                          "› 2. No, and tell Codex what to do differently (esc)")
+                        (last +codex-command+))))
+    (agent:agent-look a (codex-menu +codex-command+) 10 t)
+    (let ((id (agent:agent-question-id a)))
+      (is-true id)
+      (agent:agent-look a (codex-menu moved) 20 t)
+      (is (equal id (agent:agent-question-id a)))
+      (is (eql 2 (getf (agent:agent-asks a nil) :chosen)))
+      (agent:agent-look a (codex-menu (substitute "  $ printf changed" (fourth moved) moved)) 30 t)
+      (is-true (agent:agent-question-id a))
+      (is-false (equal id (agent:agent-question-id a))))))

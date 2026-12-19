@@ -201,9 +201,13 @@ miser-replay: test-miser
 # The matrix writes JSON to stdout, progress to stderr. SPACE-separated HOSTS
 # runs a subset of the adapters in tests/terminals.py.
 HOSTS ?=
-.PHONY: test-agents test-terminals
+.PHONY: test-agents test-codex test-terminals
 test-agents: $(ATTY_OUT)
 	python3 tests/agents.py "$(ATTY_OUT)"
+
+# Optional live TUI check. Requires codex on PATH and uses a loopback provider.
+test-codex: $(ATTY_OUT)
+	python3 tests/codex.py "$(ATTY_OUT)"
 
 test-terminals:
 	@$(MAKE) --no-print-directory "$(ATTY_OUT)" >&2

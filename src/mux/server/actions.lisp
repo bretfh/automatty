@@ -16,6 +16,8 @@
   "Require an expected transition to a recognized screen. A blank redraw,
 a title update or moving the highlight is insufficient."
   (let ((state (getf after :means)))
+    (when (and (eq state :blocked) (eq (getf after :widget) :title))
+      (return-from action-confirmed-p nil))
     (case action
       (:submit (or (eq state :working)
                    (and (eq state :blocked) (not (same-dialog-p before after)))))
@@ -44,7 +46,7 @@ a title update or moving the highlight is insufficient."
                                :wait nil)))
      t)))
 
-(defun act-on-pane (server watcher name id action argument)
+(defun act-on-pane (server watcher name id action argument &optional expected)
   (let* ((pane (find-pane server name id))
          (agent (and pane (pane-agent pane)))
          (reader (and agent (agent:agent-reader agent)))
@@ -66,6 +68,7 @@ a title update or moving the highlight is insufficient."
                (let ((still (and agent (agent:agent-still-since agent))))
                  (cond
                    ((or (null pane) (not (eq pane (find-pane server name id)))) (reply :gone))
+                   ((and expected (not (equal expected question-id))) (reply :stale))
                    ((null reader) (reply :no-reader))
                    ((and still (not (eq action :interrupt)) (< (- (now-ms) still) +action-settle+)
                          (< (now-ms) deadline))
@@ -80,6 +83,8 @@ a title update or moving the highlight is insufficient."
                                ((or (not (eq reader (agent:agent-reader agent)))
                                     (/= turn (agent:agent-turn agent))
                                     (not (equal question-id (agent:agent-question-id agent)))
+                                    (and expected
+                                         (not (same-dialog-p (agent:agent-reason agent) seen)))
                                     (and question-id (equal question-id (agent:agent-answered agent)))
                                     (and (or before seen) (not (same-dialog-p before seen)))) :stale)
                                ((not keys) :not-offered)

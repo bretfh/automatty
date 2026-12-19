@@ -254,9 +254,21 @@ set. macOS hosts require a native runner.
 [[file:../readers/codex/0.177.1/expect.lisp][Codex 0.177.1 fixture]] came from a 100 × 32 PTY in an empty home. Its
 provider pointed at a closed loopback port. The recording covers the prompt,
 submission of the word =test=, a working indicator and Escape returning to
-the prompt. There was no authenticated provider or model response. The
-reader offers no automatic permission decisions. Real tool approvals and
-successful task completion need their own recordings.
+the prompt. There was no authenticated provider or model response.
+
+On the v0.1.9 development branch, the [[file:../readers/codex/0.177.1/command-56/expect.lisp][56-column]] and
+[[file:../readers/codex/0.177.1/command-80/expect.lisp][80-column]] recordings cover a live Codex command request, moving
+the highlight and declining. The narrow menu wraps a choice over two
+lines. The tests compare the heading, command, context, labels and
+selection. The 80-column replay also checks the digit sent for denial.
+
+With =codex= on PATH, run =make test-codex=. The [[file:../tests/codex.py][test]] runs the installed
+CLI inside Automatty with a temporary home and a loopback provider.
+The provider asks to run =printf atty-probe=. The test tries an expired
+question ID, declines the real question, checks for cancellation and an
+idle screen, then retries the used ID. It exercises both =agent answer=
+and =agent act=. It needs no API key. Granting permission and completing
+a task against an external model remain untested.
 
 ** Build with Miser
 
@@ -328,8 +340,9 @@ package exposed no matching CLI version. This one observation leaves
 other states and launch environments to test.
 
 =readers verify= checks whole steps and byte-at-a-time replay. Across the
-four recordings, 19 steps passed and two optional trust screens were
-skipped. The library suite also checks chunks of seven and 513 bytes.
+four v0.1.8 recordings, 19 steps passed and two optional trust screens were
+skipped. The development build adds six passing steps across two Codex
+recordings. The library suite also checks chunks of seven and 513 bytes.
 Testing the earlier Cursor definition against the September recording
 fails first at byte 35,266. The inherited reader with the new rule passes.
 

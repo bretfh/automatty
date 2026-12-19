@@ -17,14 +17,19 @@ the shell it’s working in, with the same history, environment and
 working directory. If you name a pane =tests=, a script can read it with
 =atty read-pane tests=.
 
-Automatty runs a terminal emulator for every pane, including the ones
-nobody’s looking at. When Codex or Claude Code asks for permission
-three windows away, Automatty can read the question, the choices
-and even which one is highlighted.
+Every pane has its own terminal emulator. While you’re away, Automatty
+keeps following the build and can read a question an agent leaves on
+screen. Run =atty servers --waiting= to see who needs you across
+[[file:docs/agents.org][local and SSH servers]], oldest first. Open a question, answer it in its
+own terminal and detach to go back to the list.
 
-=atty servers --waiting= brings those questions together, oldest first.
-[[file:docs/agents.org][Connect a server over SSH]] and its panes join the same list. Open a
-question to answer it in its own terminal. Detach to go back to the list.
+A script can show you the command and its choices, then send your answer
+with the [[file:docs/agents.org][question ID]]. If the command changed or someone else answered
+first, Automatty refuses the write.
+
+Claude Code supports command review in v0.1.8. That release recognizes
+Codex working and idle screens. The development build adds [[file:docs/agents.org][command review]]
+for Codex too.
 
 ** Make it yours
 

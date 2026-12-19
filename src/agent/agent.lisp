@@ -291,7 +291,7 @@
                                        :until (starts line "Tip:")
                                        :collect line))))
       (list :subject (or (first before) question)
-            :detail (rest before)
+            :detail (or (getf seen :context) (rest before))
             :question question
             :options (loop :for option :in (getf seen :options)
                            :for n :from 1

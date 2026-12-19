@@ -68,6 +68,7 @@ alone is looked for in the caller's session first."
                                              (list :subject (getf asks :subject)
                                                    :question (getf asks :question)
                                                    :detail (getf asks :detail)
+                                                   :chosen (getf asks :chosen)
                                                    :options (mapcar (lambda (o)
                                                                       (list :n (first o)
                                                                             :text (second o)))
@@ -223,7 +224,7 @@ alone is looked for in the caller's session first."
       (t
        (format t "~&screen  ~(~A~), which means ~(~A~)~%" (getf seen :screen) (getf seen :means))
        (when (getf seen :question) (format t "~&asks    ~A~%" (getf seen :question)))
-       (dolist (line (getf seen :subject)) (format t "~&about   ~A~%" line))
+       (dolist (line (or (getf seen :context) (getf seen :subject))) (format t "~&about   ~A~%" line))
        (loop :for option :in (getf seen :options)
              :for n :from 1
              :do (format t "~&  ~:[ ~;>~] ~D. ~A~%" (eql (1- n) (getf seen :selected)) n option))
