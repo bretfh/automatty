@@ -105,7 +105,7 @@ a title update or moving the highlight is insufficient."
   (loop :for s :in (if session (list session) (server-sessions server))
         :append (mapcar (lambda (p) (agent-row s p)) (session-panes s))))
 
-(defun answer-pane (server watcher name id n &optional caller-pane)
+(defun answer-pane (server watcher name id n &optional caller-pane expected)
   "Answer only the question that is still on screen. Returns t, :stale,
 :gone, :not-blocked or :no-such-option."
   (let* ((pane (find-pane server name id))
@@ -119,7 +119,10 @@ a title update or moving the highlight is insufficient."
                         (keys (and seen (agent:action-keys reader seen :choose n))))
                    (cond
                      ((not (eq :blocked (agent:agent-state agent))) :not-blocked)
-                     ((or (pane-enter-pending pane)
+                     ((or (and expected
+                               (not (equal expected (list (agent:agent-turn agent)
+                                                          (agent:agent-asks agent nil)))))
+                          (pane-enter-pending pane)
                           (and reader (or (not (eq :blocked (getf seen :means)))
                                           (not (same-dialog-p (agent:agent-reason agent) seen))
                                           (not (equal asks (agent:asks-of seen))))))

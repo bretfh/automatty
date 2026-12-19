@@ -24,7 +24,7 @@
 
 (declaim (ftype (function (t) fixnum) chrome-bottom))
 (defun chrome-bottom (watcher)
-  (if (and watcher (watcher-session watcher)) 3 0))
+  (if (and watcher (watcher-session watcher)) (if +desk+ 1 3) 0))
 
 ;;; A button is a widget like any other, except a click on it does not run
 ;;; anything itself: what it does is said by RUNS, a form for the server to
@@ -89,6 +89,12 @@ what a click on something drawn client-side lands on."
 
 (defun squeezed (child)
   (make-instance 'squeezed :parts (list child) :expand 1))
+
+(defmethod atty/ui:under ((w squeezed) line col)
+  ;; A cropped control must never be clickable through the adjacent field.
+  (when (and (<= (atty/ui:left w) col) (< col (atty/ui:right w))
+             (<= (atty/ui:top w) line) (< line (atty/ui:bottom w)))
+    (call-next-method)))
 
 (defmethod atty/ui:measure ((w squeezed) m aw ah)
   (let ((part (first (atty/ui:parts w))))

@@ -57,6 +57,8 @@ passed under an overlay. Answers whether it did."
                                         (zoomed (view-zoomed-in session view)))
   "What the session looks like: the bar, the rail of sessions and the panes
 under it."
+  (when +desk+
+    (return-from session-tree (desk-tree session view layout focus zoomed)))
   (let ((panes (layout-tree layout focus session view zoomed)))
     (if (rail-shown-p view)
         (atty/ui:column

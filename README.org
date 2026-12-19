@@ -288,7 +288,33 @@ While a pane is read back its frame says how far from live, which hit this is,
 and carries a =⌕ find= button; a click on the =↓ N to live= chip is back to
 live.
 
-These are defaults. =~/.config/atty/init.lisp= (or under =$XDG_CONFIG_HOME=)
+** Trying the split desk
+
+On the =test-ui= branch, add =(configure :desk t)= to the server's
+=init.lisp= before starting it. The classic layout remains the default.
+The desk starts with session tabs across the top. =C-b T= still toggles
+the session rail. The window picker appears when a session has multiple
+windows.
+
+- Click a pane title to focus it. =Zoom= and =Restore= work like =C-b z=.
+  Drag the separator marked =↔= or =↕=. =Balance= restores equal shares
+  in this window. Sizes belong to the view and reset when the split
+  layout changes. =Swap= exchanges the focused pane with the next one
+  for everyone in the window. Pane numbers change, stable IDs stay put.
+- =C-b W= opens the pane navigator. Click a row or use the arrows or
+  wheel to preview. Click a session heading to fold it. =Open= or
+  Return moves focus, Escape leaves it where it was. =C-b w= still
+  opens the full switchboard.
+- Click =Review= on a waiting pane or =C-b N= for the server's queue.
+  Click an option or press its digit to select it, then click =Send=
+  or press Return to confirm. Switching questions drops the selection.
+  =o= opens the pane for direct input, including prompts without a
+  recognized set of options. These two steps apply to the desk queue.
+  Direct terminal input and =atty agent answer= still act immediately.
+
+** Configuration
+
+=~/.config/atty/init.lisp= (or under =$XDG_CONFIG_HOME=)
 is Lisp the server loads when it starts, in the package =automatty/user=, which
 uses =cl= and =automatty= and nothing else. Keys, modes, commands and everything
 drawn over the panes live in the server; a terminal attached only sends what

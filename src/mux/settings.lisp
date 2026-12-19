@@ -116,6 +116,10 @@ slip in an init file says so rather than doing nothing."
   "Whether a terminal shows the bar when it first attaches; C-b t changes it for that terminal."
   :check #'check-boolean)
 
+(defsetting +desk+ nil
+  "Use the split desk, pane navigator and staged review queue on this server."
+  :check #'check-boolean)
+
 (defsetting +rail-by-default+ t
   "Whether a terminal shows the rail of sessions down the left when it first attaches; C-b T changes it for that terminal."
   :check #'check-boolean)

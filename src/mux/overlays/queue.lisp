@@ -418,6 +418,5 @@ what it says"
 (atty/mode:define-key 'queue-filter-mode "C-g"    #'queue-clear-filter)
 
 (defcommand (show-queue :group agents) ()
-            "every question anywhere, oldest first; a digit answers it"
-            (let ((q (%make-queue)))
-              (push-overlay *client* q)))
+            "every question anywhere, oldest first"
+            (if +desk+ (open-review *client*) (push-overlay *client* (%make-queue))))

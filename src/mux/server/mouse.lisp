@@ -149,6 +149,8 @@ is marked when it comes up is copied."
        (multiple-value-bind (pane hit) (pane-at watcher x y)
          (setf (watcher-held watcher) nil)
          (cond
+           ((and (eq button :left) (typep (region-at watcher x y) 'divider))
+            (grab-divider watcher (region-at watcher x y) x y))
            ((and (typep hit 'scrollbar) (eq button :left))
             (let ((part (scrollbar-part hit y)))
               (case part
@@ -179,6 +181,7 @@ is marked when it comes up is copied."
                              (watcher-held watcher) (list :mark pane))))))))))
       (:drag
        (case (first held)
+         (:divider (move-divider watcher held x y))
          (:thumb
           (let* ((pane (second held))
                  (bar (pane-scrollbar watcher pane)))

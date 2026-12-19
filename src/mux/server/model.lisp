@@ -55,7 +55,8 @@ command line."
   (at 0 :type fixnum)
   (spots nil :type list)
   (bar-p +bar-by-default+)
-  (rail-p +rail-by-default+)
+  (rail-p (and (not +desk+) +rail-by-default+))
+  (shares nil :type list)
   (scrollbars-p +scrollbars-by-default+)
   (field-kind 0 :type fixnum)
   (rows 24 :type fixnum)
@@ -64,7 +65,7 @@ command line."
 
 (defun view-like (view &key (rows (view-rows view)) (cols (view-cols view)))
   (make-view :window (view-window view) :at (view-at view) :spots (view-spots view)
-             :bar-p (view-bar-p view) :rail-p (view-rail-p view)
+             :bar-p (view-bar-p view) :rail-p (view-rail-p view) :shares (view-shares view)
              :scrollbars-p (view-scrollbars-p view) :field-kind (view-field-kind view)
              :rows rows :cols cols))
 

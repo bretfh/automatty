@@ -25,6 +25,7 @@
     ("z" . zoom-pane)
     ("N" . show-queue)
     ("w" . switchboard)
+    ("W" . pane-navigator)
     ("e" . explain-pane)
     ("C" . new-session)
     ("c" . new-window)

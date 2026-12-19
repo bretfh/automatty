@@ -188,7 +188,9 @@ NARROW keeps three letters of each name."
          (name (- +rail-width+ 7)))
     (make-instance 'rail-row
                    :session (session-name session)
-                   :runs (cond ((eq state :blocked)
+                   :runs (cond ((and +desk+ (eq state :blocked))
+                                (lambda () (open-review *client* (cons (session-name session) (pane-id worst)))))
+                               ((eq state :blocked)
                                 (lambda () (asks-or-go *client* session worst)))
                                (worst
                                 (lambda () (focus-pane (session-server session) *client* (session-name session) (pane-id worst))))
@@ -346,4 +348,6 @@ windows their least room, :tight when its narrow forms do, else :narrow."
 of the column the panes are in, so how many rows it takes is whatever it
 measures to rather than a number somebody has to keep in step."
   (when (and (view-bar-p view) *bar*)
-    (funcall *bar* session view)))
+    (if (and +desk+ (eq *bar* #'default-bar))
+        (desk-bar session view)
+        (funcall *bar* session view))))
