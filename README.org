@@ -40,8 +40,8 @@ Common Lisp. You can teach Automatty to recognize a new agent with a
 
 ** Try it
 
-For the layout above, [[file:docs/install.org][build the test-ui branch from source]] and choose
-Desk during setup. Start in any project directory.
+[[file:docs/install.org][Install Automatty]] for Linux or macOS, then open a terminal in your
+project directory. Choose Desk during setup for the layout above.
 
 #+begin_src sh
 atty setup

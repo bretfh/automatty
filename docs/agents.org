@@ -38,9 +38,9 @@ server start, since a new server can reuse an id.
 
 | JSON field | What it tells you |
 |------------+-------------------|
-| =generation= | On =test-ui=, a fresh identifier for each daemon instance |
-| =identity_source= | On =test-ui=, foreground, command, title, ambiguous or null |
-| =question_id= | On =test-ui=, an opaque ID for the current observed blocking dialog, otherwise null |
+| =generation= | A fresh identifier for each daemon instance |
+| =identity_source= | Foreground, command, title, ambiguous or null |
+| =question_id= | An opaque ID for the current observed blocking dialog, otherwise null |
 | =state= | Current estimate, including =unknown= |
 | =state_source= | =reader= for a matched screen, =signal= for a program report, =activity= for motion or quiet, =settling= or =unrecognized= when uncertain |
 | =known= | A reader exists or the program has supplied a signal at some point |
@@ -73,12 +73,12 @@ through a trusted connection in a private directory.
 a flat array, including =[]= when no rows match. If a socket fails to reply,
 successful rows go to stdout, the failed name goes to stderr, and the command
 exits 1. Check the exit status before treating an empty list as all clear.
-Each server supplies its own snapshot. The =test-ui= client overlaps up
+Each server supplies its own snapshot. The client overlaps up
 to four socket requests and prints results in name order. The CLI waits
 for replies or timeouts before printing. A server restart changes
 =generation=. Use =(server, generation, id)= when caching rows.
 
-*** Open a pane from another daemon on test-ui
+*** Open a pane from another daemon
 
 [[file:images/servers.png]]
 
@@ -93,7 +93,7 @@ the online count for missing servers. Open a row to review on its owner.
 The directory only previews options. With Desk on the target, the server
 opens live Review for a still-blocked target. Other panes open directly.
 A question can change between polling and attaching. Check the live
-question before confirming. Use matching test-ui builds for this feature.
+question before confirming. Use matching v0.1.8 builds for this feature.
 
 =atty servers= discovers local sockets and accepts repeated =--ssh= and
 =--socket= options. Give each endpoint a unique label. Use a trusted SSH
@@ -130,7 +130,7 @@ them on entry. A file contains one list of declarations. The client reads it as 
 - The directory uses private client-owned forwarding paths. Other CLI
   processes do not discover those forwards in =--all-servers=.
 
-** Answer the question you reviewed on test-ui
+** Answer the question you reviewed
 
 Read =agent list --blocked --json=. Show the person deciding the subject,
 details and available options. Keep the server, generation, pane ID and
@@ -172,7 +172,7 @@ loads =init.lisp= as executable Common Lisp separately.
    priority over inherited entries. A repeated ID replaces the parent's
    rules for that ID. Compare the [[file:../readers/cursor-agent/2026.06.19-20-24-33-653a7fb/reader.lisp][first Cursor reader]] with its
    [[file:../readers/cursor-agent/2026.09.18-9a7762b/reader.lisp][successor]].
-3. On =test-ui=, test the proposed file before installing it with
+3. Test the proposed file before installing it with
    =./atty readers check RECORDING-DIR FILE=. The checker compares the
    installed and inherited readers, expected screens and available
    actions. It shows a masked grid at the first mismatch. It hides
@@ -195,7 +195,7 @@ Offline verification only replays captured bytes.
 
 =atty readers update= fetches the index and reader definitions from the
 project's main branch by default. =ATTY_READERS_URL= selects another
-catalog base. On =test-ui= a refused definition rejects the batch.
+catalog base. A refused definition rejects the batch.
 Running servers recheck their panes after loading definitions. Use
 =atty -L lab readers rollback= for one level of undo on server =lab=.
 Updates across multiple servers are independent. Check each response. This operation changes in-memory readers.
@@ -211,7 +211,7 @@ a fresh start.
   [[file:../src/mux/client/cli.lisp][The client]] combines multiple replies and preserves their origins.
 - [[file:../src/mux/server/actions.lisp][Actions]] check the current screen and dispatch input to the pane owner.
 
-** Reader coverage on test-ui
+** Reader coverage
 
 Qwen Code 0.14.5 was captured in an isolated home at 100 × 35. Its corpus
 joins two launches with a terminal reset. The first shows the sign-in

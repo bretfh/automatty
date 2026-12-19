@@ -2,10 +2,10 @@
 
 [[file:../README.org][Automatty]] · [[file:install.org][Installation]] · [[file:agents.org][Driving panes]]
 
-Run =atty setup= to choose Desk and a theme on =test-ui=. Classic is
+Run =atty setup= to choose Desk and a theme. Classic is
 the default without an init file. Press =C-b h= for the built-in guide.
 
-** Try a guided workspace on test-ui
+** Try a guided workspace
 
 From the checkout, =make demo= starts a simulated release in two temporary
 local daemons. Try it in a terminal at least 130 columns wide and 30 rows
@@ -173,13 +173,13 @@ While a pane is read back its frame says how far from live, which hit this is,
 and carries a =⌕ find= button; a click on the =↓ N to live= chip is back to
 live.
 
-On =test-ui=, in Find, wheel up for an older match and down for a newer one. The
+In Find, wheel up for an older match and down for a newer one. The
 counter starts at the newest match and counts across the entire search.
 Return keeps the match. In that pane, the wheel and =n= or =N= move by match,
 Shift-wheel scrolls by line, and =/= reopens the list at the kept row.
 Press =q= to return to live input.
 
-** Guided setup on test-ui
+** Guided setup
 
 Run =atty setup= in a terminal. Click the choices or use Up and Down to
 pick a row and Left and Right to change it. Try Dream, Harbor or Paper
@@ -217,7 +217,7 @@ Automatty does not watch =.moonli= files. After edits, convert again
 and review or merge the output. Keep settings self-contained, since the
 running server has no Moonli runtime.
 
-** Using Desk on test-ui
+** Using Desk
 
 Run =atty setup= or add =(configure :desk t :theme :harbor)= to your
 =init.lisp=. Start a new server to try the layout. Desk and Classic

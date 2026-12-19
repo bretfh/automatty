@@ -8,7 +8,7 @@ proposed milestones. Track results per build, platform and CLI version.
 A smaller binary, a longer reader list and a correct answer to one prompt
 each tell us something different.
 
-** Implemented on test-ui
+** Included in v0.1.8
 
 - A read-only guide with linked topics, examples and active server settings.
   The offline reference exports the same built-in descriptions as JSON.

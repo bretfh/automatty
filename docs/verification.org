@@ -65,7 +65,7 @@ a stale socket, self-addressing after renumbering and renaming, a signal
 from inside a pane, and exact UTF-8 bytes at a raw PTY. The server suite
 also injects an update after the frame diff and checks the next frame.
 
-*** Operations and runtime handoff on test-ui
+*** Operations and runtime handoff
 
 =make test-ops= runs the packaged agent, directory, lifecycle and Desk tests
 and verifies the recorded readers. The inventory test keeps its failed
@@ -311,7 +311,7 @@ changing a default. The Linux census shares a process-group scan for
 next poll. The screen publisher compares rows and reuses unchanged
 immutable ones. It still inspects the grid each time it publishes.
 
-** Current test-ui results
+** Development checks for v0.1.8
 
 The Linux x86-64 development build based on =89e4e48= passed 3,456 SBCL
 checks and 442 Miser terminal-library checks. Packaged clients verified
@@ -341,7 +341,7 @@ peers, including a stalled socket. Both builds passed a separate
 OpenSSH loopback test. A separate two-guest test above covers a lost
 SSH peer. Physical hosts and WAN performance remain untested.
 
-*** Comparing the Linux servers on test-ui
+*** Comparing the Linux servers
 
 One paired run on Linux x86-64 after the Desk redesign, before the menu bar.
 Use these numbers to choose what to measure on your workload.
@@ -388,7 +388,7 @@ Add =--repeat 2= to alternate execution order across two runs.
 [[file:../bench/herdr.py][The paired runner]] starts an attached client and a daemon in separate
 temporary homes for each run. The [[file:measurements/herdr-0.9.5-linux.jsonl][raw JSON Lines file]] contains four runs
 per product, alternating which goes first. The Automatty binary was
-a test-ui SBCL build after the server menu landed and before the final
+a development SBCL build after the server menu landed and before the final
 inspector styling. The Herdr executable reported 0.9.5.
 
 #+begin_src sh

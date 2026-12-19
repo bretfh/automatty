@@ -4,9 +4,9 @@
 
 ** Installing atty
 
-Download the archive for your machine from [[https://github.com/bretfh/automatty/releases/tag/v0.1.7][GitHub releases]].
-These download commands target [[file:releases/v0.1.7.md][v0.1.7]], including =defserver=, =:id= and
-=agent list --all-servers=. Check the migration notes if upgrading from v0.1.6.
+Download the archive for your machine from [[https://github.com/bretfh/automatty/releases/tag/v0.1.8][GitHub releases]].
+[[file:releases/v0.1.8.md][v0.1.8]] adds Desk, guided setup and review across servers. If you’re
+upgrading from v0.1.6, read the [[file:releases/v0.1.7.md][v0.1.7 configuration changes]] first.
 
 | Platform | Archive suffix |
 |----------+----------------|
@@ -21,7 +21,7 @@ In an empty directory, set =platform= to the matching CLI suffix without
 
 #+begin_src sh
 set -eu
-tag=v0.1.7
+tag=v0.1.8
 platform=linux-x86_64
 asset="atty-$tag-$platform.tar.gz"
 base="https://github.com/bretfh/automatty/releases/download/$tag"
@@ -80,7 +80,7 @@ therefore depends on its store paths. Use a distinct server name when
 trying the preview. Rebuild to update it. Published archives, the Mac
 app and the sampling profiler still use SBCL.
 
-*** Pick a runtime per server on test-ui
+*** Pick a runtime per server
 
 SBCL is the release build on Linux and macOS. Guix can build it from
 the checkout. The optional Linux Miser build uses less memory in our
@@ -115,7 +115,7 @@ both directions. It does not guarantee that arbitrary Lisp extensions
 or live attached clients survive a runtime change. A machine short on
 disk can install only the chosen executable and its dependencies.
 
-*** Smaller Linux servers on test-ui
+*** Smaller Linux servers
 
 On Linux x86-64 the SBCL build uses a 1 MiB control stack per thread
 and a 16 MiB allocation interval between collections. This leaves the
@@ -138,7 +138,7 @@ See [[file:verification.org][the measured memory and latency tradeoffs]].
 
 *** Staying current
 
-The =test-ui= client checks the latest published GitHub release.
+The client checks the latest published GitHub release.
 A push to a branch does not trigger an update. Use Git separately to
 check whether your source checkout has fallen behind.
 
@@ -154,7 +154,7 @@ git rev-list --left-right --count HEAD...origin/main  # local-only, upstream-onl
 release feed. A checkout built after the current tag counts as ahead.
 For automation, read the JSON fields =current=, =latest= and =status=.
 A build without a comparable version cannot self-update. These checks
-and exit codes apply to this branch. The v0.1.7 updater can replace a
+and exit codes apply from v0.1.8 onward. The v0.1.7 updater can replace a
 development build with an older published version.
 
 On SBCL, =atty update= installs a newer release into a writable standalone
