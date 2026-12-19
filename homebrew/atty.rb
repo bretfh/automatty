@@ -4,28 +4,28 @@
 class Atty < Formula
   desc "Terminal emulator and multiplexer that knows what the program in each pane is doing"
   homepage "https://github.com/bretfh/automatty"
-  version "0.1.7"
+  version "0.1.8"
   license "GPL-3.0-or-later"
 
   on_macos do
     on_arm do
       url "https://github.com/bretfh/automatty/releases/download/v#{version}/atty-v#{version}-darwin-arm64.tar.gz"
-      sha256 "68770c23f6dbacf16e0cfdd9eb345482f67cac04e92e81d2cc2e159282c54b61"
+      sha256 "db325206f69702f03f3a93386aa0cdbef503af79fa1aefd87c9275533fc21b24"
     end
     on_intel do
       url "https://github.com/bretfh/automatty/releases/download/v#{version}/atty-v#{version}-darwin-x86_64.tar.gz"
-      sha256 "cf3c4fb57aed5bc9a7754f428b5785d5cff0362ca44f4f7193929b5d475f3a48"
+      sha256 "50379087b6590dc97241a5f86c2c4891d6b52b600910b90440f69ef401d467a2"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/bretfh/automatty/releases/download/v#{version}/atty-v#{version}-linux-aarch64.tar.gz"
-      sha256 "8439b6ae4b57437db11d3f9f51348712d34205d42044808d2e6712013260eebd"
+      sha256 "624046d9dd2c67cb4f0fa3c25eba6499a88335e034e656fa0c5fc815fed35af4"
     end
     on_intel do
       url "https://github.com/bretfh/automatty/releases/download/v#{version}/atty-v#{version}-linux-x86_64.tar.gz"
-      sha256 "2354effc7b8f0f2ab3f4bf1da3fae52267e327f9351b324a4044ed51d42b91aa"
+      sha256 "f6f9a9fff7dd3b4d6ec9ef54e2a09e602514ab818809b6505bdd95d433dd61b2"
     end
   end
 
