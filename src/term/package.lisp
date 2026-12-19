@@ -152,6 +152,7 @@
    #:term-dump-to-string
    #:face-plist
    #:color-index-to-rgb
+   #:glyph-end
    #:char-display-width
 
    #:key-event-to-escape-sequence))

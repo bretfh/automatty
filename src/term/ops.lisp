@@ -238,11 +238,15 @@ nothing more."
                          (or plain (not (typep (line-chars reuse) 'simple-base-string)))
                          (>= (length (line-runs reuse)) n))
                     reuse
-                    (%make-line w
-                                (if plain
-                                    (make-string w :element-type 'base-char)
-                                    (make-string w))
-                                (make-array (max n 4) :element-type '(unsigned-byte 32))))))
+                    ;; Store only the significant prefix until this ring slot
+                    ;; needs to grow. Then give it room for a full row.
+                    (let ((capacity (if reuse w end)))
+                      (%make-line w
+                                  (if plain
+                                      (make-string capacity :element-type 'base-char)
+                                      (make-string capacity))
+                                  (make-array (if reuse (max n 4) n)
+                                              :element-type '(unsigned-byte 32)))))))
       (let ((chars (line-chars line))
             (from (row-chars row)))
         (declare (type (simple-array character (*)) from))

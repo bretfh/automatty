@@ -224,7 +224,7 @@
 (defun agent-look (agent term now moved)
   (setf (agent-moved agent) moved)
   (when (or moved (null (agent-lines agent)))
-    (setf (agent-lines agent) (screen-lines term)))
+    (setf (agent-lines agent) (screen-lines term :previous (agent-lines agent))))
   (when moved
     (setf (agent-heard agent) nil
           (agent-still-since agent) now))

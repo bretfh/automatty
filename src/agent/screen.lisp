@@ -2,13 +2,20 @@
 
 (in-package #:atty/agent)
 
-(defun screen-lines (term &key text)
-  (let ((lines (loop :for y :below (term:term-height term)
-                     :collect (string-right-trim " " (if text
-                                                       (term:row-text (term:term-grid-row term y))
-                                                       (term:term-dump-row-string term y))))))
-    (subseq lines 0 (1+ (or (position-if (lambda (l) (plusp (length l))) lines :from-end t)
-                            -1)))))
+(defun screen-lines (term &key text previous)
+  "Keep the strings for unchanged lines. Never publish the mutable grid."
+  (let ((lines nil))
+    (dotimes (y (term:term-height term))
+      (let* ((row (term:term-grid-row term y))
+             (chars (term:row-chars row))
+             (end (1+ (or (position #\Space chars :test-not #'char= :from-end t) -1)))
+             (old (pop previous)))
+        (push (cond ((zerop end) "")
+                    (text (term:row-text row :end end))
+                    ((and old (= end (length old)) (string= chars old :end1 end)) old)
+                    (t (subseq chars 0 end)))
+              lines)))
+    (nreverse (member-if #'plusp lines :key #'length))))
 
 (defun last-lines (term n)
   (let* ((screen (screen-lines term :text t))

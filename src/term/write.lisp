@@ -96,6 +96,21 @@ and combining characters, never arbitrary terminal input."
              (error "Invalid terminal cell suffix at column ~S" x))
            (push (cons x suffix) (row-tails row))))
 
+(defun joins-emoji-p (base previous code)
+  (and (<= #x1F000 base #x1FAFF) (<= #x1F000 code #x1FAFF)
+       (or (<= #x1F3FB code #x1F3FF) (eql previous #x200D))))
+
+(defun glyph-end (text start)
+  "Index after a display glyph beginning at START. Use the same bounded
+suffix rules as streaming PTY writes when measuring labels or highlights."
+  (let ((base (char-code (char text start))))
+    (loop for i from (1+ start) below (min (length text) (+ start 1 +max-tail+))
+          for ch = (char text i) for code = (char-code ch)
+          while (and (>= code #x300) (/= base 32)
+                     (or (and (zerop (char-display-width ch)) (combining-code-p code))
+                         (joins-emoji-p base (char-code (char text (1- i))) code)))
+          finally (return i))))
+
 (defun extend-glyph (term ch width)
   "Consume a combining mark or the next emoji of a joined sequence.
 A pending wrap still belongs to the last column of the current row."
@@ -114,9 +129,8 @@ A pending wrap still belongs to the last column of the current row."
           (return-from extend-glyph zero))
         (let ((tail (row-tail row x)))
           (when (or zero
-                    (and (<= #x1F000 (char-code (row-char row x)) #x1FAFF)
-                         (or (<= #x1F3FB code #x1F3FF)
-                             (and tail (= #x200D (char-code (char tail (1- (length tail)))))))))
+                    (joins-emoji-p (char-code (row-char row x))
+                                   (and tail (char-code (char tail (1- (length tail))))) code))
             (when (< (length tail) +max-tail+)
               (clear-tails row x (1+ x))
               (push (cons x (concatenate 'string tail (string ch))) (row-tails row)))

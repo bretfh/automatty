@@ -32,9 +32,8 @@
 
 (defun columns-of (text)
   "How many columns TEXT takes, which is not how many characters it has."
-  (let ((n 0))
-    (map nil (lambda (ch) (incf n (term:char-display-width ch))) text)
-    n))
+  (loop for i = 0 then (term:glyph-end text i) while (< i (length text))
+        sum (term:char-display-width (char text i))))
 
 (defmethod ui:text-size ((m cells) text font &optional bold family)
            (declare (ignore font bold family))
@@ -78,13 +77,18 @@ short; nil when only the grid's own edge counts.")
     (when (and (<= 0 line) (< line (cells-rows m)))
       (let ((row (svref grid line))
             (x col))
-        (map nil
-             (lambda (ch)
-               (when (and (<= 0 x) (< x edge))
-                 (setf (term:row-char row x) ch
-                       (term:row-face row x) face))
-               (incf x (max 1 (term:char-display-width ch))))
-             text)
+        (loop for i = 0 then end while (< i (length text))
+              for end = (term:glyph-end text i)
+              for ch = (char text i) for width = (term:char-display-width ch)
+              do (when (and (plusp width) (<= 0 x) (< x edge))
+                   (setf (term:row-char row x) ch
+                         (term:row-face row x) face)
+                   (when (> end (1+ i))
+                     (push (cons x (subseq text (1+ i) end)) (term:row-tails row)))
+                   (when (and (= 2 width) (< (1+ x) edge))
+                     (setf (term:row-char row (1+ x)) #\Space
+                           (term:row-face row (1+ x)) face)))
+                 (incf x width))
         x))))
 
 (defun fill-rect (m col line width height face &optional (char #\Space))
