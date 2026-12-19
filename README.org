@@ -1,41 +1,58 @@
-#+TITLE: Automatty
+#+TITLE: automatty
 #+OPTIONS: toc:nil num:nil
 
-*A persistent terminal workspace for coding agents, shells and services.*
+*“The tests are already running in the other window. Go look.”*
+
+Automatty is a terminal multiplexer for Linux and macOS. Every pane has
+a terminal of its own. Your agent can read the one next to it.
 
 [[file:docs/images/automatty.png]]
 
-/Codex is ready. Claude Code needs permission in another window./
+Name a pane =tests= and =atty read-pane tests= gets you what’s on its
+screen. Run it yourself, put it in a script, or let the agent run it.
+Detach and the server keeps the tests running and the
+terminal up to date.
 
-Automatty keeps your programs running when you disconnect. One review
-queue collects questions from local and remote panes over SSH. Inspect
-the live terminal and choose what to send. Each server keeps its own sessions.
+Now turn that around. Of all the agents you’ve left running, which ones
+are waiting on /you/? =atty servers --waiting= brings you their questions,
+oldest first. [[file:docs/agents.org][Connect a server over SSH]] and its panes show up alongside
+yours. Open a question and you’re in the terminal that asked it.
 
-[[file:docs/install.org][Install]] · [[file:docs/guide.org][User guide]] · [[file:docs/agents.org][Agent API]] · [[file:docs/verification.org][Benchmarks and tests]]
+[[file:docs/install.org][Install]] · [[file:docs/guide.org][Using atty]] · [[file:docs/agents.org][Driving panes]] · [[file:docs/verification.org][Run the benchmarks]]
 
-** Start here
+** How much of your terminal can you program?
 
-The screenshot shows Desk on =test-ui=. [[file:docs/install.org][Build this branch]] for the preview.
-Run =atty setup= to choose a theme, then =atty workspace agents= to open
-two shells and a test window. Repeat the workspace command to reattach.
+Right down to what counts as a question. Automatty keeps the screen a
+program drew, including the cursor, colors and highlighted choices.
+That’s how a [[file:readers/][reader]] can tell which answer is selected. When a CLI changes,
+you can teach Automatty the new screen, replay a recording against it
+and load the change into a running server.
 
-** Under load
+[[file:examples/init.lisp][One init file]] can describe your servers, the
+projects on each one, where the shells start and what runs in them.
+Reload it and Automatty makes what’s missing by name. The build you’ve
+got going in an existing window keeps going.
 
-| Linux x86-64, SBCL | Measured locally |
-|--------------------+------------------|
-| 16 panes, 15 streaming logs | 1.13–1.53 ms p95 key echo |
-| 40 idle panes | 94–96 MiB server PSS |
-| 100 idle panes | 150 MiB server PSS |
+It’s written in Common Lisp. The [[file:src/term/package.lisp][terminal emulator]] works on its own
+and has no library dependencies.
 
-Server memory excludes the programs in the panes. Both Linux builds passed
-cursor and resize checks on *16 terminal hosts*. Live shell recovery runs
-in CI on Linux and macOS. [[file:docs/verification.org][Reproduce the measurements.]]
+** What happens when it’s busy?
 
-** Make it yours
+We had 15 panes printing colored logs and typed into the sixteenth.
+In two Linux runs on SBCL, 95% of keystrokes came back through the client in
+under 1.6 ms. In a separate run, 100 panes wrote 200,000 lines between
+them. We read the last line back from every one.
 
-[[file:examples/init.lisp][Declare servers and layouts]] in Common Lisp. [[file:docs/agents.org][Drive panes from scripts]] with
-JSON. When an agent changes its interface, [[file:readers/][update its screen reader]]
-and replay a recorded session to check the fix. The [[file:src/term/package.lisp][terminal emulator]]
-also works as a standalone library.
+You can even upgrade Automatty halfway through typing a command.
+[[file:tests/lifecycle.py][We test that literally]]. Type half a line, detach, restart the server,
+reattach and finish the line in the same shell.
+
+[[file:docs/verification.org][Measurements, raw results and the 16-terminal test suite]]
+
+** Getting started
+
+[[file:docs/install.org][Build test-ui]] for the Desk layout above. Run =atty setup=, then
+=atty workspace agents=. Detach with =Ctrl-b d=. Run the same workspace
+command tomorrow and pick up where you left off.
 
 [[file:LICENSE][GPL-3.0-or-later]]
