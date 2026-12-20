@@ -200,14 +200,15 @@ def host(root, binary):
 
 
 @contextlib.contextmanager
-def display(root, screen="1280x800x24"):
+def display(root, screen="1280x800x24", framebuffer=False):
     # A private X server. FamilyWild and an empty display number allow
     # Xvfb to pick a free number after reading this single-use cookie.
     auth = root / "Xauthority"
     fields = [b"", b"", b"MIT-MAGIC-COOKIE-1", os.urandom(16)]
     auth.write_bytes(b"\xff\xff" + b"".join(struct.pack(">H", len(f)) + f for f in fields))
     with subprocess.Popen(["Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
-                           "-screen", "0", screen], stdout=subprocess.PIPE) as xvfb:
+                           "-screen", "0", screen, *(["-fbdir", str(root)] if framebuffer else [])],
+                          stdout=subprocess.PIPE) as xvfb:
         try:
             if not select.select([xvfb.stdout], [], [], 10)[0]:
                 raise TimeoutError("Xvfb")

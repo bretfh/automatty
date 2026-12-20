@@ -413,11 +413,21 @@ response cannot be counted against the following case.
 | terminator | Terminator 2.1.5 |
 | konsole | Konsole 25.12.3 |
 
-Several hosts share a rendering engine. These checks say where the cursor
-landed. An accent can disappear while its width stays correct. Glyphs,
-color fidelity, IME input, clipboard, keyboard protocols and mouse events
-still need separate fixtures. Ghostty was unavailable in this Guix package
-set. macOS hosts require a native runner.
+Several hosts share a rendering engine. macOS CI runs the same probes
+inside tmux on a native runner. This does not exercise Terminal.app.
+Ghostty was unavailable in the Guix package set used here.
+
+=make test-pixels= checks an additional Alacritty sample on a private
+Xvfb display. It compares every RGB pixel in a text strip drawn directly
+and through Desk. The sample includes a combining acute accent, a Greek
+letter, box drawing and explicit foreground and background colors. A
+plain version must render differently from the accented one. The test
+compares two paths through the same font and renderer, so defects shared
+by both paths can escape it.
+
+libatty consumes DCS and APC strings through their terminator. It does
+not render Sixel or Kitty graphics. The OSC 8 probe checks the space
+taken by link text. It does not test whether a link opens.
 
 ** Reader evidence
 

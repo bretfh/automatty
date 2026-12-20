@@ -44,6 +44,18 @@ jobs:
         run: |
           python3 -B tests/lifecycle.py ./atty
           python3 -B tests/operations.py ./atty
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
+      - name: Exercise the attached client inside tmux on macOS
+        if: runner.os == 'macOS'
+        env:
+          TMPDIR: /tmp
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          command -v tmux || brew install tmux
+          python3 -B tests/terminals.py --atty ./atty --hosts tmux
       - name: Archive the tested CLI with executable permissions
         if: github.ref == 'refs/heads/main'
         run: tar czf "atty-$(uname -s)-$(uname -m).tar.gz" atty

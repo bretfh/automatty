@@ -216,6 +216,10 @@ HOSTS ?=
 test-packaged: $(ATTY_OUT)
 	python3 -B tests/packaged.py "$(ATTY_OUT)"
 
+.PHONY: test-pixels
+test-pixels: $(ATTY_OUT)
+	guix shell --no-grafts -m guix/terminals.scm -- python3 -B tests/pixels.py "$(ATTY_OUT)"
+
 test-clipboard: $(ATTY_OUT)
 	guix shell --no-grafts -m guix/terminals.scm xclip xdotool -- python3 -B tests/clipboard.py "$(ATTY_OUT)"
 
