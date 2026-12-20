@@ -556,6 +556,14 @@
 
 (test provisional-readers-only-report-the-tested-cues
   (dolist (sample '(("opencode" "  esc to interrupt" :working)
+                    ("opencode" "  ┃  △ Permission required" :blocked)
+                    ("qwen" "  │ Allow execution of: 'touch'?     │" :blocked)
+                    ("gemini" "│ Allow execution of [Shell]?   │" :blocked)
+                    ("cursor-agent" "   Press any key to log in..." :blocked)
+                    ("opencode" " ⬝⬝⬝⬝■■■■  esc interrupt    tab agents  ctrl+p commands" :working)
+                    ("opencode" " /tmp/my project     tab agents  ctrl+p commands" :idle)
+                    ("gemini" " ⠙ Thinking... (esc to cancel, 4s)    ? for shortcuts" :working)
+                    ("gemini" "│ Enter Gemini API Key    │" :blocked)
                     ("gemini" "  Thinking (esc to cancel)" :working)
                     ("gemini" "> Type your message or @path/to/file" :idle)
                     ("qwen" "  ✕ [API Error: Connection error.] (Press Ctrl+Y to retry)" :blocked)))
