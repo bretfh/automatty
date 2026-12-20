@@ -187,9 +187,11 @@ alone is looked for in the caller's session first."
                 (if (consp said) (format nil "~A:~A" (first said) (second said)) said)
                 state)))))
 
-(defcommand (agent-snapshot :unlisted) (address)
-  "the pane's screen, cells and faces, as data"
-  (agent:write-snapshot (with-term (term (address-pane address)) (agent:snapshot term)) *standard-output*))
+(defcommand (agent-snapshot :unlisted) (address &optional flag)
+  "Export the pane screen. --redact removes the title and replaces text with dots."
+  (when (and flag (not (equal flag "--redact"))) (error "Expected --redact"))
+  (agent:write-snapshot (with-term (term (address-pane address))
+                          (agent:snapshot term :redact flag)) *standard-output*))
 
 (defcommand (agent-say :unlisted) (address keys)
   "raw keys into the pane, \\r for enter"

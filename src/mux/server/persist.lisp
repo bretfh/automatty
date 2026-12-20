@@ -106,11 +106,19 @@ a save, so no turn of the loop stalls on more than one pane's rows."
 (defun save-all (server &optional (dir (server-state-dir server)))
   "The tree and every pane, now. The tree is written whether or not it changed,
 so when it says it was saved is when everything was."
-  (let ((now (now-ms)))
-    (save-tree server dir t)
+  (let ((now (now-ms)) (complete t))
     (dolist (session (server-sessions server))
       (dolist (pane (session-panes session))
-        (save-pane server pane now dir)))))
+        (unless (save-pane server pane now dir)
+          (setf complete nil))))
+    ;; Do not publish a new tree or prune the previous files after a failed write.
+    (and complete (save-tree server dir t))))
+
+(defun checkpoint-ready-p (server)
+  "Leave the live sessions alone if we cannot save them before a requested exit."
+  (or (not (server-saving server))
+      (handler-case (save-all server)
+        (error (e) (format *error-output* "~&atty: save failed: ~A~%" e) nil))))
 
 (defparameter +save-tick+ 1000
   "Milliseconds between looks at what is owed a save, while anything is.")

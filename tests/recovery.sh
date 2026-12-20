@@ -24,6 +24,22 @@ wait_file() {
 }
 wait_file old.pid
 atty save
+# Block atomic replacement of one pane in this disposable fixture.
+# A failed checkpoint must never close the PTY or acknowledge success.
+pane="$XDG_STATE_HOME/atty/recovery/panes/1.sexp"
+test -s "$pane"
+mv "$pane" "$pane.previous"
+mkdir "$pane"
+for action in save restart-server stop-server; do
+    if atty "$action" > result 2>&1; then cat result; exit 1; fi
+    grep -i 'save incomplete' result
+done
+mv "$pane" "$pane.blocked"
+mv "$pane.previous" "$pane"
+atty send-keys console 'echo $$ > kept.pid' RET
+wait_file kept.pid
+test "$(cat kept.pid)" = "$(cat old.pid)"
+atty save
 atty restart-server
 atty send-keys console 'echo $$ > live.pid' RET
 wait_file live.pid

@@ -39,7 +39,10 @@ HOSTS = {
     "qterminal": ["qterminal", "-e"],
 }
 HEADLESS = {"tmux", "screen", "foot"}
+INPUT = {"modified_arrow": b"\033[1;5C",
+         "composed_paste": "\033[200~é e\u0301 中\033[201~".encode()}
 CASES = {
+    "osc8_text": ("\033[4;1H\033]8;;https://example.org\033\\link\033]8;;\033\\", [4, 5]),
     "absolute": ("\033[3;4H", [3, 4]),
     "relative": ("\033[4;4H\033[2A\033[3C", [2, 7]),
     "sgr": ("\033[2;1H\033[31mred\033[0m", [2, 4]),
@@ -93,7 +96,18 @@ def pane(root):
     result = probe()
     size = termios.tcgetwinsize(0)
     (root / "pane").write_text(json.dumps(result))
-    os.write(1, b"\033[2J\033[1;1HATTYBEG")
+    os.write(1, b"\033[?2004h\033[2J\033[1;1HATTYBEG")
+    # Exercise client decoding in each host session with identical input bytes.
+    observed = {}
+    for key, expected in INPUT.items():
+        data = b""
+        while len(data) < len(expected) and select.select([0], [], [], 2)[0]:
+            part = os.read(0, len(expected)-len(data))
+            if not part:
+                break
+            data += part
+        observed[key] = data.hex()
+    (root / "input").write_text(json.dumps(observed))
     for _ in range(100):
         if (root / "next").exists():
             break
@@ -141,6 +155,7 @@ def relay(root, binary):
                     start = cursor()
                     if not start:
                         raise TimeoutError("no host cursor report")
+                    os.write(master, b"".join(INPUT.values()))
                     (root / "next").touch()
                 elif start and not end and b"ATTYEND" in frame:
                     end = cursor()
@@ -173,6 +188,7 @@ def host(root, binary):
         tty.setraw(0)
         result["native"] = probe()
         result["frame"], result["cursor_restored"] = relay(root, binary)
+        result["input"] = json.loads((root / "input").read_text())
         result["resize"] = json.loads((root / "sizes").read_text())
         result["nested"] = json.loads((root / "pane").read_text())
     except Exception:
@@ -249,7 +265,8 @@ def run(name, root, binary, x11):
     sizes = result.get("resize", [])
     resized = (len(sizes) == 3 and sizes[0] == sizes[-1] and
                [a-b for a, b in zip(sizes[0], sizes[1])] == [2, 4])
-    result["pass"] = (resized and result.get("cursor_restored") and not result.get("error")
+    result["pass"] = (resized and result.get("input") == {k: v.hex() for k, v in INPUT.items()}
+                      and result.get("cursor_restored") and not result.get("error")
                       and not result["native_failures"] and not result["nested_failures"]
                       and result.get("frame") == [2, 3])
     return result
@@ -273,7 +290,7 @@ def main():
             print(name, "PASS" if results[name].get("pass") else "FAIL", file=sys.stderr)
     print(json.dumps(results, indent=2, ensure_ascii=False))
     passed = sum(bool(r.get("pass")) for r in results.values())
-    print(f"{passed}/{len(results)} hosts passed · {2*len(CASES)+3} checks per host", file=sys.stderr)
+    print(f"{passed}/{len(results)} hosts passed · {2*len(CASES)+3+len(INPUT)} checks per host", file=sys.stderr)
     return int(passed != len(results))
 
 

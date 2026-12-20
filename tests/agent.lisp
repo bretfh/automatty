@@ -15,8 +15,7 @@
                     (:idle :widget :prompt-input :means :idle))))
 
 (defmacro with-probe (&body body)
-  `(let ((agent:*readers* nil)
-         (agent::*unrecognized-written* (list agent::+unrecognized-kept+)))
+  `(let ((agent:*readers* nil))
      (agent:register-reader +probe+)
      ,@body))
 

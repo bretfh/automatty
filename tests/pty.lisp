@@ -152,8 +152,9 @@ until the first quiet moment: a program that is asleep has not finished."
 
 (test what-was-read-from-one-terminal-written-to-another-is-the-same-bytes
   (let ((term (term:make-term :width 40 :height 4)))
-    (with-pty (fd pid "printf '\342\224\234\342\224\200\342\224\200 tree\n'")
-      (until-said term fd "tree")
+    (with-pty (fd pid "printf '\\342\\224\\234\\342\\224\\200\\342\\224\\200 tree\\n'")
+      (is-true (until-said term fd "tree"))
+      (is (equal "├── tree" (term:decode-utf-8 (term:make-decoder) (row term 0))))
       (with-pty (again other "cat")
         (let ((said (term:term-dump-row-string term 0)))
           (pty:pty-write-string again (string-right-trim " " said))

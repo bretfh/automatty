@@ -67,7 +67,7 @@ def check(binary, home, server, case):
     # A background plugin catalog clone can outlive the daemon and write
     # into the disposable home while TemporaryDirectory is closing it.
     env = dict(HOME=str(home), CODEX_HOME=str(codex_home), TERM="xterm-256color",
-               GIT_ALLOW_PROTOCOL="",
+               GIT_ALLOW_PROTOCOL="", HISTFILE=os.devnull,
                LANG="C.UTF-8", SHELL="/bin/sh", PATH=os.environ["PATH"], XDG_CONFIG_HOME=str(home / "config"),
                XDG_STATE_HOME=str(home / "state"), XDG_RUNTIME_DIR=str(home))
     init = home / "config/atty/init.lisp"
@@ -79,10 +79,21 @@ def check(binary, home, server, case):
             "-c", "check_for_update_on_startup=false", "-c", 'model_provider="offline"',
             "-c", provider, "-m", "gpt-5.4", "-a", "on-request", "-s", "read-only"]
 
+    # A distribution can provide global MCP servers even in an empty home.
+    # Keep those processes out of the fixture and its temporary cache.
+    def enabled():
+        output = subprocess.check_output([*args, "mcp", "list", "--json"], cwd=folder,
+                                         env=env, stderr=subprocess.PIPE, timeout=10)
+        return [x["name"] for x in json.loads(output) if x["enabled"]]
+
+    for name in enabled():
+        assert name.replace("-", "").replace("_", "").isalnum()
+        args.extend(["-c", f"mcp_servers.{name}.enabled=false"])
+    assert not enabled()
+
     if case == "recover":
-        # An explicit resume policy in a fresh Codex home containing a single
-        # conversation. Keep all turns on the private loopback provider.
-        resume = shlex.join([*args, "resume", "--last"])
+        # Pin each pane to its own rollout, even with the same cwd and home.
+        resume = shlex.join([*args, "resume", "{session}"])
         init.write_text("(configure :desk t :check-for-updates nil :resume-commands "
                         f"'((\"codex\" . {json.dumps(resume)})))")
 
@@ -92,10 +103,10 @@ def check(binary, home, server, case):
         assert result.returncode == code, (args, result.returncode, result.stderr)
         return result.stdout
 
-    def wait(state, chosen=None):
+    def wait(state, chosen=None, name="probe"):
         end = time.monotonic() + 15
         while time.monotonic() < end:
-            row, = json.loads(run("agent", "list", "--json"))
+            row, = (r for r in json.loads(run("agent", "list", "--json")) if r["name"] == name)
             if row["state"] == state and (not chosen or (row["asks"] or {}).get("chosen") == chosen):
                 return row
             time.sleep(.1)
@@ -116,31 +127,42 @@ def check(binary, home, server, case):
             run("agent", "spawn", "test", "--name", "probe", "--", "exec " + shlex.join(args))
         assert wait("idle")["kind"] == "codex"
         if case == "recover":
-            def turn(prompt):
-                run("agent", "prompt", "probe", prompt)
+            def turn(prompt, name="probe"):
+                run("agent", "prompt", name, prompt)
                 for _ in range(150):
                     if any(prompt in text for _, text in server.turns):
-                        wait("idle")
+                        wait("idle", name=name)
                         return
                     time.sleep(.1)
                 raise AssertionError((prompt, run("read-pane", "probe", "80"), server.turns))
 
             turn("before-restart-179")
             original = server.turns[-1][0]
+            run("agent", "spawn", "test", "--new-window", "--name", "peer", "--", "exec " + shlex.join(args))
+            wait("idle", name="peer")
+            turn("other-thread-318", "peer")
+            peer = server.turns[-1][0]
+            assert peer and original and peer != original
             run("save")
+            saved = [f.read_text() for f in (home/"state/atty/default/panes").glob("*.sexp")]
+            assert all(any(id_ in pane and ":ROLLOUT" in pane for pane in saved) for id_ in (peer, original)), [
+                p[p.find(":FRONT"):p.find(":FRONT")+150] for p in saved]
             # Kill only the foreground daemon created for this fixture.
             daemon.kill()
             daemon.wait(timeout=8)
             run("start")
             restored = wait("idle")
-            assert restored["origin"] == "disk" and restored["restore_action"] == "resume", restored
+            assert restored["origin"] == "disk" and restored["restore_action"] == "resume-session", restored
             turn("after-restart-281")
             resumed, text = server.turns[-1]
             assert original and resumed == original, (original, resumed)
             assert "before-restart-179" in text and "after-restart-281" in text
-            rollout, = (codex_home/"sessions").rglob("rollout-*.jsonl")
-            assert original in rollout.name
-            print("Codex disk recovery kept the thread ID and the prior turn after daemon failure")
+            assert "other-thread-318" not in text
+            wait("idle", name="peer")
+            turn("peer-after-724", "peer")
+            resumed, text = server.turns[-1]
+            assert resumed == peer and "other-thread-318" in text and "before-restart-179" not in text
+            print("Codex recovered two independent conversations in the same directory after daemon failure")
             return
         run("agent", "prompt", "probe", "test")
         row = wait("blocked", 1)

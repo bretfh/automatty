@@ -6,10 +6,8 @@
 (defparameter +turn-patience+ 60000)
 (defparameter +still+ 2000)
 (defparameter +trace-length+ 4000)
-(defparameter +unrecognized-kept+ 50)
 (defparameter +history-length+ 512)
 
-(defvar *unrecognized-written* (list 0))
 
 (defclass agent ()
   ((reader :initform nil :accessor agent-reader)
@@ -32,7 +30,6 @@
    (moved :initform nil :accessor agent-moved)
    (heard :initform nil :accessor agent-heard)
    (prompted :initform nil :accessor agent-prompted-at)
-   (kept :initform nil :accessor agent-kept)
    (events :initform nil :accessor agent-events)
    (trace :initform nil :accessor agent-trace)
    (traced :initform 0 :accessor agent-traced)
@@ -122,30 +119,6 @@
     (setf (agent-trace agent) (subseq (agent-trace agent) 0 (floor +trace-length+ 2))
           (agent-traced agent) (floor +trace-length+ 2))))
 
-(defun unrecognized-dir ()
-  (let ((state (uiop:getenv "XDG_STATE_HOME")))
-    (uiop:ensure-directory-pathname
-     (format nil "~A/atty/unrecognized/"
-             (string-right-trim "/" (if (and state (plusp (length state)))
-                                        state
-                                        (format nil "~A.local/state"
-                                                (namestring (user-homedir-pathname)))))))))
-
-(defun keep-unrecognized (agent term)
-  (let ((hash (sxhash (term:term-dump-to-string term))))
-    (unless (or (member hash (agent-kept agent))
-                (>= (car *unrecognized-written*) +unrecognized-kept+))
-      (push hash (agent-kept agent))
-      (when (< (sb-ext:atomic-incf (car *unrecognized-written*)) +unrecognized-kept+)
-        (ignore-errors
-         (let ((path (merge-pathnames (format nil "~A-~A-~36R.sexp" (agent-kind agent)
-                                              (or (agent-version agent) "unknown") hash)
-                                      (unrecognized-dir))))
-           (ensure-directories-exist path)
-           (with-open-file (out path :direction :output :if-exists :supersede
-                                     :external-format :utf-8)
-             (write-snapshot (snapshot term) out))))))))
-
 (defun held-by-prompt (agent state now)
   (let ((asked (agent-prompted-at agent)))
     (cond ((null asked) state)
@@ -169,7 +142,6 @@
       ((agent-heard agent)
        (values (agent-heard agent) (list :signalled (agent-heard agent)) :heard))
       ((>= (- now (agent-still-since agent)) +still+)
-       (keep-unrecognized agent term)
        (values (held-by-prompt agent :unknown now)
                (list :unrecognized :program (agent-kind agent) :version (agent-version agent))
                :unrecognized))

@@ -4,6 +4,13 @@
 
 ** Installing atty
 
+The [[file:releases/v0.1.9.md][v0.1.9 candidate]] can be built from the development branch with
+=make atty=. Run =./atty version= to check the build. Save your work and
+keep the old executable before switching. Use the new client to run
+=./atty restart-server= for each server you manage. A failed checkpoint
+leaves it running. Check the server log and available disk space before
+retrying. The commands below install the published release.
+
 Download the archive for your machine from [[https://github.com/bretfh/automatty/releases/tag/v0.1.8][GitHub releases]].
 [[file:releases/v0.1.8.md][v0.1.8]] adds Desk, guided setup and review across servers. If you’re
 upgrading from v0.1.6, read the [[file:releases/v0.1.7.md][v0.1.7 configuration changes]] first.
@@ -186,12 +193,13 @@ make test-miser               # libatty on Miser
 make miser-replay             # standalone PTY capture viewer, built by Miser
 make run CMD='top -b -n 1'    # run a command on a pty, print the screen libatty drew
 make atty                     # the binary, in this directory
-make release                  # local platform only, writes dist/
+make release                  # local platform only, writes dist/release/
 #+end_src
 
 [[file:../.github/workflows/ci.yml][CI]] tests Linux and macOS on pushes and pull requests. Successful
 =main= builds have downloadable CLI archives in the workflow run.
-A =v*= tag runs [[file:../.github/workflows/release.yml][Release]] for all four targets and publishes the archives,
+Pushes to =v0.1.9-dev= also build all four archives for testing. Only
+a =v*= tag runs the publishing step of [[file:../.github/workflows/release.yml][Release]] for the archives,
 Apple silicon app and =SHA256SUMS=. The Linux Miser preview builds separately from source. See [[file:verification.org][verification]] for test
 requirements and the exact host coverage.
 

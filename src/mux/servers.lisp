@@ -2,7 +2,7 @@
 (in-package #:atty)
 
 (defstruct endpoint name path host remote process worker
-  (due 0) seen panes invalidated (status :checking) paused)
+  (due 0) seen panes version invalidated (status :checking) paused)
 
 (defun stop-forward (link)
   (let ((p (shiftf (endpoint-process link) nil)))
@@ -82,7 +82,8 @@
               (setf (endpoint-due link) (+ now (if reply 1000 2000))
                     (endpoint-status link) (if reply :online :offline))
               (when reply
-                (setf (endpoint-panes link) (second reply) (endpoint-seen link) now)))))))
+                (setf (endpoint-panes link) (second reply)
+                      (endpoint-version link) (fourth reply) (endpoint-seen link) now)))))))
     (loop with room = (- 4 (count-if #'endpoint-worker links))
           for link in (sort (copy-list links) #'< :key #'endpoint-due)
           while (plusp room)
@@ -110,9 +111,6 @@
 (defun server-row-key (row)
   (let ((pane (second row)))
     (list (endpoint-name (first row)) (getf pane :generation) (getf pane :session) (getf pane :id))))
-
-(defun endpoint-text (text)
-  (remove-if (lambda (c) (or (< (char-code c) 32) (<= 127 (char-code c) 159))) text))
 
 (defun attention-rows (rows)
   (stable-sort (loop for row in rows
@@ -153,25 +151,14 @@
                       (cell (format nil "~VA" (max 1 (- width 58)) (truncate-string title (max 1 (- width 59))))
                             :default)))))))
 
-(defun directory-details (pane)
-  (let ((asks (getf pane :asks)))
-    (append (remove-duplicates (remove nil (list (getf asks :subject) (getf asks :question)))
-                               :test #'equal)
-            (getf asks :detail))))
-
-(defun directory-line-fits-p (text space)
-  ;; SLOT truncates by character count and the renderer clips by cell width.
-  (and (<= (length text) space) (<= (atty/cells:columns-of text) space)
-       (equal text (endpoint-text text))))
-
 (defun directory-options (row width height)
   "Allow an in-place decision only when the complete text and choices fit."
-  (let* ((pane (second row)) (details (directory-details pane))
+  (let* ((pane (second row)) (details (review-details pane))
          (options (getf (getf pane :asks) :options)))
     (when (and (getf pane :can-review) (getf pane :question-id)
                (<= (+ 7 (length options) (length details)) height)
-               (every (lambda (line) (directory-line-fits-p line (- width 2))) details)
-               (every (lambda (option) (directory-line-fits-p (second option) (- width 9))) options))
+               (every (lambda (line) (review-line-fits-p line (- width 2))) details)
+               (every (lambda (option) (review-line-fits-p (second option) (- width 9))) options))
       options)))
 
 (defun directory-token (row)
@@ -195,7 +182,7 @@
                  width :face :strong-accent)
            (if options
                (append
-                (loop for line in (directory-details pane)
+                (loop for line in (review-details pane)
                       collect (slot (format nil "  ~A" (endpoint-text line)) width :face :strong))
                 (loop for (n label) in options for active = (eql n (cdr staged))
                       collect (bar-button (list :stage (directory-token row) n)
@@ -209,7 +196,7 @@
          (missing (count-if-not #'endpoint-ready-p links))
          (preview (and current waiting (>= height 10)))
          (options (and preview (directory-options current width height)))
-         (room (max 1 (- height (cond (options (+ 4 (length (directory-details (second current)))
+         (room (max 1 (- height (cond (options (+ 4 (length (review-details (second current)))
                                                     (length options)))
                                      (preview 5) (t 3)))))
          (start (* room (floor selected room))))
@@ -224,7 +211,8 @@
                                   (atty/ui:label
                                    (format nil "   ~D / ~D online" (- (length links) missing) (length links))
                                    :face (if (plusp missing) :state-blocked-strong :here))))
-                          (button :quit " q Quit " :strong) :ground :bg-active)
+                          (list (when (> width 60) (button :find " / Find " :key-hint))
+                                (button :quit " q Quit " :strong)) :ground :bg-active)
                     (atty/ui:label
                      (cond (message message)
                            (changed " Selection changed. Enter to confirm the new row.")
@@ -256,9 +244,38 @@
                             (atty/ui:label (format nil " ↑↓ ~D / ~D " (1+ selected) (length rows))
                                            :face :quiet)))))))))
 
+(defun server-search-text (row)
+  (destructuring-bind (link pane) row
+    (format nil "~A ~A ~A ~A" (endpoint-name link) (or (endpoint-host link) "")
+            (or (endpoint-version link) "") (if pane (queue-search-text pane) ""))))
+
+(defun server-sidebar (links active)
+  "A read-only local tree. Keep the owner's existing tunnel while attached."
+  (refresh-endpoints links)
+  (let ((lines nil))
+    (flet ((line (text face)
+             (push (list (truncate-string (endpoint-text text) 27) face) lines)))
+      (line (format nil " Servers · ~D waiting" (length (attention-rows (server-rows links)))) :strong-accent)
+      (dolist (link links)
+        (let ((online (endpoint-ready-p link)) (group nil))
+          (line (format nil " ~A ~A · ~(~A~)" (if (eq link active) "›" " ")
+                        (endpoint-name link)
+                        (cond ((endpoint-paused link) :paused) (online :online)
+                              ((endpoint-seen link) :stale) (t (endpoint-status link))))
+                (if online :strong :quiet))
+          (dolist (pane (endpoint-panes link))
+            (unless (equal group (getf pane :session))
+              (setf group (getf pane :session))
+              (line (format nil "   ~A" group) :here))
+            (let ((state (if online (getf pane :state) :unknown)))
+              (line (format nil "     ~A ~A" (case state (:blocked "▲") (:working "◐") (:idle "●") (t "·"))
+                            (or (getf pane :name) (getf pane :kind) (row-address pane)))
+                    (if online (state-face state) :quiet)))))))
+    (nreverse lines)))
+
 (defun choose-server (links poll waiting profiles message)
   (let ((pending "") (selection nil) (pressed nil) (was nil) (changed nil)
-        (staged nil) (sending nil) (target nil))
+        (staged nil) (sending nil) (target nil) (query "") (editing nil))
     (loop until tty:*asked-to-stop* do
       (when (and sending (not (sb-thread:thread-alive-p sending)))
         (let ((outcome (sb-thread:join-thread sending :default :unknown)))
@@ -273,7 +290,8 @@
       (multiple-value-bind (height width) (terminal-size tty:+stdin+)
         (let* ((all (server-rows links))
                (queued (attention-rows all))
-               (rows (if waiting queued all))
+               (pool (if waiting queued all))
+               (rows (if (plusp (length query)) (matches query pool #'server-search-text) pool))
                (exact (position selection rows :key #'server-row-key :test #'equal))
                (index (or exact (position (first selection) rows :test #'equal
                                           :key (lambda (row) (endpoint-name (first row)))) 0))
@@ -283,7 +301,16 @@
                                 (not (assoc (cdr staged) options))))
             (setf staged nil changed t message " Question changed or unavailable. Staged answer cleared."))
           (when (and selection (second selection) (not exact)) (setf changed t))
-          (let ((tree (servers-tree rows index height width changed waiting queued links profiles message staged sending)))
+          (let* ((link (first current))
+                 (notice (cond (editing (format nil " Find  /~A▏   Enter apply · Esc clear" query))
+                               (message)
+                               ((plusp (length query)) (format nil " Filter  /~A · Esc clear" query))
+                               ((and link (not waiting) (not changed) (endpoint-ready-p link))
+                                (format nil " ~A · ~A    / Find server, session, pane or request"
+                                        (endpoint-text (endpoint-name link))
+                                        (if (stringp (endpoint-version link)) (endpoint-text (endpoint-version link))
+                                            "older server · open pane to review")))))
+                 (tree (servers-tree rows index height width changed waiting queued links profiles notice staged sending)))
           (setf was (nth-value 1 (draw-client-tree tree width height was)))
           (labels ((select (i)
                      (when rows (setf staged nil changed nil selection (server-row-key (nth (mod i (length rows)) rows)))))
@@ -294,7 +321,10 @@
                        (case action
                          ((:escape :cancel)
                           (cond (staged (setf staged nil))
+                                ((plusp (length query)) (setf query "" selection nil changed nil))
                                 ((eq action :escape) (return-from choose-server nil))))
+                         ((:find #\/)
+                          (setf editing t staged nil changed nil selection nil))
                          ((:quit #\q #\Q) (return-from choose-server nil))
                          ((:profiles #\f)
                           (when (and profiles (not sending)) (return-from choose-server (values :profiles waiting links))))
@@ -347,6 +377,15 @@
                                  (act :enter)))))))
                    (handle (event)
                      (cond ((and (characterp event) (= 3 (char-code event))) (act :quit))
+                           (editing
+                            (let ((key (if (atom event) event (first event))))
+                              (cond ((eq key :enter) (setf editing nil))
+                                    ((eq key :escape) (setf editing nil query ""))
+                                    ((and (member key '(:backspace #\Rubout #\Backspace)) (plusp (length query)))
+                                     (setf query (subseq query 0 (1- (length query)))))
+                                    ((and (characterp key) (graphic-char-p key) (< (length query) 128))
+                                     (setf query (concatenate 'string query (string key)))))
+                              (setf selection nil changed nil pressed nil)))
                            ((atom event) (act event))
                            ((eq (car event) :mouse)
                             (let ((e (cdr event)))
@@ -367,7 +406,7 @@
     (format t "atty servers [--waiting] [--file FILE] [--socket NAME /path] [--ssh NAME HOST /remote/socket] ...~%")
     (format t "In Waiting, click an option or type its number to stage. Enter sends, Escape cancels.~%")
     (format t "Press f to connect entries in your atty/servers.sexp config file.~%")
-    (format t "Use arrows or the wheel, w to toggle waiting, Enter to open, d to pause/resume, r to rescan, q to leave.~%")
+    (format t "Use / to search, arrows or the wheel, w to toggle waiting, Enter to open, d to pause/resume, r to rescan, q to leave.~%")
     (return-from servers-command))
   (unless (and (tty:terminal-p tty:+stdin+) (tty:terminal-p tty:+stdout+))
     (error "servers needs a terminal. Use atty agent list --all-servers --json for scripts."))
@@ -407,7 +446,8 @@
                    (error () (setf message " Cannot load servers.sexp. Check names, paths and syntax."))))
                (unless (member row '(:toggle :profiles))
                  (let* ((link (first row)) (pane (second row))
-                        (*server-name* (endpoint-name link)))
+                        (*server-name* (endpoint-name link))
+                        (*server-sidebar* (and (rest links) (lambda () (server-sidebar links link)))))
                    (setf (endpoint-due link) 0 (endpoint-status link) :checking
                          (endpoint-invalidated link) (not (null (endpoint-worker link))))
                    (handler-case

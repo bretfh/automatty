@@ -21,12 +21,15 @@ Every pane has its own terminal emulator. Close your laptop and a
 build keeps scrolling on the server. When you reconnect, run
 =atty servers --waiting= to see which agents need a decision across
 [[file:docs/agents.org][local and SSH servers]], oldest first. Open a request to see the terminal
-behind it. Detach and you’re back at the list.
+behind it. Press =/= in Servers to find a machine, session or pane. On a
+wide terminal you can keep an eye on the other servers as you work.
+Detach and you’re back at the list.
 
 ** Review a request where it happened
 
 In Desk, press =Ctrl-b= then =N=. Pick a question, read the command
-and choose an answer. Press Return to send it. If the question changes
+and choose an answer. If the request won’t fit, open the pane to read
+it in full. Press Return to send a staged answer. If the question changes
 or a teammate answers first, Automatty drops your choice. Scripts can
 use the same [[file:docs/agents.org][question ID]] to guard an answer.
 
@@ -46,7 +49,9 @@ programs keep running.
 The example defines =atty worktree= to create a Git worktree and open
 a shell and Claude Code side by side in it. The config is ordinary
 Common Lisp. You can teach Automatty to recognize a new agent with a
-[[file:readers/][reader]] of your own and test it against recordings.
+[[file:readers/][reader]] of your own and test it against recordings. For scripts outside
+the terminal, the [[file:examples/inventory.py][Python example]] reads live pane state and saves event
+history without recording prompt text.
 
 ** Try it
 

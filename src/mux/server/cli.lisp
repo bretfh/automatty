@@ -131,5 +131,6 @@ them, since that is how make names a release: darwin-arm64, linux-x86_64."
 (defcommand (save :group sessions) ()
   "save all sessions to disk now"
   (let ((server (here-server)))
-    (when (server-saving server) (save-all server))
+    (unless (checkpoint-ready-p server)
+      (refuse 1 "Save incomplete. Sessions are still running. Check ~A." (log-path)))
     (format t "~&~:[nothing is kept on disk~;saved~]~%" (server-saving server))))

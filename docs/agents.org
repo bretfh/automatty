@@ -87,6 +87,12 @@ approval panes run scripted programs. From Desk use the Servers menu or
 =C-b S=. This detaches the client into the directory. Programs in the
 original session continue running.
 
+Press =/= to search server names, versions, sessions, panes and requests.
+Return applies the filter and Escape clears it. With multiple servers,
+opening a pane from the directory at 152 columns by 12 rows or larger
+keeps a read-only list of servers and panes on the right. The client
+draws it locally. Narrow the terminal to give that space back to the pane.
+
 =atty servers --waiting= or =w= in the directory collects blocked panes
 from fresh snapshots across endpoints, ordered by waiting time. Check
 the online count for missing servers. Press Return to open the selected
@@ -166,6 +172,42 @@ a resume (=shell=, =staged=, =relaunch=, =resume= or =resume-session=).
 A resume request can still fail inside the CLI. Check the pane to see
 which conversation opened.
 
+On Linux, when a bare =codex= has one open rollout under its sessions
+directory, Automatty can resume that exact conversation. For an explicit
+policy use =:resume-commands '(("codex" . "codex resume {session}"))=.
+When the ID cannot be proved, this policy leaves the original command
+at the prompt for inspection. A custom =--last= policy can select a
+different thread in a shared project.
+
+*** Observe from Python
+
+=atty -L lab agent list --json --stream= returns one JSON array per
+empty line on standard input. It only reads inventory from one server.
+A broken connection ends the stream. Reopen it and check the generation.
+The [[file:../examples/inventory.py][Python example]] uses a deadline, accepts a cancellation event and closes
+the connection after interruption. Give each caller its own connection.
+
+#+begin_src sh
+python3 examples/inventory.py lab --history first.jsonl
+python3 examples/inventory.py lab --history next.jsonl --after "$cursor"
+#+end_src
+
+Pass the cursor printed by the first call to the second. Each call
+creates a private file with one event page. Check =gap= and keep the
+files only as long as needed. Session names and pane metadata can be
+sensitive. The example sends no input to panes. Access to the server
+socket itself grants control of the server.
+
+*** Capture a screen for diagnosis
+
+Unrecognized screens no longer create diagnostic files. To share layout
+and color information, run =atty agent snapshot tests debug.sexp --redact=.
+The redacted export omits the title and replaces visible text with dots.
+Omitting =--redact= includes the screen text. Omit the filename to print
+to stdout. A named file must be new and is written with mode 0600.
+Normal pane saves can still contain scrollback. Old diagnostics and
+exports remain until you remove them.
+
 ** Answer the question you reviewed
 
 Read =agent list --blocked --json=. Show the person deciding the subject,
@@ -195,8 +237,9 @@ The same guard works with =approve=, =approve-always= and =choose N=.
 A stale or claimed ID returns 3. An action the reader cannot offer
 returns 2. If the screen transition times out, inspect the pane before
 retrying. A write may already have reached the program. Use an updated
-client and server together. Older clients can ignore extra arguments to
-=agent act=. With v0.1.8 use =agent answer= for guarded decisions.
+client and server together. v0.1.9 rejects named decisions across a
+v0.1.8 boundary in either direction. A v0.1.8 client can silently drop
+the guard when talking to a v0.1.8 daemon. Use =agent answer= there.
 
 The pane owner serializes the check and write. The ID follows a dialog
 across a highlight move. Observing it disappear and return creates
@@ -292,7 +335,8 @@ or script path. This distinguishes =/qwen-code/cli.js= from other Node
 entry points named =cli.js=. On Linux an identical Node parent and direct
 child count as one launch. Pipeline peers remain distinct.
 
-Gemini CLI and OpenCode have provisional rules tested on hand-written
-lines. Gemini recognizes a cancel hint and an empty input prompt. OpenCode
-recognizes an interrupt hint. Neither has a versioned recording or an
-approval mapping. Check the live pane before relying on these observations.
+Gemini CLI 0.74.1 and OpenCode 1.19.6 were recorded in separate homes
+in a network-isolated Guix container at 100 × 35. The Gemini recording
+covers the folder trust prompt. The OpenCode recording covers the idle
+“Ask anything” screen. The cancel and interrupt hints still have only
+synthetic tests. Neither reader offers an approval action.

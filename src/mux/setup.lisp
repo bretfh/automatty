@@ -11,10 +11,11 @@
     ("Theme" :theme ("Dream" :ef-dream) ("Harbor" :harbor) ("Paper" :paper))
     ("Prefix" :prefix ("C-b" "C-b") ("C-a" "C-a"))
     ("Wheel" :wheel-rows ("1 row" 1) ("3 rows" 3) ("6 rows" 6))
-    ("Scrollbars" :scrollbars-by-default ("On" t) ("Off" nil))))
+    ("Scrollbars" :scrollbars-by-default ("On" t) ("Off" nil))
+    ("Config" nil ("Lisp" nil) ("Moonli + Lisp" t))))
 
 (defstruct setup
-  (values (list t :harbor "C-b" 3 t))
+  (values (list t :harbor "C-b" 3 t nil))
   (row 0)
   pressed
   (review nil))
@@ -23,7 +24,7 @@
   (with-output-to-string (out)
     (write-string (if moonli "configure(" "(configure") out)
     (loop for (nil key) in +setup-options+
-          for (value . more) on (setup-values setup)
+          for (value . more) on (butlast (setup-values setup))
           do (format out "~%  ~(~S~)~A " key (if moonli "," ""))
              (cond ((and moonli (integerp value)) (format out "parse-integer(\"~D\")" value))
                    ((stringp value) (prin1 value out))
@@ -49,7 +50,17 @@
     (1 "The colors here match your new workspace.")
     (2 (format nil "Press ~A then ? to see your shortcuts." (third (setup-values setup))))
     (3 "Rows to scroll with one wheel step.")
-    (4 "Show a scroll handle beside each pane.")))
+    (4 "Show a scroll handle beside each pane.")
+    (5 "Moonli saves source alongside init.lisp.")))
+
+(defun setup-source-file (file)
+  (make-pathname :type "moonli" :defaults file))
+
+(defun setup-save (setup file)
+  "Always create a loadable init. Never replace either existing file."
+  (when (sixth (setup-values setup))
+    (write-setup (setup-source-file file) (setup-code setup t)))
+  (write-setup file (setup-code setup)))
 
 (defun setup-option (setup index option)
   (let ((active (= (setup-row setup) index))
@@ -78,8 +89,12 @@
   (let* ((review (setup-review setup))
          (width (min cols 68))
          (inside (- width 2))
-         (title (if review "Check your init.lisp" "Make yourself at home"))
-         (action (cond ((not review) "Review →") (exists "Print snippet") (t "Create init.lisp"))))
+         (moonli (sixth (setup-values setup)))
+         (title (cond ((not review) "Make yourself at home")
+                      (moonli "Check your Moonli settings")
+                      (t "Check your init.lisp")))
+         (action (cond ((not review) "Review →") (exists "Print snippet")
+                       (moonli "Create both files") (t "Create init.lisp"))))
     (atty/ui:center
      :background-color (bar-face :ground)
      (if (or (< rows 17) (< cols 48))
@@ -95,14 +110,16 @@
             (if review
                 (atty/ui:column
                  :align :stretch :spacing 0
-                 (atty/ui:label (truncate-string (format nil "  ~A" file) inside) :face :here)
+                 (atty/ui:label (truncate-string (format nil "  ~A" (if moonli (setup-source-file file) file)) inside) :face :here)
                  (atty/ui:label " ")
                  (apply #'atty/ui:column :align :stretch :spacing 0 :background-color (bar-face :bg-well)
-                        (loop for line in (uiop:split-string (setup-code setup) :separator '(#\Newline))
+                        (loop for line in (uiop:split-string (setup-code setup moonli) :separator '(#\Newline))
                               unless (zerop (length line))
                               collect (atty/ui:label (format nil "   ~A" line) :face :strong)))
                  (atty/ui:label " ")
-                 (atty/ui:label (if exists "  File exists. Print to copy your changes." "  Applies when you start a new server.")
+                 (atty/ui:label (cond (exists "  File exists. Print to copy your changes.")
+                                      (moonli "  Also writes init.lisp for Automatty to load.")
+                                      (t "  Applies when you start a new server."))
                                 :face (if exists :warning :quiet)))
                 (atty/ui:column
                  :align :stretch :spacing 0
@@ -118,7 +135,7 @@
                         (when review (bar-button :back (atty/ui:label " ← Back " :face :key-hint))))
                   (bar-button :enter (atty/ui:label (format nil " ↵ ~A " action) :face :mode-board))))
            :line :rounded :face :card)
-          width (min 19 rows))))))
+          width (min 20 rows))))))
 
 (defun setup-step (setup action)
   (let* ((index (setup-row setup))
@@ -173,7 +190,8 @@
   (multiple-value-bind (rows cols) (terminal-size tty:+stdin+)
     (let ((theme (second (setup-values setup))))
       (unless (eq theme (atty/ui:active)) (setf (atty/ui:active) theme))
-      (draw-client-tree (setup-tree setup file exists cols rows) cols rows was))))
+      (draw-client-tree (setup-tree setup file (or exists (and (sixth (setup-values setup))
+                                                           (probe-file (setup-source-file file)))) cols rows) cols rows was))))
 
 (defun client-events (poll pending timeout handle)
   "Dispatch full events and retain unfinished escape sequences across reads."
@@ -234,8 +252,12 @@
                          (setup-loop setup file exists poll))
                      (tty:free-waiting poll)
                      (setf (atty/ui:active) theme))
-               (if exists
-                   (progn (format t "~&~A is unchanged. Copy what you want from these settings.~%" file)
-                          (write-string (setup-code setup)))
-                   (progn (write-setup file (setup-code setup))
+               (if (or exists (probe-file file)
+                       (and (sixth (setup-values setup)) (probe-file (setup-source-file file))))
+                   (progn (format t "~&Existing settings unchanged. Copy what you want from these settings.~%")
+                          (write-string (setup-code setup (sixth (setup-values setup)))))
+                   (progn (setup-save setup file)
+                          (when (sixth (setup-values setup))
+                            (format t "~&Created ~A. After editing, convert it again with tools/moonli-init.lisp.~%"
+                                    (setup-source-file file)))
                           (format t "~&Created ~A~%Run atty to get started. Restart an existing server to use these defaults.~%" file)))))))))

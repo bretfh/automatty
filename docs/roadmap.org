@@ -85,7 +85,7 @@ has a repeatable test in the development tree.
   attachment, private SSH forwards, reconnect and endpoint declarations.
 - A Linux Miser server and client, mixed-runtime attachment tests, live
   PTY handoff and repeatable comparisons against SBCL.
-- A Qwen Code recording and provisional Gemini CLI and OpenCode rules.
+- Qwen Code, Gemini folder trust and OpenCode startup recordings.
 
 ** Verification plan
 

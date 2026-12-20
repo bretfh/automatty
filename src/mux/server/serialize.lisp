@@ -60,13 +60,13 @@ Answers whether it was written; what went wrong is said to the log."
         (progn
           (with-open-file (out tmp :direction :output :if-exists :supersede
                                    :external-format :utf-8)
+            (sb-posix:chmod tmp #o600)
             (with-standard-io-syntax
               (let ((*print-readably* nil) (*print-pretty* nil))
                 (prin1 form out)
                 (terpri out)))
             (finish-output out)
             (sb-posix:fsync (sb-sys:fd-stream-fd out)))
-          (ignore-errors (sb-posix:chmod tmp #o600))
           (sb-posix:rename tmp path)
           t)
       (error (e)
@@ -89,12 +89,15 @@ may know it."
                                  (with-standard-io-syntax
                                    (let ((*read-eval* nil)
                                          (*package* names))
-                                     (read in))))
+                                     (let ((value (read in)))
+                                       (if (eq in (read in nil in)) value :truncated)))))
                              (error () :truncated))
                         (delete-package names)))))
           (cond
             ((eq form :truncated) (values nil :truncated))
-            ((and (consp form) (eq (first form) tag) (eql (second form) +state-version+))
+            ((or (not (consp form)) (not (consp (cdr form))) (not (integerp (second form))))
+             (values nil :truncated))
+            ((and (eq (first form) tag) (eql (second form) +state-version+))
              (values form :ok))
             (t
              (ignore-errors
@@ -353,12 +356,46 @@ something is known to."
          (to (and from (position #\" text :start from))))
     (and to (subseq text from to))))
 
+(defun codex-sessions ()
+  (let ((home (sb-ext:posix-getenv "CODEX_HOME")))
+    (merge-pathnames "sessions/"
+                     (if (and home (plusp (length home)))
+                         (uiop:ensure-directory-pathname home)
+                         (merge-pathnames ".codex/" (user-homedir-pathname))))))
+
+(defparameter +rollout-name+
+  (ppcre:create-scanner "^rollout-[0-9T-]+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.jsonl$"))
+
+(defun rollout-session (file)
+  (when file
+    (ppcre:register-groups-bind (id) (+rollout-name+ (file-namestring file))
+      (let ((root (ignore-errors (truename (codex-sessions))))
+            (actual (ignore-errors (truename file))))
+        (and root actual (equal (namestring actual) (namestring file))
+             (eql 0 (search (namestring root) (namestring actual))) id)))))
+
+(defun codex-rollout (pid)
+  "Only accept one rollout held open by this foreground process. File
+timestamps and working directories cannot distinguish concurrent agents."
+  (ignore-errors
+    (let ((found nil))
+      (dolist (fd (directory (format nil "/proc/~D/fd/*" pid) :resolve-symlinks nil) found)
+        (let ((path (ignore-errors (truename fd))))
+          (when (rollout-session path)
+            (when (and found (not (equal found (namestring path))))
+              (return nil))
+            (setf found (namestring path))))))))
+
 (defun front-with-session (front)
-  (let ((pid (getf front :pid)))
-    (if (and pid (string= "claude" (program-name (first (getf front :words)))))
-        (let ((session (claude-session pid)))
-          (if session (list* :session session front) front))
-        front)))
+  (let* ((pid (getf front :pid))
+         (name (and pid (program-name (first (getf front :words))))))
+    (cond ((equal name "claude")
+           (let ((session (claude-session pid)))
+             (if session (list* :session session front) front)))
+          ((equal name "codex")
+           (let ((file (codex-rollout pid)))
+             (if file (list* :rollout file front) front)))
+          (t front))))
 
 (defun without-resuming (words)
   (loop :with skip := nil
@@ -422,22 +459,34 @@ pane FORM saved, and whether it is entered. Nil when nothing was."
             (let* ((line (format nil "~{~A~^ ~}" words))
                    (specific (unless (and shell-line (find #\Space shell-line))
                                (multiple-value-list (session-command front))))
-                   (resume (or (first specific) (resume-command line kind)))
+                   (policy-command (resume-command line kind))
+                   (marker (and policy-command (search "{session}" policy-command)))
+                   (id (and (equal (program-name line) "codex")
+                            (rollout-session (getf front :rollout))))
+                   (resume (cond ((first specific))
+                                 (marker (when id
+                                           (concatenate 'string (subseq policy-command 0 marker) id
+                                                        (subseq policy-command (+ marker 9)))))
+                                 (policy-command)
+                                 ((and id (equal words '("codex")))
+                                  (format nil "codex resume ~A" id))))
                    (text (format nil "~@[cd ~A; ~]~A"
                                  (and directory (not (equal directory here)) (probe-file directory)
                                       (shell-quote directory))
                                  (or resume
                                      (and shell-line (every #'graphic-char-p shell-line) shell-line)
                                      (format nil "~{~A~^ ~}" (mapcar #'shell-quote words))))))
-              (let ((enter (case policy
+              (let ((enter (unless (and marker (not resume))
+                              (case policy
                              (:all t)
                              (:typed nil)
                              (t (or (and resume t)
                                     (and (if (member :alt front) (getf front :alt)
-                                             (getf (nthcdr 2 form) :alt-screen)) t))))))
+                                             (getf (nthcdr 2 form) :alt-screen)) t)))))))
                 (values text enter
                         (cond ((not enter) :staged)
                               ((second specific))
+                              ((and resume id (or marker (not policy-command))) :resume-session)
                               (resume :resume)
                               (t :relaunch))))))))))
 

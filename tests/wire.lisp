@@ -150,10 +150,14 @@
       (is (null (package-name had)) "a closed wire's package was kept"))))
 
 (test a-message-that-arrives-with-the-end-is-still-read
-  ;; exactly what one read takes, so the read after it is the end
+  ;; An exact read followed by EOF. A nonblocking pipe need not accept
+  ;; a full 64 KiB in one write. Use one 4 KiB read (four digits, LF,
+  ;; two quotes and the payload). The growth test covers larger frames.
   (with-wires (sender reader)
-    (let ((said (make-string (- mux::+read-chunk-size+ 8) :initial-element #\a)))
+    (let* ((mux::+read-chunk-size+ 4096)
+           (said (make-string (- mux::+read-chunk-size+ 7) :initial-element #\a)))
       (mux:wire-send sender said)
+      (is (= mux::+read-chunk-size+ (mux::wire-pending sender)))
       (is-true (mux:wire-flush sender))
       (mux:wire-close sender)
       (is-true (mux:wire-receive reader) "what came with the end was thrown away")

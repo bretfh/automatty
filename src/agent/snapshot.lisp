@@ -26,19 +26,25 @@
               (setf start x))
         :finally (return (nreverse runs))))
 
-(defun snapshot (term)
+(defun snapshot (term &key redact)
+  "Copy a screen for explicit export. Redacted copies keep layout and faces
+but omit the title and every original glyph, including combining marks."
   (let ((width (term:term-width term))
         (height (term:term-height term)))
     (list :snapshot 1
           :width width :height height
           :cursor (list (term:term-cursor-x term) (term:term-cursor-y term))
           :cursor-visible (and (term:term-cursor-visible term) t)
-          :title (term:term-title term)
+          :title (if redact "" (term:term-title term))
           :alt-screen (and (term:term-in-alt-screen term) t)
           :rows (loop :for y :below height
                       :for row := (term:term-grid-row term y)
-                      :collect (list* (copy-seq (term:row-chars row)) (row-runs row width)
-                                      (when (term:row-tails row) (list (term:row-tails row))))))))
+                      :collect (list* (if redact
+                                          (substitute-if-not #\· (lambda (c) (char= c #\Space))
+                                                             (term:row-chars row))
+                                          (copy-seq (term:row-chars row)))
+                                      (row-runs row width)
+                                      (when (and (not redact) (term:row-tails row)) (list (term:row-tails row))))))))
 
 (defun snapshot-term (snapshot)
   (destructuring-bind (&key width height cursor cursor-visible title alt-screen rows

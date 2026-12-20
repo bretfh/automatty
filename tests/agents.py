@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 import tty
 
 
@@ -99,6 +100,21 @@ def check(binary, root):
         assert rows("--all-servers", "--blocked") == []
         assert all(r["known"] is False for r in inventory)
         assert all(r["state_source"] == "activity" for r in inventory)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples"))
+        from inventory import Inventory
+        for error in (TimeoutError, InterruptedError):
+            with Inventory("right", binary=binary, env=env, cwd=root) as stream:
+                assert len(stream.read()) == 2
+                assert [r["id"] for r in stream.read()] == [r["id"] for r in inventory[3:]]
+                event = threading.Event()
+                if error is InterruptedError:
+                    event.set()
+                try:
+                    stream.read(timeout=0 if error is TimeoutError else 5, cancel=event)
+                except error:
+                    assert stream.process is None
+                else:
+                    raise AssertionError("interruption ignored")
         # A stale socket must not silently disappear from a fleet query.
         with socket.socket(socket.AF_UNIX) as stale:
             stale.bind(str(root / "atty/unreachable"))
@@ -164,6 +180,18 @@ def check(binary, root):
                                  cwd=root, env=env, timeout=5, capture_output=True)
         assert refused.returncode == 3 and (root / "answers").read_bytes() == b"", refused
         print("Changing only an accent invalidated the approval before delivery")
+        address = f":{changed['id']}"
+        private = root / "pane.sexp"
+        run("agent", "snapshot", address, str(private))
+        assert private.stat().st_mode & 0o777 == 0o600
+        assert "cat cafe" in private.read_text()
+        rejected = subprocess.run([binary, "-L", "left", "agent", "snapshot", address, str(private),
+                                   "--redact"], cwd=root, env=env, capture_output=True, timeout=5)
+        assert rejected.returncode and "cat cafe" in private.read_text()
+        masked = run("agent", "snapshot", address, "--redact").decode()
+        assert "cat cafe" not in masked and "Claude Code" not in masked and "·" in masked
+        assert "\u0301" not in masked and ":SNAPSHOT" in masked
+        assert not (root / "state/atty/unrecognized").exists()
         first = changed["question_id"]
         initial = json.loads(run("agent", "events"))
         assert initial["gap"] is None
@@ -198,6 +226,8 @@ def check(binary, root):
                 assert next_page()["cursor"] == initial["cursor"]
                 (root / "dismiss").touch()
                 wait(lambda: question() is None)
+                wait(lambda: any(r["state_source"] == "unrecognized" for r in rows("--session", "ask")))
+                assert not (root / "state/atty/unrecognized").exists()
                 changed = next_page()
                 assert changed["gap"] is None and changed["cursor"] != initial["cursor"]
                 assert any(e["id"] == target["id"] for e in changed["events"])
@@ -214,6 +244,11 @@ def check(binary, root):
         assert any(e["question_id"] == again for e in replay["events"])
         assert all(e["question_id"] != first for e in replay["events"])
         assert json.loads(run("agent", "events", "--after", initial["cursor"], server="right"))["gap"] == "restart"
+        with (root/"history").open("x+") as output:
+            page = Inventory("left", binary=binary, env=env, cwd=root).record(output, initial["cursor"])
+            output.seek(0)
+            assert json.load(output) == page and page["cursor"] == replay["cursor"]
+            assert not any("prompt" in event or "asks" in event for event in page["events"])
         stale = subprocess.run([*args, first], cwd=root, env=env, timeout=5, capture_output=True)
         assert stale.returncode == 3, stale
         run("agent", "answer", address, "2", "--question", again, server=target["server"])

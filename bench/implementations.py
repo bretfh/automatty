@@ -112,7 +112,7 @@ def echo_trial(exe, root, env, count, trace_echo):
             client.wait(5)
 
 
-def trial(exe, count, small, echo, trace_echo=False):
+def trial(exe, count, small, echo, trace_echo=False, stream=False):
     with tempfile.TemporaryDirectory(prefix="atty-bench-") as home:
         root = Path(home)
         env = dict(PATH=os.environ["PATH"], HOME=home, SHELL="/bin/sh",
@@ -171,6 +171,22 @@ def trial(exe, count, small, echo, trace_echo=False):
                 inventory.append((time.monotonic() - before) * 1000)
                 panes = json.loads(data)
                 assert len(panes) == count
+            stream_ms = []
+            if stream:
+                with subprocess.Popen([exe, "agent", "list", "--json", "--stream"], cwd=root, env=env,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE) as live:
+                    for index in range(10):
+                        before = time.monotonic()
+                        live.stdin.write(b"\n")
+                        live.stdin.flush()
+                        assert select.select([live.stdout], [], [], 5)[0], "no inventory reply"
+                        reply = live.stdout.readline()
+                        elapsed = (time.monotonic() - before) * 1000
+                        assert [p["id"] for p in json.loads(reply)] == [p["id"] for p in panes]
+                        if index:
+                            stream_ms.append(elapsed)
+                    live.stdin.close()
+                    assert live.wait(5) == 0
             before = cpu()
             time.sleep(2)
             idle = cpu() - before
@@ -188,6 +204,7 @@ def trial(exe, count, small, echo, trace_echo=False):
             print(json.dumps(dict(binary=exe.name, panes=count, bytes=exe.stat().st_size,
                                   startup_ms=round(startup*1000, 1), inventory_ms=round(statistics.median(inventory), 2),
                                   base_pss_rss_mib=base, end_pss_rss_mib=end,
+                                  stream_ms=round(statistics.median(stream_ms), 3) if stream_ms else None,
                                   idle_cpu_pct=round(idle*50, 2), shutdown_s=round(shutdown, 2),
                                   burst_cpu_seconds=round(burst_cpu, 3))), flush=True)
         finally:
@@ -212,9 +229,10 @@ if __name__ == "__main__":
         parser.add_argument("--echo", action="store_true", help="measure attached prompt echo instead of bursts")
         parser.add_argument("--trace-echo", action="store_true",
                             help="trace per-key timing, including delivery to the child and the return trip")
+        parser.add_argument("--stream", action="store_true", help="also time repeated inventories on one connection")
         parser.add_argument("--small-pages", action="store_true")
         args = parser.parse_args()
         for n in args.panes:
             for i in range(args.repeat):
                 for binary in args.executables[::(-1 if i % 2 else 1)]:
-                    trial(binary.resolve(), n, args.small_pages, args.echo or args.trace_echo, args.trace_echo)
+                    trial(binary.resolve(), n, args.small_pages, args.echo or args.trace_echo, args.trace_echo, args.stream)

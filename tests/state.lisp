@@ -228,6 +228,14 @@ so most of them are behind the screen."
       (is (equal (list (format nil "cd ~A; ls" (mux::shell-quote home)) t)
                  (mux::pane-typed (mux:decode-pane (pane-in-front-of '("ls") :directory home) 200)))))))
 
+(test codex-session-policy-does-not-enter-an-unresolved-command
+  (let ((mux::+restore-programs+ :all)
+        (mux::+resume-commands+ '(("codex" . "codex resume {session}"))))
+    (is (equal '("codex" nil :staged)
+               (multiple-value-list
+                (mux::retyped-command (pane-in-front-of '("codex")) "codex" "/tmp"))))
+    (is-false (mux::rollout-session "/tmp/rollout-2026-01-01T10-20-30-bad.jsonl"))))
+
 (test a-resume-command-is-found-by-the-agent-it-was
   (is (eq :resume (nth-value 1 (mux::session-command '(:words ("claude"))))))
   (is (equal "claude --continue" (mux::resume-command "node /usr/lib/cli.js" "claude")))
@@ -360,6 +368,10 @@ and the terminal."
       (with-open-file (s path :direction :output :if-exists :supersede)
         (write-string "(:atty-state 1 :sessions (" s))
       (is (eq :truncated (nth-value 1 (mux:read-state-file path :atty-state))))
+      (dolist (malformed '("(:atty-state 1) (partial" "(:atty-state . 1)"))
+        (with-open-file (s path :direction :output :if-exists :supersede)
+          (write-string malformed s))
+        (is (eq :truncated (nth-value 1 (mux:read-state-file path :atty-state)))))
       (with-open-file (s path :direction :output :if-exists :supersede)
         (write-string "(:atty-state 99 :sessions nil)" s))
       (is (eq :wrong-version (nth-value 1 (mux:read-state-file path :atty-state))))

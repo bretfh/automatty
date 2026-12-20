@@ -610,6 +610,9 @@ not the one clicked on: ~S" (seen seer))
               (is (eq :not-offered (fifth said)) "~S" said)
               (is (member :approve (sixth said))))
             (let ((said (ask (list :agent-act "0" id :approve nil) :agent-acted)))
+              (is (eq :stale (fifth said)) "Legacy clients can discard --question"))
+            (let ((said (ask (list :agent-act "0" id :approve nil
+                                   (agent:agent-question-id (mux:pane-agent pane))) :agent-acted)))
               (is (eq :done (fifth said)) "~S" said))
             (mux:wire-close wire)))))))
 

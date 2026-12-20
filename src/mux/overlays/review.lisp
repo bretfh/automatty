@@ -5,7 +5,7 @@
 ;;; Keep the queue's ordering, filters and agent verbs. In the desk a
 ;;; choice belongs to one observed question, never to a row number.
 (defstruct (review (:include queue (showing-recent nil)))
-  key staged)
+  key staged visible)
 
 (atty/mode:define-mode review-mode ())
 (defmethod mode-of ((q review)) (if (queue-filtering q) 'queue-filter-mode 'review-mode))
@@ -38,8 +38,25 @@
     (review-sync q rows)
     (review-pick q (nth (max 0 (min (1- (length rows)) (+ delta (queue-index q)))) rows))))
 
+(defun endpoint-text (text)
+  (remove-if (lambda (c) (or (< (char-code c) 32) (<= 127 (char-code c) 159))) text))
+
+(defun review-details (pane)
+  (let ((asks (getf pane :asks)))
+    (append (remove-duplicates (remove nil (list (getf asks :subject) (getf asks :question)))
+                               :test #'equal)
+            (getf asks :detail))))
+
+(defun review-line-fits-p (text space)
+  ;; SLOT truncates by character count and the renderer clips by cell width.
+  (and (<= (length text) space) (<= (atty/cells:columns-of text) space)
+       (equal text (endpoint-text text))))
+
+(defun review-display (row)
+  (list (review-token row) (watcher-cols *client*) (watcher-rows *client*)))
+
 (defun review-stage (q row n)
-  (when (and row (assoc n (getf (getf row :asks) :options))
+  (when (and row (equal (review-visible q) (review-display row)) (assoc n (getf (getf row :asks) :options))
              (equal (review-key q) (row-key row)))
     (setf (review-staged q) (cons (review-token row) n))))
 
@@ -55,7 +72,7 @@
   (let* ((q (current-queue))
          (row (review-sync q (queue-rows q *client*)))
          (choice (shiftf (review-staged q) nil)))
-    (when (and choice row)
+    (when (and choice row (equal (review-visible q) (review-display row)))
       (answer-pane (here-server) *client* (getf row :session) (getf row :id)
                    (cdr choice) nil (rest (car choice))))))
 
@@ -82,12 +99,18 @@
 
 (defun review-controls (q row width height)
   (let* ((asks (getf row :asks))
-         (options (getf asks :options))
-         (choice (review-staged q))
-         (subject (getf asks :subject))
-         (details (or (getf asks :detail) (and (getf asks :question) (list (getf asks :question)))))
-         (lines (if (or (null subject) (equal subject (first details))) details (cons subject details)))
+         (lines (review-details row))
+         (choices (getf asks :options))
+         (options (and (<= (+ 5 (length choices) (length lines)) height)
+                       (review-line-fits-p (row-path row) (- width 2))
+                       (every (lambda (line) (review-line-fits-p line (- width 2))) lines)
+                       (loop for (n label) in choices
+                             always (review-line-fits-p (format nil "   ○   ~D   ~A" n label) width))
+                       choices))
+         (choice (and options (review-staged q)))
          (room (max 0 (- height 5 (length options)))))
+    ;; Only the complete, currently drawn request can arm a digit or a click.
+    (when options (setf (review-visible q) (review-display row)))
     (apply #'atty/ui:column :align :stretch :background-color (bar-face :bg)
            (append
             (list (atty/ui:label " ")
@@ -97,7 +120,8 @@
             (list (atty/ui:label " "))
             (if options
                 (loop for option in options collect (review-option q row option width))
-                (list (bar-button "review open" (slot "  Open pane to respond directly" width :face :key-hint))))
+                (list (bar-button "review open" (slot (if choices "  o Open pane · request clipped" "  o Open pane to respond")
+                                                       width :face :key-hint))))
             (list (atty/ui:label " ")
                   (cond (choice
                          (bar-button (lambda ()
@@ -138,7 +162,7 @@
          (right (- width rail 1))
          (asks (getf row :asks))
          (controls (min (- height 5)
-                        (+ 6 (length (getf asks :options)) (length (getf asks :detail))))))
+                        (+ 5 (length (getf asks :options)) (length (review-details row))))))
     (atty/ui:row :spacing 0 :align :stretch :expand 1
       (review-inbox q rows rail height)
       (atty/ui:rule :upright t :face :card)
@@ -198,9 +222,10 @@
          (row (review-sync q (queue-rows q *client*)))
          (asks (getf row :asks))
          (w (min width 72))
-         (h (min height (if row (+ 11 (length (getf asks :options)) (length (getf asks :detail))) 8)))
+         (h (min height (if row (+ 9 (length (getf asks :options)) (length (review-details row))) 8)))
          (x (+ left (floor (- width w) 2)))
          (y (+ top (floor (- height h) 2))))
+    (setf (review-visible q) nil)
     (if (or (review-wide-p row width height) (< w 34) (< h 8))
         (setf (queue-laid q) (draw-overlay-tree (review-tree q *client* width height) *client* screen))
         (let ((tree (atty/ui:framed (review-tree q *client* (- w 2) (- h 2)) :face :card-cursor))
@@ -214,7 +239,8 @@
                                 (term:make-face :bg (bar-face :bg)))
           (atty/cells:draw tree grid (+ x w) (+ y h) :left x :top y)
           (setf (tty:screen-cursor-visible screen) nil
-                (queue-laid q) tree)))))
+                (queue-laid q) tree)))
+    (unless (review-visible q) (setf (review-staged q) nil))))
 
 (atty/mode:define-key 'review-mode "Down" #'review-next)
 (atty/mode:define-key 'review-mode "Up" #'review-previous)

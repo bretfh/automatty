@@ -184,11 +184,12 @@ Press =q= to return to live input.
 Run =atty setup= in a terminal. Click the choices or use Up and Down to
 pick a row and Left and Right to change it. Try Dream, Harbor or Paper
 to see the colors change. Choose the layout, prefix, wheel speed and
-scrollbars. The wizard starts with Desk and Harbor selected. Without a config,
+scrollbars. In Config, pick Lisp or Moonli + Lisp. The wizard starts with Desk and Harbor selected. Without a config,
 Automatty still starts in Classic.
 
-Press Return to review the exact Lisp and destination, then Return again
-to create =init.lisp=. Escape goes back and =q= cancels. If the file
+Press Return to review the settings and destination, then Return again
+to create =init.lisp=. Moonli + Lisp also creates =init.moonli= with
+the same choices. Escape goes back and =q= cancels. If either target
 already exists the final action prints a snippet you can copy. Setup
 leaves the existing file and running servers alone. Start a new server
 or run =atty restart-server= when ready. For the starter settings on
@@ -196,7 +197,8 @@ standard output without opening the wizard, use =atty setup --print=.
 
 *** Writing settings in Moonli
 
-If you prefer function calls, start with =atty setup --print-moonli=.
+The wizard writes both files without installing Moonli. To preview just
+the Moonli source in your terminal, run =atty setup --print-moonli=.
 The optional [[file:../tools/moonli-init.lisp][converter]] uses SBCL and the Moonli ASDF system on the
 machine where you write the config. Run it from this checkout with
 Moonli and its dependencies available to ASDF. Use only trusted input.

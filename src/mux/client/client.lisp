@@ -8,6 +8,7 @@
            (fd 0 :type fixnum)
            (to 1 :type fixnum)
            (from nil)
+           (margin 0) sidebar (sidebar-due 0) composite
            (shown nil)
            (dirty t :type boolean)
            (takes t)
@@ -44,15 +45,24 @@ anybody."
         (values 24 80)
         (values rows cols))))
 
+(defvar *server-sidebar* nil
+  "A local inventory callback while visiting a pane from Servers. Other
+machines' details must never travel over the active server's socket.")
+
+(defun client-size (fd)
+  (multiple-value-bind (rows cols) (terminal-size fd)
+    (let ((margin (if (and *server-sidebar* (>= cols 152) (>= rows 12)) 28 0)))
+      (values rows (- cols margin) margin))))
+
 (defun make-client (path &key name open visit (fd tty:+stdin+) (to tty:+stdout+)
                               (takes (tty:takes-of)))
   "A client on the server at PATH, joined to the session called NAME, or the
 first one when NAME is nil. OPEN is (command directory [label]): the session is
 made with them when it is not there, its first pane called LABEL."
-  (multiple-value-bind (rows cols) (terminal-size fd)
+  (multiple-value-bind (rows cols margin) (client-size fd)
                        (multiple-value-bind (wire socket) (connect-to path)
                                             (let ((client (%make-client :wire wire :socket socket :fd fd :to to
-                                                                        :takes takes :rows rows :cols cols
+                                                                        :takes takes :rows rows :cols cols :margin margin
                                                                         :waiting (tty:make-waiting 4))))
                                               ;; the name goes first and on its
                                               ;; own. A server that does not know
@@ -96,7 +106,8 @@ them again."
 (defun client-fit (client rows cols)
   "A hello resets the wire's diff base. Leave the host displaying the
 previous frame until the server supplies the new screen and cursor."
-  (setf (client-from client) (tty:make-screen :width cols :height rows)
+  (setf (client-composite client) nil
+        (client-from client) (tty:make-screen :width cols :height rows)
         (client-shown client) nil
         (client-dirty client) nil))
 
@@ -108,6 +119,29 @@ screen, so no part of it can be assumed to be empty."
           (tty:screen-copy (tty:make-screen :width cols :height rows) screen))
     (loop :for y :below rows :collect (tty:make-run y 0 cols))))
 
+(defun client-composite-screen (client from)
+  (if (zerop (client-margin client)) from
+      (let* ((width (tty:screen-width from)) (height (tty:screen-height from))
+             (cols (+ width (client-margin client)))
+             (draw (null (client-composite client)))
+             (out (or (client-composite client)
+                      (setf (client-composite client) (tty:make-screen :width cols :height height)))))
+        (when draw
+          (let ((tree (apply #'atty/ui:column :spacing 0 :align :stretch :background-color (bar-face :bg-well)
+                             (loop for (line face) in (client-sidebar client) repeat height
+                                   collect (atty/ui:label line :face face)))))
+            (atty/cells:draw tree (tty:screen-grid out) cols height :left width)))
+        (tty:screen-copy out from))))
+
+(defun refresh-client-sidebar (client)
+  (when (and *server-sidebar* (plusp (client-margin client))
+             (client-from client) (>= (now-ms) (client-sidebar-due client)))
+    (setf (client-sidebar-due client) (+ (now-ms) 400))
+    (let ((lines (funcall *server-sidebar*)))
+      (unless (equal lines (client-sidebar client))
+        (setf (client-sidebar client) lines (client-composite client) nil)
+        (when (client-shown client) (setf (client-dirty client) t))))))
+
 (defun client-draw (client)
   "Paint one synchronized replacement after a hello, then just the changes.
 Keep decoding frames for superseded sizes without painting them."
@@ -116,8 +150,9 @@ Keep decoding frames for superseded sizes without painting them."
     (when (and from (client-dirty client)
                (= (tty:screen-width from) (min +max-pane-size+ (client-cols client)))
                (= (tty:screen-height from) (min +max-pane-size+ (client-rows client))))
-      (let ((runs (if shown (tty:screen-diff shown from)
-                      (replacement-runs client from))))
+      (let* ((from (client-composite-screen client from))
+             (runs (if shown (tty:screen-diff shown from)
+                       (replacement-runs client from))))
         (host-write client
                     (with-output-to-string (s)
                       (tty:encode-frame from runs s :takes (client-takes client)))))
@@ -150,13 +185,15 @@ looks like, not why it happened."
 (defun client-resized (client)
   (setf tty:*resized* nil)
   (when (tty:terminal-p (client-fd client))
-    (multiple-value-bind (rows cols) (terminal-size (client-fd client))
-                         (unless (and (= rows (client-rows client)) (= cols (client-cols client)))
-                           (setf (client-rows client) rows
-                                 (client-cols client) cols)
-                           (wire-send (client-wire client) (list :resize rows cols))))))
+    (multiple-value-bind (rows cols margin) (client-size (client-fd client))
+      (unless (and (= rows (client-rows client)) (= cols (client-cols client))
+                   (= margin (client-margin client)))
+        (setf (client-rows client) rows (client-cols client) cols
+              (client-margin client) margin (client-composite client) nil
+              (client-sidebar-due client) 0 (client-shown client) nil)
+        (wire-send (client-wire client) (list :resize rows cols))))))
 
-(defun client-step (client &optional (patience (if (client-greeted client) -1 100)))
+(defun client-step (client &optional (patience (cond ((not (client-greeted client)) 100) ((plusp (client-margin client)) 400) (t -1))))
   "One turn of the loop. What the server said is taken in before what was typed:
 a bye says why everything is stopping, and a terminal that fell over at the same
 moment would otherwise answer that question first, and answer it wrongly."
@@ -186,6 +223,7 @@ moment would otherwise answer that question first, and answer it wrongly."
         (if (null said)
             (client-stop client :input-gone)
             (wire-send wire (list :keys said)))))
+    (refresh-client-sidebar client)
     (when (client-dirty client) (client-draw client))
     (wire-flush wire)
     client))

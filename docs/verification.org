@@ -263,6 +263,7 @@ server accepts public keys and forwards sockets with shell sessions disabled.
 1. Open west from the directory. Set a shell variable and check a calculation.
 2. Detach and visit east. Inside that guest, =tc netem= drops 100% of
    outbound packets for two seconds and then applies a 60 ms delay.
+   Set =ATTY_TEST_OUTAGE_SECONDS=12= to exercise a longer interruption.
    Check the kernel drop count, the shell variable and the live guide
    over the original SSH connection. The host interface is untouched.
 3. Stop the east VM while attached. Wait for the directory to reappear.
@@ -334,6 +335,23 @@ GUI’s copy handler and reads the runner’s pasteboard with =pbpaste=.
 These checks cover specific hosts and settings. A terminal can block
 OSC 52 writes.
 
+** Checking a build against local limits
+
+Run these on a quiet Linux host. Choose limits for that machine.
+The checker rejects a missing metric and checks each trial separately.
+These example limits are local smoke checks. A short run can miss rare stalls.
+
+#+begin_src sh
+python3 bench/implementations.py ./atty --panes 16 --trace-echo --repeat 3 > echo.jsonl
+python3 bench/check.py echo.jsonl --min-trials 3 --p99-ms 5 --max-ms 100
+python3 bench/implementations.py ./atty --panes 40 --stream > inventory.jsonl
+python3 bench/check.py inventory.jsonl --stream-ms 3 --base-pss-mib 110 --burst-pss-mib 160
+#+end_src
+
+=--stream= times repeated requests over an open client connection and
+checks pane identities against fresh invocations. The initial process
+launch is outside the stream timing.
+
 ** Host matrix
 
 [[file:../tests/terminals.py][The runner]] starts each emulator in an isolated home. It uses a private
@@ -342,12 +360,17 @@ independent sockets for tmux and GNU Screen. The Screen adapter explicitly
 enables =altscreen on=. Screen's default setting did not restore the cursor
 in the alternate-screen probe on the Linux test host.
 
-Each program first runs twenty cursor checks directly in its host. It repeats
+Each program first runs 21 cursor checks directly in its host. It repeats
 them inside an attached =atty run= pane. The checks cover absolute and
 relative movement, styled text, wide and combining characters, cursor save
 and restore, the alternate screen, line erasure, carriage-return progress
 updates, tabs, backspace, insertion, deletion, scrolling regions and
-movement at screen edges. Each reply is compared with an expected position.
+movement at screen edges and OSC 8 link text placement. Each reply is compared with an expected position.
+
+Two input checks inject Ctrl-Right and a bracketed paste containing
+composed, decomposed and wide characters at the client PTY. They check
+the exact bytes delivered to the foreground program. Physical keyboard
+mapping and IME composition happen before this point.
 
 The final three checks measure cursor displacement between two real client
 frames, the foreground program's PTY size after shrinking the client by two
@@ -363,9 +386,9 @@ vector that launches a separate instance to =HOSTS=. Keep the test program
 as the trailing argv. If the host needs a compositor or session service,
 isolate it in =run= and document the settings.
 
-Both Linux x86-64 builds passed all 43 checks on each of 16 hosts on
+Both Linux x86-64 builds passed all 47 checks on each of 16 hosts on
 2026-12-19. The SBCL and Miser runs produced byte-identical [[file:measurements/terminal-hosts-linux.json][JSON reports]].
-That is 688 checks per build. To check a subset, run
+That is 752 checks per build. To check a subset, run
 =make -s test-terminals HOSTS='tmux alacritty foot'=. The runner
 reports progress and the total on standard error. It allows three seconds for the first
 cursor report during startup. A missing reply ends that probe so a late
@@ -421,17 +444,17 @@ declining creates no file. In a 125 × 50 pane both destinations and
 changes are visible. A clipped heading or a folded file with no visible
 change must leave the decision to the user in the pane.
 
-The recovery case uses a fresh Codex home with one conversation and an
-explicit =codex resume --last= policy. The test saves the panes, kills
-its own daemon, starts a replacement and submits another prompt. The
-loopback provider checks the thread ID and both turns. The test also
-checks the rollout filename. This verifies one configured policy.
-=--last= can pick a different thread in a shared project.
+On Linux the recovery case opens two Codex conversations in the same
+home and project. After a save and daemon failure the loopback provider
+checks each thread ID and its previous turn. No global =--last= selection
+is needed. The test requires visible foreground process descriptors in
+=/proc= and the corresponding Codex rollout files.
 
 With Claude Code and Qwen Code on PATH, =make test-packaged= checks
 their startup screens in separate temporary homes. On Linux the reader
 recognized Claude Code 2.1.346 at the prompt and Qwen Code 0.14.5
-at sign-in. Only Qwen matched its recorded version. These tests need
+at sign-in. The test types an unsent draft in Claude and moves the
+selection in Qwen. Only Qwen matched its recorded version. These tests need
 no credentials or external model.
 
 The [[file:../tests/operations.py][two-server exercise]] stages a decision while the other

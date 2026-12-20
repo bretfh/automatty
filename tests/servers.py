@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import signal
 import shlex
 import socket
 import struct
@@ -105,8 +106,21 @@ def test(binary, peer_binary, root, *, real_ssh=False):
             see(b"Attach")
             os.write(fd, b"\r")
             see(b"CHOSEN")
+            if not real_ssh:
+                termios.tcsetwinsize(slave, (30, 170))
+                os.kill(proc.pid, signal.SIGWINCH)
+                see(b"Servers", b"away", b"local", b"twins")
+                termios.tcsetwinsize(slave, (22, 96))
+                os.kill(proc.pid, signal.SIGWINCH)
+                see(b"CHOSEN")
             os.write(fd, b"\x02d")
             see(b"servers", b"local", b"second", b"Attach")
+            os.write(fd, b"/second")
+            see(b"/second", b"away")
+            os.write(fd, b"\r")
+            see(b"lter")  # "Fi" can be shared with the Find prompt.
+            os.write(fd, b"\033")
+            see(b"local", b"stalled")
             os.write(fd, b"\033[<0;6;3M\033[<0;6;3m")
             see(b"LOCAL")
             os.write(fd, b"\x02d")
