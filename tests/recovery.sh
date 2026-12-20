@@ -23,7 +23,14 @@ wait_file() {
     done
 }
 wait_file old.pid
+# Separate client threads must not share a temporary pane or tree file.
+atty save & first=$!
+atty save & second=$!
+atty save & third=$!
 atty save
+wait "$first"
+wait "$second"
+wait "$third"
 # Block atomic replacement of one pane in this disposable fixture.
 # A failed checkpoint must never close the PTY or acknowledge success.
 pane="$XDG_STATE_HOME/atty/recovery/panes/1.sexp"

@@ -57,7 +57,7 @@ server's notes for whoever attaches first."
 (defstruct pending-save thread pane tree at)
 
 (defun finish-periodic-save (server &key wait)
-  "Only the server thread advances the checkpoint. Explicit saves must
+  "The checkpoint lock protects the writer slot. Explicit saves must
 join the older writer before touching any of the same files."
   (let* ((job (server-pending-save server))
          (thread (and job (pending-save-thread job))))
@@ -87,20 +87,22 @@ join the older writer before touching any of the same files."
 
 (defun save-tree (server &optional (dir (server-state-dir server)) force)
   "Write the tree if changed or forced. Return true only after a successful write."
-  (finish-periodic-save server :wait t)
-  (let ((tree (encode-tree server)))
-    (when (or force (not (equal tree (server-tree-saved server))))
-      (run-hook 'server-saving server)
-      (when (write-saved-tree dir tree)
-        (setf (server-tree-saved server) tree)
-        t))))
+  (sb-thread:with-recursive-lock ((server-save-lock server))
+    (finish-periodic-save server :wait t)
+    (let ((tree (encode-tree server)))
+      (when (or force (not (equal tree (server-tree-saved server))))
+        (run-hook 'server-saving server)
+        (when (write-saved-tree dir tree)
+          (setf (server-tree-saved server) tree)
+          t)))))
 
 (defun save-pane (server pane now &optional (dir (server-state-dir server)))
-  (finish-periodic-save server :wait t)
-  (setf (pane-save-soon pane) nil)
-  (when (write-form-atomically (pane-file dir (pane-id pane)) (encode-pane pane now))
-    (setf (pane-saved-at pane) now)
-    t))
+  (sb-thread:with-recursive-lock ((server-save-lock server))
+    (finish-periodic-save server :wait t)
+    (setf (pane-save-soon pane) nil)
+    (when (write-form-atomically (pane-file dir (pane-id pane)) (encode-pane pane now))
+      (setf (pane-saved-at pane) now)
+      t)))
 
 (defun pane-changed-at (pane)
   (max (pane-moved-at pane) (pane-touched pane)))
@@ -125,46 +127,49 @@ join the older writer before touching any of the same files."
 
 (defun save-due (server now &optional (dir (server-state-dir server)))
   "Synchronously save the changed tree and one due pane."
-  (save-tree server dir)
-  (let ((pane (next-pane-to-save server now)))
-    (when pane (save-pane server pane now dir))))
+  (sb-thread:with-recursive-lock ((server-save-lock server))
+    (save-tree server dir)
+    (let ((pane (next-pane-to-save server now)))
+      (when pane (save-pane server pane now dir)))))
 
 (defun periodic-save (server now &optional (write-pane #'write-form-atomically))
   "Snapshot at most one pane on its owner. Keep at most one write in
 flight per server, even if the disk stalls for many timer ticks."
-  (when (finish-periodic-save server)
-    (let* ((current (encode-tree server))
-           (tree (unless (equal current (server-tree-saved server)) current))
-           (pane (next-pane-to-save server now)))
-      (when (or pane tree)
-        (when tree (run-hook 'server-saving server))
-        (let* ((dir (server-state-dir server))
-               (path (and pane (pane-file dir (pane-id pane))))
-               (form (and pane (encode-pane pane now)))
-               (thread
-                 (sb-thread:make-thread
-                  (lambda ()
-                    (handler-case
-                        (and (or (not form) (funcall write-pane path form))
-                             (or (not tree) (write-saved-tree dir tree)))
-                      (error (e)
-                        (format *error-output* "~&atty: periodic save failed: ~A~%" e)
-                        nil)))
-                  :name "writing Automatty state")))
-          (when pane (setf (pane-save-soon pane) nil))
-          (setf (server-pending-save server)
-                (make-pending-save :thread thread :pane pane :tree tree :at now)))))))
+  (sb-thread:with-recursive-lock ((server-save-lock server) :wait-p nil)
+    (when (finish-periodic-save server)
+      (let* ((current (encode-tree server))
+             (tree (unless (equal current (server-tree-saved server)) current))
+             (pane (next-pane-to-save server now)))
+        (when (or pane tree)
+          (when tree (run-hook 'server-saving server))
+          (let* ((dir (server-state-dir server))
+                 (path (and pane (pane-file dir (pane-id pane))))
+                 (form (and pane (encode-pane pane now)))
+                 (thread
+                   (sb-thread:make-thread
+                    (lambda ()
+                      (handler-case
+                          (and (or (not form) (funcall write-pane path form))
+                               (or (not tree) (write-saved-tree dir tree)))
+                        (error (e)
+                          (format *error-output* "~&atty: periodic save failed: ~A~%" e)
+                          nil)))
+                    :name "writing Automatty state")))
+            (when pane (setf (pane-save-soon pane) nil))
+            (setf (server-pending-save server)
+                  (make-pending-save :thread thread :pane pane :tree tree :at now))))))))
 
 (defun save-all (server &optional (dir (server-state-dir server)))
   "The tree and every pane, now. The tree is written whether or not it changed,
 so when it says it was saved is when everything was."
-  (let ((now (now-ms)) (complete t))
-    (dolist (session (server-sessions server))
-      (dolist (pane (session-panes session))
-        (unless (save-pane server pane now dir)
-          (setf complete nil))))
-    ;; Do not publish a new tree or prune the previous files after a failed write.
-    (and complete (save-tree server dir t))))
+  (sb-thread:with-recursive-lock ((server-save-lock server))
+    (let ((now (now-ms)) (complete t))
+      (dolist (session (server-sessions server))
+        (dolist (pane (session-panes session))
+          (unless (save-pane server pane now dir)
+            (setf complete nil))))
+      ;; Do not publish a new tree or prune the previous files after a failed write.
+      (and complete (save-tree server dir t)))))
 
 (defun checkpoint-ready-p (server)
   "Leave the live sessions alone if we cannot save them before a requested exit."

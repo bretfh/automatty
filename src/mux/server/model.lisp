@@ -386,6 +386,8 @@ since what is open may show how long ago things were.")
   (notes nil)
   (saving nil :type boolean)
   (tree-saved nil)
+  ;; CLI commands run on watcher threads, timer ticks on the server thread.
+  (save-lock (sb-thread:make-mutex :name "Automatty checkpoints"))
   (pending-save nil)
   ;; where the next server is when this one was asked to restart: the atty
   ;; that asked, so that a newer build on PATH is what comes back

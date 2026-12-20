@@ -132,8 +132,11 @@ def trial(exe, count, small, echo, trace_echo=False, stream=False, samples=DEFAU
             return subprocess.check_output([exe, *args], env=env, cwd=home, timeout=15)
 
         start = time.monotonic()
-        server = subprocess.Popen([exe, "serve", "work", str(job), "44", "120"],
-                                  env=env, cwd=home, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        diagnostics = root/"server.log"
+        with diagnostics.open("wb") as log:
+            server = subprocess.Popen([exe, "serve", "work", str(job), "44", "120"],
+                                      env=env, cwd=home, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.DEVNULL, stderr=log)
         proc = Path("/proc") / str(server.pid)
 
         def cpu():
@@ -217,6 +220,11 @@ def trial(exe, count, small, echo, trace_echo=False, stream=False, samples=DEFAU
                 if server.poll() is None:
                     server.terminate()
                     server.wait(30)
+            errors = diagnostics.read_text(errors="replace")
+            if server.returncode or "was not written" in errors or "save failed" in errors:
+                raise RuntimeError(f"benchmark server exited {server.returncode}: {errors[-1200:]}")
+            if errors:
+                print(errors, file=sys.stderr, end="")
 
 
 if __name__ == "__main__":
