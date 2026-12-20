@@ -5,6 +5,7 @@ import math
 import sys
 
 metrics = {
+    "inventory-ms": ("inventory_ms", None),
     "stream-ms": ("stream_ms", None),
     "burst-pss-mib": ("end_pss_rss_mib", 0),
     "base-pss-mib": ("base_pss_rss_mib", 0),

@@ -8,10 +8,10 @@ proposed milestones. Track results per build, platform and CLI version.
 A smaller binary, a longer reader list and a correct answer to one prompt
 each tell us something different.
 
-** Starting with v0.1.9
+** Verified on the v0.1.9 branch
 
-These seven goals span several releases. A check here means the behavior
-has a repeatable test in the development tree.
+Each checked item has a repeatable test. The [[file:verification.org][verification guide]]
+records the CLI versions, machines and limitations of each exercise.
 
 1. Agent support
    - [X] Read Codex command requests at two widths and decline by ID
@@ -20,6 +20,8 @@ has a repeatable test in the development tree.
      a new file in Codex 0.177.1 using a loopback provider.
    - [X] Accept one- and two-file edits in a disposable project. Check
      Claude Code at its prompt and Qwen Code at sign-in.
+   - [X] Deny a Claude write and exercise text and permission turns
+     in Qwen, Gemini and OpenCode. Recognize Cursor sign-in.
 2. One workstation across servers
    - [X] Stage and send an answer while a second local daemon restarts.
      Invalidate the choice if the owning daemon restarts.
@@ -30,12 +32,15 @@ has a repeatable test in the development tree.
    - [X] Measure SBCL and Miser on [[file:verification.org][the same workloads]].
    - [X] Cut process scan allocations, save history without expanding
      each row and measure the input and return paths separately.
-   - [ ] Explain the long echo outlier and establish whether the small
-     changes in 40-pane memory and inventory latency hold across hosts.
+   - [X] Reproduce a stall during checkpointing, move the disk write
+     off the input path and test input while a write is stalled.
+   - [X] Check 40-pane memory, inventory and sustained echo in Linux CI.
 4. Terminal fidelity
    - [X] Preserve the [[file:verification.org][tested accents and joined emoji]] through readback,
      scrollback, redraw and recovery.
    - [X] Check search highlights, mouse selection and the text sent for copying.
+   - [X] Check split pastes on 16 hosts and GTK composition, focus,
+     modifier keys, click and wheel delivery in VTE.
    - [X] Read back the X clipboard through Alacritty and the native
      Apple Silicon pasteboard on a macOS CI runner.
 5. Recovery
@@ -85,7 +90,6 @@ has a repeatable test in the development tree.
   attachment, private SSH forwards, reconnect and endpoint declarations.
 - A Linux Miser server and client, mixed-runtime attachment tests, live
   PTY handoff and repeatable comparisons against SBCL.
-- Qwen Code, Gemini folder trust and OpenCode startup recordings.
 
 ** Verification plan
 
@@ -182,10 +186,10 @@ tail latency. Keep full-grid diffs as an oracle for dirty-row optimization.
 *** Supervise independent servers in one view
 
 The two-guest test covers overlapping pane addresses and a lost SSH
-peer, including packet loss before shutdown. Next, reconnect the failed host while
-another server has a staged answer. Check that the healthy endpoint stays
-usable and that the answer can reach only the original question. Show
-whether a restored pane has a new process or the original shell.
+peer, including packet loss before shutdown. The two-server test restarts
+one daemon while the other has a staged answer. It checks that only the
+original question can receive that answer. Restarting the owner instead
+must clear the staged choice.
 
 *** Ship and measure both implementations
 

@@ -341,5 +341,9 @@ child count as one launch. Pipeline peers remain distinct.
 Gemini CLI 0.74.1 and OpenCode 1.19.6 were recorded in separate homes
 in a network-isolated Guix container at 100 × 35. The Gemini recording
 covers the folder trust prompt. The OpenCode recording covers the idle
-“Ask anything” screen. The cancel and interrupt hints still have only
-synthetic tests. Neither reader offers an approval action.
+“Ask anything” screen. The [[file:verification.org][live reader test]] follows these CLIs and Qwen
+through a successful reply and a shell permission request. Their footer
+rules identify a wait without offering a decision. Open the pane to
+inspect and answer. Cursor Agent 2026.12.15-99da7c2 has a sign-in
+recording. Its other rules come from the September reader and have
+not been verified in an authenticated December session.

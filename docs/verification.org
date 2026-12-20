@@ -61,6 +61,12 @@ fields. Reproduce with the following command.
 python3 -B bench/implementations.py ./atty --panes 16 --trace-echo --samples 1700 --repeat 3
 #+end_src
 
+Linux CI runs a 40-pane burst and 1,700 measured echoes. Each run
+uploads both JSON records, including the delivery and return times for
+each key. The [[file:../.github/workflows/ci.yml][CI limits]] are deliberately wider than the results above
+to accommodate shared runners. A missing metric fails the check. For
+stricter local comparisons, supply your own limits to =bench/check.py=.
+
 The Linux process scan now reads two fields from each process record.
 Ten scans on this host allocated 1.79 MB, down from 65.08 MB. Saving
 history now copies stored color runs directly. Socket reads reuse the
@@ -391,10 +397,19 @@ and restore, the alternate screen, line erasure, carriage-return progress
 updates, tabs, backspace, insertion, deletion, scrolling regions and
 movement at screen edges and OSC 8 link text placement. Each reply is compared with an expected position.
 
-Two input checks inject Ctrl-Right and a bracketed paste containing
-composed, decomposed and wide characters at the client PTY. They check
-the exact bytes delivered to the foreground program. Physical keyboard
-mapping and IME composition happen before this point.
+Four input checks inject focus reports, Ctrl-Right and two bracketed
+pastes at the client PTY. One paste contains composed, decomposed and
+wide characters. The other splits both delimiters across reads and
+includes Ctrl-b d and a mouse press. The foreground program must get
+every byte. Hosts that report focus immediately on entry have that
+initial report recorded separately.
+
+=make test-gtk-input= goes through the GTK input context in a real VTE
+window on a private X server. It uses xdotool to enter U+00E9, press
+Ctrl-Right, click and scroll. The program inside Desk checks the UTF-8,
+modifier sequence, focus report and matching press, release and wheel
+coordinates. This covers GTK simple input on X11. It does not cover
+every keyboard layout or language input method.
 
 The final three checks measure cursor displacement between two real client
 frames, the foreground program's PTY size after shrinking the client by two
@@ -410,9 +425,9 @@ vector that launches a separate instance to =HOSTS=. Keep the test program
 as the trailing argv. If the host needs a compositor or session service,
 isolate it in =run= and document the settings.
 
-Both Linux x86-64 builds passed all 47 checks on each of 16 hosts on
+Both Linux x86-64 builds passed all 49 checks on each of 16 hosts on
 2026-12-19. The SBCL and Miser runs produced byte-identical [[file:measurements/terminal-hosts-linux.json][JSON reports]].
-That is 752 checks per build. To check a subset, run
+That is 784 checks per build. To check a subset, run
 =make -s test-terminals HOSTS='tmux alacritty foot'=. The runner
 reports progress and the total on standard error. It allows three seconds for the first
 cursor report during startup. A missing reply ends that probe so a late
@@ -493,6 +508,39 @@ and blocked states, an invalid question ID, denial, the absence of the
 file and return to idle. Qwen moves the sign-in selection without logging
 in. Only Qwen matched its recorded version. These tests need no credentials
 or external model.
+
+The [[file:../tests/loopback.py][live reader test]] starts real Qwen Code 0.14.5, Gemini CLI 0.74.1
+and OpenCode 1.19.6 in a Guix container with loopback networking only.
+Each runs twice with a fresh home. A local HTTP server returns text or
+asks the CLI to create a marker file. OpenCode is configured to ask
+before running shell commands. The test waits for working, then idle
+or blocked as appropriate. It tries a guarded approval from a footer-only
+observation and requires refusal, a visible prompt and no file. Cursor
+Agent 2026.12.15-99da7c2 runs up to sign-in only. It must stay blocked
+even if its executable path becomes unreadable.
+
+On Linux x86-64, put Guix builds of Node, Python and Qwen on PATH.
+Use the unpacked npm archives for =@google/gemini-cli@0.74.1= and
+=opencode-linux-x64@1.19.6=, each with the top directory stripped.
+The following paths are relative to the checkout.
+
+#+begin_example
+dist/cli/google-gemini-cli-0.74.1/bundle/gemini.js
+dist/cli/opencode-linux-x64-1.19.6/bin/opencode
+dist/cursor-agent/versions/2026.12.15-99da7c2/cursor-agent
+#+end_example
+
+#+begin_src sh
+sh tests/agent-lab.sh ./atty dist/cli dist/cursor-agent
+#+end_src
+
+The [[file:measurements/linux-agent-lab.jsonl][seven runs]] record observed state changes in seconds from launch.
+All six submissions reached working in 150–439 ms. All six outcomes
+matched at the first poll that saw the corresponding reply or prompt.
+Polling sleeps 120 ms between samples and queries the inventory and
+screen separately. A zero interval means the same sample, not zero
+latency. These timings include CLI startup or response work where
+applicable and cannot detect transitions between samples.
 
 The [[file:../tests/operations.py][two-server exercise]] stages a decision while the other
 daemon restarts, sends it to the original pane and checks that a restart

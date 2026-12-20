@@ -185,6 +185,7 @@ make test                     # SBCL suite, including libatty
 make test-term                # libatty tests with FiveAM
 make test-agents              # real servers, window changes and UTF-8 input
 make -s test-terminals        # Guix, real emulators and a private X display
+make test-gtk-input           # GTK composition, modifiers, focus and mouse
 make test-servers             # interactive directory and live restart
 make test-recovery            # offline reference, release checks and recovery
 make test-ssh                 # real OpenSSH on loopback

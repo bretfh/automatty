@@ -35,9 +35,9 @@ use the same [[file:docs/agents.org][question ID]] to guard an answer.
 
 The v0.1.9 development build adds Codex command and file edit review,
 a live pane preview beside the queue and direct answers for short
-requests in the server list. The [[file:docs/verification.org][tested Codex menus]] come from CLI
-0.177.1. In v0.1.8 you can review Claude Code commands and see when
-Codex is working or idle.
+requests in the server list. When Gemini, OpenCode or Qwen asks to
+run a shell command, you can jump to its pane to answer. See the
+[[file:docs/verification.org][tested CLI versions and recordings]].
 
 ** Make it yours
 
