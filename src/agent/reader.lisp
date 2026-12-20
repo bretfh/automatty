@@ -273,7 +273,8 @@ The index ties version evidence to the matched process in a pipeline."
       (:prompt-input (or (prompt-input term lines)
                          (and match (compact-prompt lines match))))
       (:spinner (spinner lines))
-      (:footer (footer lines :match match :count (entry-lines entry)))
+      (:footer (footer lines :match match :count (entry-lines entry)
+                       :progress-term (and (eq :working (entry-means entry)) term)))
       (:title (title term :match match))
       (:choice
        (let ((question (entry-question entry))
@@ -286,7 +287,7 @@ The index ties version evidence to the matched process in a pipeline."
                   (matches (entry-match attention) (term:term-title term))
                   (not (term:term-cursor-visible term))
                   (not (term:term-synchronized-output term))
-                  (confirmation-choice (screen-lines term :text t) question match
+                  (confirmation-choice lines question match
                                        (entry-actions entry) (entry-id entry)))
              (let ((seen (choice term lines)))
                (and seen
@@ -299,14 +300,14 @@ The index ties version evidence to the matched process in a pipeline."
                           (matches match (format nil "~{~A~^~%~}" (getf seen :lines))))
                       seen))))))
 
-(defun observe (reader term &optional (lines (screen-lines term)))
+(defun observe (reader term &optional (lines (screen-lines term :text t)))
   (loop :for entry :in (reader-screens reader)
         :for seen := (entry-sees reader entry term lines)
         :when seen
           :return (list* :screen (entry-id entry) :means (entry-means entry) seen)))
 
 (defun observe-explained (reader term)
-  (let ((lines (screen-lines term))
+  (let ((lines (screen-lines term :text t))
         (won nil))
     (loop :for entry :in (reader-screens reader)
           :for seen := (entry-sees reader entry term lines)

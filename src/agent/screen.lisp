@@ -10,9 +10,15 @@
              (chars (term:row-chars row))
              (end (1+ (or (position #\Space chars :test-not #'char= :from-end t) -1)))
              (old (pop previous)))
-        (push (cond ((zerop end) "")
-                    (text (term:row-text row :end end))
+        ;; The base cells alone cannot identify a command. A combining mark
+        ;; can change a filename without changing a single base cell.
+        (push (cond ((and text (term:row-tails row))
+                     (string-right-trim " " (term:row-text row)))
+                    ((zerop end) "")
                     ((and old (= end (length old)) (string= chars old :end1 end)) old)
+                    ((and text (loop for x below end
+                                     thereis (= 2 (term:char-display-width (char chars x)))))
+                     (term:row-text row :end end))
                     (t (subseq chars 0 end)))
               lines)))
     (nreverse (member-if #'plusp lines :key #'length))))

@@ -64,7 +64,10 @@ def check(binary, home, server, case):
     codex_home = home / ".codex"
     codex_home.mkdir()
     (codex_home / "config.toml").write_text(f'[projects."{folder}"]\ntrust_level = "trusted"\n')
+    # A background plugin catalog clone can outlive the daemon and write
+    # into the disposable home while TemporaryDirectory is closing it.
     env = dict(HOME=str(home), CODEX_HOME=str(codex_home), TERM="xterm-256color",
+               GIT_ALLOW_PROTOCOL="",
                LANG="C.UTF-8", SHELL="/bin/sh", PATH=os.environ["PATH"], XDG_CONFIG_HOME=str(home / "config"),
                XDG_STATE_HOME=str(home / "state"), XDG_RUNTIME_DIR=str(home))
     init = home / "config/atty/init.lisp"
@@ -72,7 +75,8 @@ def check(binary, home, server, case):
     init.write_text("(configure :check-for-updates nil :desk t)")
     provider = ('model_providers.offline={name="Offline",'
                 f'base_url="http://127.0.0.1:{port}/v1",wire_api="responses"}}')
-    args = ["codex", "-c", "check_for_update_on_startup=false", "-c", 'model_provider="offline"',
+    args = ["codex", "--disable", "plugins", "--disable", "apps",
+            "-c", "check_for_update_on_startup=false", "-c", 'model_provider="offline"',
             "-c", provider, "-m", "gpt-5.4", "-a", "on-request", "-s", "read-only"]
 
     if case == "recover":

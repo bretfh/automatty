@@ -377,6 +377,26 @@
     (is (equal "Yes" (second (first (getf asks :options)))))
     (is (eql 1 (getf asks :chosen)))))
 
+(test a-change-to-a-filename-alone-invalidates-an-approval
+  (let* ((a (agent:make-agent :programs '("claude")))
+         (term (term:make-term :width 100 :height 20))
+         (old nil))
+    (loop for command in '("cat cafe.txt" "cat café.txt" "cat cafè.txt" "cat cafe.txt"
+                           "cat      first.txt" "cat      other.txt"
+                           "cat 中.txt" "cat 👩‍💻.txt" "cat 👩‍🔧.txt")
+          for now from 100 by 20 do
+      (redrawn term (substitute command (third +bash-dialog+) +bash-dialog+))
+      (agent:agent-look a term now t)
+      (let* ((seen (agent:observe (agent:agent-reader a) term))
+             (id (agent:agent-question-id a)))
+        (is-true id)
+        (is (equal command (first (getf (agent:agent-asks a nil) :detail))))
+        (is (equal (agent:agent-asks a nil) (agent:asks-of seen)))
+        (is-false (equal old id))
+        (agent:agent-look a term (+ now 10) t)
+        (is (equal id (agent:agent-question-id a)))
+        (setf old id)))))
+
 (test what-a-fetch-a-trust-and-an-mcp-dialog-ask-is-read-the-same-way
   (let ((fetch (asks-of-lines
                 '(" Fetch" "" "   the agent wants to fetch content from docs.python.org" ""
@@ -475,6 +495,16 @@
       (is (eq :idle (seen "› Ask Codex to do anything" "" "  GPT high · /tmp" "  ← for agents · ? for shortcuts")))
       (is (eq :working (seen "• Working (1s • esc to interrupt)" "› " "? for shortcuts")))
       (is (eq :idle (seen "› Ask Codex to do anything" "  ← for agents · ? for shortcuts    ⚠ 1 warning · f2 to view")))
+      (is (eq :working
+              (seen "• Starting MCP servers (2/4): docs, builds (0s • esc to interrupt)"
+                    "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
+      (is (eq :working
+              (seen "• Starting MCP servers (2/4): 文档, builds (0s • esc to interrupt)"
+                    "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
+      (is (eq :idle (seen "• Starting MCP servers (2/4): docs" "esc to interrupt"
+                          "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
+      (is (eq :idle (seen "• Starting MCP servers (2/4): docs, builds"
+                          "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
       (is (eq :idle (seen "› Review the diff" "  gpt-6 default · ~/automatty" "  tab to queue message")))
       (is (eq :working (seen "• Working (5s • esc to interrupt)" "› another draft" "  tab to queue message")))
       (is-false (seen "› quoted prompt" "? for shortcuts in the manual"))
@@ -482,6 +512,26 @@
       (is-false (seen "› quoted prompt"))
       (is-false (seen "hello" "? for shortcuts"))
       (is-false (seen "› prompt" "? for shortcuts" "transcript continues")))))
+
+(test codex-can-finish-before-a-working-spinner-appears
+  (let* ((agent (agent:make-agent :programs '("codex")))
+         (prompt '("› Ask Codex to do anything" "  ← for agents · ? for shortcuts"))
+         (term (screen-of prompt :width 100)))
+    (agent:agent-look agent term 0 t)
+    (agent:agent-prompted agent 100)
+    (redrawn term '("› test" "  tab to queue message"))
+    (agent:agent-look agent term 200 t)
+    (is (eq :working (agent:agent-state agent)))
+    (is-true (agent:agent-prompted-at agent))
+    (redrawn term (list* "› test" "• Starting MCP servers (2/4): docs, builds (0s • esc to interrupt)" prompt))
+    (agent:agent-look agent term 300 t)
+    (is (eq :working (agent:agent-state agent)))
+    (is-false (agent:agent-prompted-at agent))
+    (redrawn term (list* "› test" "• Test complete." "Worked for 1s • 19:20" prompt))
+    (agent:agent-look agent term 1100 t)
+    (is (eq :idle (agent:agent-state agent)))
+    (agent:agent-look agent term (+ 1100 agent:+hold+) nil)
+    (is (equal '((:turn 1 :began) (:turn 1 :ended)) (agent:agent-take-events agent)))))
 
 (test identical-questions-in-one-turn-have-distinct-occurrences
   (with-probe
@@ -563,6 +613,8 @@
                          (substitute "  1. Yes, proceed (y)" (fifth +codex-command+) +codex-command+)
                          (substitute "› 2. No, and tell Codex what to do differently (esc)"
                                      (sixth +codex-command+) +codex-command+)
+                         (substitute "› 1. Yes, proceed (y)      unknown scope"
+                                     (fifth +codex-command+) +codex-command+)
                          (substitute "  2. A new, unknown option" (sixth +codex-command+) +codex-command+)))
       (is-false (agent:offered reader (agent:observe reader (codex-menu lines)))))
     (let ((term (codex-menu (butlast +codex-command+))))

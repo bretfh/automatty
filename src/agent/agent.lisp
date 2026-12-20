@@ -59,6 +59,7 @@
               (agent-question agent) nil
               (agent-answered agent) nil
               (agent-observation agent) nil
+              (agent-lines agent) nil
               (agent-looked agent) nil
               (agent-state agent) :unknown
               (agent-reason agent) nil
@@ -224,7 +225,8 @@
 (defun agent-look (agent term now moved)
   (setf (agent-moved agent) moved)
   (when (or moved (null (agent-lines agent)))
-    (setf (agent-lines agent) (screen-lines term :previous (agent-lines agent))))
+    (setf (agent-lines agent)
+          (screen-lines term :text (agent-reader agent) :previous (agent-lines agent))))
   (when moved
     (setf (agent-heard agent) nil
           (agent-still-since agent) now))
@@ -274,7 +276,7 @@
         (values (if (agent-moved agent) :busy :quiet) nil))))
 
 (defun screen-blocked-p (term)
-  (let ((lines (screen-lines term)))
+  (let ((lines (screen-lines term :text t)))
     (loop :for reader :in *readers*
           :thereis (eq :blocked (getf (observe reader term lines) :means)))))
 
@@ -304,7 +306,7 @@
        (asks-of (agent-reason agent))))
 
 (defun agent-doing (agent term)
-  (let* ((lines (if term (screen-lines term) (agent-lines agent)))
+  (let* ((lines (if term (screen-lines term :text t) (agent-lines agent)))
          (spinning (spinner lines))
          (reader (agent-reader agent)))
     (cond (spinning (getf spinning :label))

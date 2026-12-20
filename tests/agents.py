@@ -46,8 +46,16 @@ def dialog():
               "─────────────────────\r\n Bash command\r\n"
               " Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n"
               " Esc to cancel\r\n").encode()
+    if "change-filename" in sys.argv:
+        screen = screen.replace(b" Bash command\r\n", b" Bash command\r\n\r\n cat cafe.txt\r\n\r\n")
     os.write(1, screen)
     with open("answers", "wb", buffering=0) as out:
+        if "change-filename" in sys.argv:
+            wait(Path("change").exists)
+            # Update just the command row without dismissing the question.
+            revised = "cat cafe\u0301.txt".encode()
+            os.write(1, b"\033[4;1H " + revised)
+            screen = screen.replace(b"cat cafe.txt", revised)  # Repeat the identical prompt below.
         out.write(os.read(0, 1))
         wait(Path("dismiss").exists)
         os.write(1, b"\033[2J\033[Hdone")
@@ -135,7 +143,7 @@ def check(binary, root):
             assert out.read_bytes() == expected
         print("UTF-8 prompt, raw text and large PTY write passed")
 
-        cmd = shlex.join([sys.executable, str(Path(__file__).resolve()), "dialog"])
+        cmd = shlex.join([sys.executable, str(Path(__file__).resolve()), "dialog", "change-filename"])
         run("agent", "spawn", "ask", "--new-window", "--", "exec " + cmd)
 
         def question():
@@ -143,7 +151,20 @@ def check(binary, root):
             return current[0]["question_id"] if current else None
 
         wait(question)
-        first = question()
+        original = rows("--session", "ask", "--blocked")[0]
+        assert original["asks"]["detail"] == ["cat cafe.txt"], original
+        wait((root / "answers").exists)
+        (root / "change").touch()
+        wait(lambda: any(r["asks"] and r["asks"]["detail"] == ["cat cafe\u0301.txt"]
+                         for r in rows("--session", "ask", "--blocked")))
+        changed = rows("--session", "ask", "--blocked")[0]
+        assert changed["question_id"] and changed["question_id"] != original["question_id"]
+        refused = subprocess.run([binary, "-L", "left", "agent", "answer", f":{original['id']}",
+                                  "1", "--question", original["question_id"]],
+                                 cwd=root, env=env, timeout=5, capture_output=True)
+        assert refused.returncode == 3 and (root / "answers").read_bytes() == b"", refused
+        print("Changing only an accent invalidated the approval before delivery")
+        first = changed["question_id"]
         initial = json.loads(run("agent", "events"))
         assert initial["gap"] is None
         assert any(e["question_id"] == first for e in initial["events"]), initial

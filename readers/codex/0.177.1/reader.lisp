@@ -19,6 +19,7 @@
               :deny (:option "^No, and tell Codex what to do differently \\(esc\\)$")))
    ;; A title alone can request attention but cannot authorize a keystroke.
    (:attention :widget :title :match "^\\[ [.!] \\] Action Required \\|" :means :blocked)
-   (:working :widget :footer :lines 8 :match "(?i)^\\s*• Working .*esc to interrupt" :means :working)
+   (:working :widget :footer :lines 8
+    :match "(?i)^\\s*• (?:Working |Starting MCP servers \\(\\d+/\\d+\\): ).*esc to interrupt" :means :working)
    (:idle :widget :prompt-input :means :idle
     :match "(?i)(?:^|\\s)(?:\\? for shortcuts(?:\\s+⚠\\s+\\d+ warnings?\\s+·\\s+f2 to view)?|tab to queue message)\\s*$")))
