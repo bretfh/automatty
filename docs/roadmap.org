@@ -8,6 +8,57 @@ proposed milestones. Track results per build, platform and CLI version.
 A smaller binary, a longer reader list and a correct answer to one prompt
 each tell us something different.
 
+** Verified on the v0.1.9 branch
+
+Each checked item has a repeatable test. The [[file:verification.org][verification guide]]
+records the CLI versions, machines and limitations of each exercise.
+
+1. Agent support
+   - [X] Read Codex command requests at two widths and decline by ID
+     in a live CLI. See [[file:verification.org][how to reproduce it]].
+   - [X] Approve a harmless command once, verify its output and decline
+     a new file in Codex 0.177.1 using a loopback provider.
+   - [X] Accept one- and two-file edits in a disposable project. Check
+     Claude Code at its prompt and Qwen Code at sign-in.
+   - [X] Deny a Claude write and exercise text and permission turns
+     in Qwen, Gemini and OpenCode. Recognize Cursor sign-in.
+2. One workstation across servers
+   - [X] Stage and send an answer while a second local daemon restarts.
+     Invalidate the choice if the owning daemon restarts.
+   - [X] Disconnect a private OpenSSH forward with a choice staged.
+     Reconnect, choose again with the mouse and verify the single byte sent.
+3. Performance
+   - [X] Capture [[file:verification.org][per-key timing]] and compare with the v0.1.8 tag.
+   - [X] Measure SBCL and Miser on [[file:verification.org][the same workloads]].
+   - [X] Cut process scan allocations, save history without expanding
+     each row and measure the input and return paths separately.
+   - [X] Reproduce a stall during checkpointing, move the disk write
+     off the input path and test input while a write is stalled.
+   - [X] Check 40-pane memory, inventory and sustained echo in Linux CI.
+4. Terminal fidelity
+   - [X] Preserve the [[file:verification.org][tested accents and joined emoji]] through readback,
+     scrollback, redraw and recovery.
+   - [X] Check search highlights, mouse selection and the text sent for copying.
+   - [X] Check split pastes on 16 hosts and GTK composition, focus,
+     modifier keys, click and wheel delivery in VTE.
+   - [X] Read back the X clipboard through Alacritty and the native
+     Apple Silicon pasteboard on a macOS CI runner.
+5. Recovery
+   - [X] Distinguish live handoff from disk recovery and surface the
+     requested restart action. Check handoff in both runtime directions.
+   - [X] Verify the Codex thread ID and prior turn after daemon failure
+     with an explicit resume policy. Check saved scrollback caps including zero.
+6. Programmable workflows
+   - [X] Guard named actions with the same question ID as numeric answers.
+   - [X] Expose a [[file:agents.org][resumable event stream]] with explicit gaps on reconnect.
+7. Everyday use
+   - [X] Show waiting panes beside the live preview on wide screens.
+     Keep a compact layout and check the Read and Send keys in a PTY.
+   - [X] Reopen the directory after the owner restarts, open the pending
+     question, enter the pane and detach without submitting an answer.
+   - [ ] Observe first-time users reviewing and returning to a remote
+     question by keyboard or mouse. Record wrong turns and completion time.
+
 ** Included in v0.1.8
 
 - A read-only guide with linked topics, examples and active server settings.
@@ -39,14 +90,15 @@ each tell us something different.
   attachment, private SSH forwards, reconnect and endpoint declarations.
 - A Linux Miser server and client, mixed-runtime attachment tests, live
   PTY handoff and repeatable comparisons against SBCL.
-- A Qwen Code recording and provisional Gemini CLI and OpenCode rules.
+
+** Verification plan
 
 [[file:verification.org][Measurements and limits]] describe the current evidence. The milestones
-below include both those foundations and the remaining work.
+below give the test plan behind those goals, including earlier results.
 
-** 1. Recognize the program that is actually running
+*** Recognize the program that is actually running
 
-Start here. A live Linux demo identified the Claude pane as the dynamic
+An early Linux demo identified the Claude pane as the dynamic
 loader and found Codex without recognizing its screen. Both bundled
 recordings passed. Replaying bytes alone misses launch failures.
 
@@ -64,7 +116,7 @@ Pass when every supported launch form selects the intended reader, missing
 versions stay unverified, and unrelated shell output never enables an
 agent action. Recheck the live packaged CLIs on Linux and macOS.
 
-** 2. Make a changed CLI a small, testable contribution
+*** Make a changed CLI a small, testable contribution
 
 Build a local authoring command that takes a recording and a candidate
 reader, shows the first divergent screen, and compares inherited rules
@@ -85,7 +137,7 @@ workspace, stale titles and ordinary text that quotes a permission prompt.
 Publish false positives, misses, unknown states and detection delay per
 case. Label skipped and unreachable steps separately from passes.
 
-** 3. Bind every consequential action to one observation
+*** Bind every consequential action to one observation
 
 Give a question an identity that includes server generation, pane, job,
 turn and dialog occurrence. Carry it through the UI and the JSON API.
@@ -97,7 +149,7 @@ Race two clients against changing prompts, identical repeated questions,
 reordered options, exits and reconnects. Require zero wrong deliveries
 and zero duplicate answers. Test direct keyboard input separately.
 
-** 4. Cut memory while preserving interactive latency
+*** Cut memory while preserving interactive latency
 
 Run the [[file:verification.org][Linux comparison]] early, alongside reader work. First isolate
 thread cost with sleeping threads, then real PTYs. Compare the current
@@ -115,7 +167,7 @@ on the measured Linux host. Then beat the measured reference on matched
 workloads. Require equivalent history, no lost input and no regression in
 tail latency. Keep full-grid diffs as an oracle for dirty-row optimization.
 
-** 5. Test the emulator, multiplexer and human interface independently
+*** Test the emulator, multiplexer and human interface independently
 
 - Feed =libatty= deterministic byte streams split at arbitrary offsets.
   Assert grid contents, attributes, graphemes, modes, cursor, replies,
@@ -131,15 +183,15 @@ tail latency. Keep full-grid diffs as an oracle for dirty-row optimization.
   the choices, return to work and reattach. Record wrong turns, completion
   time and failures for Classic and Desk. Use the results to choose defaults.
 
-** 6. Supervise independent servers in one view
+*** Supervise independent servers in one view
 
 The two-guest test covers overlapping pane addresses and a lost SSH
-peer, including packet loss before shutdown. Next, reconnect the failed host while
-another server has a staged answer. Check that the healthy endpoint stays
-usable and that the answer can reach only the original question. Show
-whether a restored pane has a new process or the original shell.
+peer, including packet loss before shutdown. The two-server test restarts
+one daemon while the other has a staged answer. It checks that only the
+original question can receive that answer. Restarting the owner instead
+must clear the staged choice.
 
-** 7. Ship and measure both implementations
+*** Ship and measure both implementations
 
 Keep SBCL as the release baseline. The Linux Miser preview runs the
 client and server. Reduce its per-frame CPU cost and check portability

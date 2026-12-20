@@ -15,8 +15,7 @@
                     (:idle :widget :prompt-input :means :idle))))
 
 (defmacro with-probe (&body body)
-  `(let ((agent:*readers* nil)
-         (agent::*unrecognized-written* (list agent::+unrecognized-kept+)))
+  `(let ((agent:*readers* nil))
      (agent:register-reader +probe+)
      ,@body))
 
@@ -284,10 +283,11 @@
 (test a-snapshot-gives-back-the-screen-it-was-taken-of
   (let ((term (term:make-term :width 30 :height 4)))
     (say term (osc "0;a title") (csi "7m") "chosen" (csi "0m") " plain"
-         (format nil "~C~C" #\Return #\Newline) (csi "38;2;10;20;30m") "coloured")
+         (format nil "~C~C" #\Return #\Newline) (csi "38;2;10;20;30m") "coloured é👩‍💻")
     (let* ((text (with-output-to-string (s) (agent:write-snapshot (agent:snapshot term) s)))
            (back (agent:snapshot-term (with-input-from-string (s text) (agent:read-snapshot s)))))
       (is (equal (term:term-dump-to-string term) (term:term-dump-to-string back)))
+      (is (equal (agent:last-lines term 2) (agent:last-lines back 2)))
       (is (equal "a title" (term:term-title back)))
       (is-true (term:face-inverse (term:row-face (term:term-grid-row back 0) 0)))
       (is (equal '(10 20 30) (term:face-fg (term:row-face (term:term-grid-row back 1) 0)))))))
@@ -375,6 +375,26 @@
     (is (equal '(1 2 3) (mapcar #'first (getf asks :options))))
     (is (equal "Yes" (second (first (getf asks :options)))))
     (is (eql 1 (getf asks :chosen)))))
+
+(test a-change-to-a-filename-alone-invalidates-an-approval
+  (let* ((a (agent:make-agent :programs '("claude")))
+         (term (term:make-term :width 100 :height 20))
+         (old nil))
+    (loop for command in '("cat cafe.txt" "cat café.txt" "cat cafè.txt" "cat cafe.txt"
+                           "cat      first.txt" "cat      other.txt"
+                           "cat 中.txt" "cat 👩‍💻.txt" "cat 👩‍🔧.txt")
+          for now from 100 by 20 do
+      (redrawn term (substitute command (third +bash-dialog+) +bash-dialog+))
+      (agent:agent-look a term now t)
+      (let* ((seen (agent:observe (agent:agent-reader a) term))
+             (id (agent:agent-question-id a)))
+        (is-true id)
+        (is (equal command (first (getf (agent:agent-asks a nil) :detail))))
+        (is (equal (agent:agent-asks a nil) (agent:asks-of seen)))
+        (is-false (equal old id))
+        (agent:agent-look a term (+ now 10) t)
+        (is (equal id (agent:agent-question-id a)))
+        (setf old id)))))
 
 (test what-a-fetch-a-trust-and-an-mcp-dialog-ask-is-read-the-same-way
   (let ((fetch (asks-of-lines
@@ -474,6 +494,16 @@
       (is (eq :idle (seen "› Ask Codex to do anything" "" "  GPT high · /tmp" "  ← for agents · ? for shortcuts")))
       (is (eq :working (seen "• Working (1s • esc to interrupt)" "› " "? for shortcuts")))
       (is (eq :idle (seen "› Ask Codex to do anything" "  ← for agents · ? for shortcuts    ⚠ 1 warning · f2 to view")))
+      (is (eq :working
+              (seen "• Starting MCP servers (2/4): docs, builds (0s • esc to interrupt)"
+                    "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
+      (is (eq :working
+              (seen "• Starting MCP servers (2/4): 文档, builds (0s • esc to interrupt)"
+                    "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
+      (is (eq :idle (seen "• Starting MCP servers (2/4): docs" "esc to interrupt"
+                          "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
+      (is (eq :idle (seen "• Starting MCP servers (2/4): docs, builds"
+                          "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
       (is (eq :idle (seen "› Review the diff" "  gpt-6 default · ~/automatty" "  tab to queue message")))
       (is (eq :working (seen "• Working (5s • esc to interrupt)" "› another draft" "  tab to queue message")))
       (is-false (seen "› quoted prompt" "? for shortcuts in the manual"))
@@ -481,6 +511,26 @@
       (is-false (seen "› quoted prompt"))
       (is-false (seen "hello" "? for shortcuts"))
       (is-false (seen "› prompt" "? for shortcuts" "transcript continues")))))
+
+(test codex-can-finish-before-a-working-spinner-appears
+  (let* ((agent (agent:make-agent :programs '("codex")))
+         (prompt '("› Ask Codex to do anything" "  ← for agents · ? for shortcuts"))
+         (term (screen-of prompt :width 100)))
+    (agent:agent-look agent term 0 t)
+    (agent:agent-prompted agent 100)
+    (redrawn term '("› test" "  tab to queue message"))
+    (agent:agent-look agent term 200 t)
+    (is (eq :working (agent:agent-state agent)))
+    (is-true (agent:agent-prompted-at agent))
+    (redrawn term (list* "› test" "• Starting MCP servers (2/4): docs, builds (0s • esc to interrupt)" prompt))
+    (agent:agent-look agent term 300 t)
+    (is (eq :working (agent:agent-state agent)))
+    (is-false (agent:agent-prompted-at agent))
+    (redrawn term (list* "› test" "• Test complete." "Worked for 1s • 19:20" prompt))
+    (agent:agent-look agent term 1100 t)
+    (is (eq :idle (agent:agent-state agent)))
+    (agent:agent-look agent term (+ 1100 agent:+hold+) nil)
+    (is (equal '((:turn 1 :began) (:turn 1 :ended)) (agent:agent-take-events agent)))))
 
 (test identical-questions-in-one-turn-have-distinct-occurrences
   (with-probe
@@ -506,6 +556,14 @@
 
 (test provisional-readers-only-report-the-tested-cues
   (dolist (sample '(("opencode" "  esc to interrupt" :working)
+                    ("opencode" "  ┃  △ Permission required" :blocked)
+                    ("qwen" "  │ Allow execution of: 'touch'?     │" :blocked)
+                    ("gemini" "│ Allow execution of [Shell]?   │" :blocked)
+                    ("cursor-agent" "   Press any key to log in..." :blocked)
+                    ("opencode" " ⬝⬝⬝⬝■■■■  esc interrupt    tab agents  ctrl+p commands" :working)
+                    ("opencode" " /tmp/my project     tab agents  ctrl+p commands" :idle)
+                    ("gemini" " ⠙ Thinking... (esc to cancel, 4s)    ? for shortcuts" :working)
+                    ("gemini" "│ Enter Gemini API Key    │" :blocked)
                     ("gemini" "  Thinking (esc to cancel)" :working)
                     ("gemini" "> Type your message or @path/to/file" :idle)
                     ("qwen" "  ✕ [API Error: Connection error.] (Press Ctrl+Y to retry)" :blocked)))
@@ -516,3 +574,105 @@
         (is-false (agent:agent-verified a))
         (is (eq state (getf (agent::observe reader (screen-of (list line))) :means)))
         (is-false (agent::observe reader (screen-of '("ordinary output"))))))))
+
+(defparameter +codex-command+
+  '("  Would you like to run the following command?"
+    "  Environment: local"
+    "  Reason: May I print this?"
+    "  $ printf check"
+    "› 1. Yes, proceed (y)"
+    "  2. No, and tell Codex what to do differently (esc)"
+    "  Press enter to confirm or esc to cancel"))
+
+(defun codex-menu (lines)
+  (let ((term (screen-of lines :width 100 :height 24)))
+    (say term (csi "?25l") (osc "0;[ ! ] Action Required | test | work"))
+    term))
+
+(test codex-approval-uses-the-command-and-the-whole-menu
+  (let* ((reader (agent:reader-named "codex"))
+         (term (codex-menu (append '("prior output?" "  1. Something else") +codex-command+)))
+         (seen (agent:observe reader term))
+         (asks (agent:asks-of seen)))
+    (is (eq :permission (getf seen :screen)))
+    (is (equal "Would you like to run the following command?" (getf asks :question)))
+    (is (equal '("$ printf check" "Environment: local" "Reason: May I print this?")
+               (getf asks :detail)))
+    (is (eql 1 (getf asks :chosen)))
+    (is (equal '("1") (agent:action-keys reader seen :approve)))
+    (is (equal '("2") (agent:action-keys reader seen :deny)))
+    (is-false (member :approve-always (agent:offered reader seen)))
+    (is-false (agent:action-keys reader seen :approve-always))
+    (is-false (agent:action-keys reader seen :choose 3))
+    (say term (csi "?2026h"))
+    (is-false (agent:asks-of (agent:observe reader term)))
+    (say term (csi "?2026l") (csi "?25h"))
+    (is-false (agent:asks-of (agent:observe reader term)))
+    (say term (csi "?25l") (osc "0;Ordinary transcript"))
+    (is-false (agent:observe reader term))))
+
+(test codex-declines-to-guess-from-a-partial-or-quoted-menu
+  (let ((reader (agent:reader-named "codex")))
+    (dolist (lines (list (rest +codex-command+)
+                         (remove (fourth +codex-command+) +codex-command+)
+                         (butlast +codex-command+)
+                         (append +codex-command+ '("another message"))
+                         (substitute "  1. Yes, proceed (y)" (fifth +codex-command+) +codex-command+)
+                         (substitute "› 2. No, and tell Codex what to do differently (esc)"
+                                     (sixth +codex-command+) +codex-command+)
+                         (substitute "› 1. Yes, proceed (y)      unknown scope"
+                                     (fifth +codex-command+) +codex-command+)
+                         (substitute "  2. A new, unknown option" (sixth +codex-command+) +codex-command+)))
+      (is-false (agent:offered reader (agent:observe reader (codex-menu lines)))))
+    (let ((term (codex-menu (butlast +codex-command+))))
+      (say term (osc "0;[ ! ] Action Required | test | work"))
+      (let ((seen (agent:observe reader term)))
+        (is (eq :blocked (getf seen :means)))
+        (is-false (agent:offered reader seen))
+        (is-false (agent:asks-of seen))))))
+
+(test codex-choice-movement-preserves-the-claim-but-a-new-command-invalidates-it
+  (let* ((a (agent:make-agent :programs '("codex")))
+         (moved (append (subseq +codex-command+ 0 4)
+                        '("  1. Yes, proceed (y)"
+                          "› 2. No, and tell Codex what to do differently (esc)")
+                        (last +codex-command+))))
+    (agent:agent-look a (codex-menu +codex-command+) 10 t)
+    (let ((id (agent:agent-question-id a)))
+      (is-true id)
+      (agent:agent-look a (codex-menu moved) 20 t)
+      (is (equal id (agent:agent-question-id a)))
+      (is (eql 2 (getf (agent:agent-asks a nil) :chosen)))
+      (agent:agent-look a (codex-menu (substitute "  $ printf changed" (fourth moved) moved)) 30 t)
+      (is-true (agent:agent-question-id a))
+      (is-false (equal id (agent:agent-question-id a))))))
+
+(test codex-file-review-needs-a-visible-change-and-destination
+  (let* ((lines '("• Added note.txt (+1 -0)" "    1 +hello" "    + Show details"
+                  "Would you like to make the following edits?"
+                  "  Description: Apply proposed file edits" "  Destination: /tmp/note.txt"
+                  "› 1. Yes, proceed (y)"
+                  "  2. Yes, and don't ask again for these files (a)"
+                  "  3. No, and tell Codex what to do differently (esc)"
+                  "  Press enter to confirm or esc to cancel"))
+         (reader (agent:reader-named "codex"))
+         (seen (agent:observe reader (codex-menu lines))))
+    (is (eq :edit (getf seen :screen)))
+    (let* ((multi (append '("• Edited 2 files (+2 -0)" "  └ other.txt (+1 -0)" "    1 +world"
+                            "  └ note.txt (+1 -0)" "    1 +hello" "    + Show details")
+                          (subseq lines 3 6) '("  Destination: /tmp/other.txt") (nthcdr 6 lines)))
+           (both (agent:observe reader (codex-menu multi))))
+      (is (eq :edit (getf both :screen)))
+      (dolist (missing '("    1 +hello" "    1 +world" "  Destination: /tmp/other.txt" "  └ other.txt (+1 -0)"))
+        (is-false (agent:asks-of (agent:observe reader (codex-menu (remove missing multi :test #'equal))))))
+      (is-false (mux::same-dialog-p both (agent:observe reader
+                            (codex-menu (substitute "    1 +new" (third multi) multi))))))
+    (is (equal '("3") (agent:action-keys reader seen :deny)))
+    (is (equal '("2") (agent:action-keys reader seen :approve-always)))
+    (is-false (agent:asks-of (agent:observe reader (codex-menu (rest lines)))))
+    (is-false (agent:asks-of (agent:observe reader (codex-menu (remove (second lines) lines)))))
+    (is-false (mux::same-dialog-p seen (agent:observe reader
+                                 (codex-menu (list* "• Edited main.py (+1 -0)" "  1 +run()" lines)))))
+    (is-false (agent:asks-of (agent:observe reader (codex-menu (remove (sixth lines) lines)))))
+    (is-false (mux::same-dialog-p seen (agent:observe reader
+                                 (codex-menu (substitute "    1 +different" (second lines) lines)))))))

@@ -155,7 +155,7 @@ slip in an init file says so rather than doing nothing."
            value))
 
 (defsetting +resume-commands+ '(("claude" . "claude --continue"))
-  "Map program names to commands that resume work after a disk restore. The default runs claude --continue for Claude."
+  "Map program names to commands that resume work after a disk restore. For Codex, use codex resume {session} to require a known conversation. A missing ID leaves the original command staged."
   :check (lambda (value)
            (unless (and (listp value)
                         (every (lambda (pair) (and (consp pair) (stringp (car pair))

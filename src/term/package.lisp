@@ -11,6 +11,12 @@
    #:row-face
    #:row-chars
    #:row-faces
+   #:row-tail
+   #:row-tails
+   #:row-text
+   #:clear-tails
+   #:restore-tails
+   #:copy-span
    #:blank-span
    #:move-span
    #:clear-row
@@ -45,6 +51,7 @@
    #:term-cursor-style
    #:term-title
    #:term-cwd
+   #:term-focus-reporting
    #:term-bracketed-paste
    #:term-insert-mode
    #:term-keypad-mode
@@ -132,6 +139,7 @@
    #:term-trim-scrollback
    #:term-scrollback-pushed
    #:term-scrollback-row
+   #:map-scrollback-spans
    #:term-scrollback-row-string
    #:push-scrollback
    #:term-main-grid
@@ -146,6 +154,7 @@
    #:term-dump-to-string
    #:face-plist
    #:color-index-to-rgb
+   #:glyph-end
    #:char-display-width
 
    #:key-event-to-escape-sequence))

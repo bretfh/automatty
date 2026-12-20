@@ -1,0 +1,8 @@
+{"binary": "atty", "panes": 40, "bytes": 46241400, "startup_ms": 10.5, "inventory_ms": 12.03, "base_pss_rss_mib": [104.19, 107.07], "end_pss_rss_mib": [152.38, 181.41], "idle_cpu_pct": 7.5, "shutdown_s": 0.53, "burst_cpu_seconds": 0.92}
+{"binary": "atty-miser", "panes": 40, "bytes": 6915744, "startup_ms": 20.8, "inventory_ms": 20.99, "base_pss_rss_mib": [13.97, 16.22], "end_pss_rss_mib": [48.72, 51.04], "idle_cpu_pct": 12.0, "shutdown_s": 4.07, "burst_cpu_seconds": 14.42}
+{"binary": "atty-miser", "panes": 40, "bytes": 6915744, "startup_ms": 20.8, "inventory_ms": 20.57, "base_pss_rss_mib": [13.98, 16.24], "end_pss_rss_mib": [43.43, 45.75], "idle_cpu_pct": 12.5, "shutdown_s": 4.12, "burst_cpu_seconds": 13.76}
+{"binary": "atty", "panes": 40, "bytes": 46241400, "startup_ms": 20.6, "inventory_ms": 12.7, "base_pss_rss_mib": [104.35, 107.11], "end_pss_rss_mib": [168.25, 171.01], "idle_cpu_pct": 7.5, "shutdown_s": 1.11, "burst_cpu_seconds": 0.77}
+{"binary": "atty", "panes": 16, "echo_ms_p50_p95_p99_max": [0.478, 0.804, 3.655, 18.049]}
+{"binary": "atty-miser", "panes": 16, "echo_ms_p50_p95_p99_max": [6.811, 9.81, 11.69, 12.806]}
+{"binary": "atty-miser", "panes": 16, "echo_ms_p50_p95_p99_max": [7.492, 10.355, 11.935, 15.195]}
+{"binary": "atty", "panes": 16, "echo_ms_p50_p95_p99_max": [0.593, 0.838, 2.72, 13.526]}

@@ -73,6 +73,15 @@
              (q (mux::open-review client))
              (rows (mux::queue-rows q client))
              (row (first rows)))
+        (let ((wide (tty:make-screen :width 154 :height 32))
+              (small (tty:make-screen :width 80 :height 24)))
+          (mux::draw-overlay q wide)
+          (is (search "2 waiting" (screen-text wide)))
+          (is (search "oldest first" (screen-text wide)))
+          (is (search "Test" (screen-text wide)))
+          (mux::draw-overlay q small)
+          (is (search "Review queue" (screen-text small)))
+          (is (not (search "oldest first" (screen-text small)))))
         (mux::review-stage q row 3)
         (is (null (mux::review-staged q)))
         (mux::review-stage q row 1)
@@ -88,6 +97,38 @@
         (is (null (mux::review-staged q)))
         (mux::review-stage q row 2)
         (is (null (mux::review-staged q)))))))
+
+(test review-requires-the-edit-body-even-on-a-wide-screen
+  (let ((mux::+desk+ t))
+    (with-world (client server '((:session "todo" :id 1 :state :blocked :turn 7 :for 12000
+                                  :asks (:subject "Create a.txt?" :inspect-pane t
+                                         :options ((1 "Yes") (2 "No"))))))
+      (let* ((mux:*client* client) (q (mux::open-review client))
+             (row (first (mux::queue-rows q client)))
+             (screen (tty:make-screen :width 200 :height 35)))
+        (mux::draw-overlay q screen)
+        (is (search "inspect edit" (screen-text screen)))
+        (mux::review-stage q row 1)
+        (is-false (mux::review-staged q))))))
+
+(test review-never-stages-a-clipped-request
+  (let ((mux::+desk+ t))
+    (with-world (client server '((:session "todo" :id 1 :state :blocked :turn 7 :for 12000
+                                  :asks (:subject "Build"
+                                         :detail ("cat xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxENDMARK")
+                                         :options ((1 "Allow") (2 "Deny"))))))
+      (let* ((mux:*client* client) (q (mux::open-review client))
+             (row (first (mux::queue-rows q client)))
+             (small (tty:make-screen :width 80 :height 24)))
+        (mux::draw-overlay q (tty:make-screen :width 200 :height 35))
+        (mux::review-stage q row 1)
+        (is-true (mux::review-staged q))
+        (mux::draw-overlay q small)
+        (is (search "request clipped" (screen-text small)))
+        (is-false (mux::review-staged q))
+        (mux::review-stage q row 1)
+        (is-false (mux::review-staged q))
+        (is-false (mux::review-line-fits-p "文档" 3))))))
 
 (test desk-sidebar-adapts-without-changing-the-user-preference
   (let* ((mux::+desk+ t)

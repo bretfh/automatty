@@ -137,9 +137,11 @@
         path))))
 
 (defun corpus-dirs (root)
-  (loop :for expect :in (directory (merge-pathnames "*/*/expect.lisp"
-                                                    (uiop:ensure-directory-pathname root)))
-        :collect (uiop:pathname-directory-pathname expect)))
+  "Each version can carry additional recordings at other terminal sizes."
+  (let ((dir (uiop:ensure-directory-pathname root)))
+    (loop for pattern in '("*/*/expect.lisp" "*/*/*/expect.lisp")
+          append (mapcar #'uiop:pathname-directory-pathname
+                         (directory (merge-pathnames pattern dir))))))
 
 (defun verify-corpus (dir &key (say *standard-output*))
   (multiple-value-bind (expect octets) (agent:load-corpus dir)

@@ -560,22 +560,46 @@ have it."
 
 #+linux
 (progn
-  (defun words-of (line)
-    (loop :with at := 0
-          :for start := (position #\Space line :start at :test-not #'char=)
-          :while start
-          :collect (let ((stop (or (position #\Space line :start start) (length line))))
-                     (prog1 (subseq line start stop) (setf at stop)))))
+  ;; The process name can contain spaces, parentheses and even newlines.
+  ;; Find its final delimiter, then read only the parent and group fields.
+  (defun stat-groups (bytes end)
+    (declare (type (simple-array (unsigned-byte 8) (*)) bytes) (type fixnum end))
+    (let ((close (position 41 bytes :from-end t :end end))) ; right parenthesis
+      (when close
+        (let ((at (+ close 4))) ; skip ") S "
+          (flet ((field ()
+                   (let ((start at) (value 0))
+                     (loop while (< at end) for digit = (- (aref bytes at) 48)
+                           while (<= 0 digit 9)
+                           do (setf value (+ (* 10 value) digit)) (incf at))
+                     (when (and (< start at end) (= 32 (aref bytes at)))
+                       (incf at)
+                       value))))
+            (let ((parent (field)))
+              (when parent (values (field) parent))))))))
 
+  #+miser
   (defun group-of (pid)
-    (let* ((line (ignore-errors
-                  (with-open-file (in (format nil "/proc/~D/stat" pid))
-                    (read-line in nil))))
-           (close (and line (position #\) line :from-end t)))
-           (fields (and close (words-of (subseq line (1+ close))))))
-      (when (>= (length fields) 3)
-        (values (parse-integer (third fields) :junk-allowed t)
-                (parse-integer (second fields) :junk-allowed t)))))
+    (ignore-errors
+      (with-open-file (in (format nil "/proc/~D/stat" pid) :element-type '(unsigned-byte 8))
+        (let ((buffer (make-array 512 :element-type '(unsigned-byte 8))))
+          (stat-groups buffer (read-sequence buffer in))))))
+
+  #-miser
+  (defun group-of (pid)
+    ;; One census reads hundreds of small files. Avoid pathname resolution,
+    ;; stream buffers and UTF-8 decoding for each one. Processes can exit
+    ;; between readdir and open, or while stat is being read.
+    (let ((fd (sb-unix:unix-open (format nil "/proc/~D/stat" pid) #o2000000 0))) ; O_RDONLY | O_CLOEXEC
+      (when fd
+        (unwind-protect
+             (let ((buffer (make-array 512 :element-type '(unsigned-byte 8))))
+               (declare (dynamic-extent buffer))
+               (sb-sys:with-pinned-objects (buffer)
+                 (let ((n (sb-unix:unix-read fd (sb-sys:vector-sap buffer) (length buffer))))
+                   (when (and n (plusp n))
+                     (stat-groups buffer n)))))
+          (sb-unix:unix-close fd)))))
 
   ;; Panes poll independently. Share one short-lived census across owners,
   ;; including pipeline members. Recheck live membership before using a pid.
@@ -586,11 +610,18 @@ have it."
   #+miser (defun scan-groups () (sb-posix:scan-groups))
   #-miser
   (defun scan-groups ()
-    (let ((groups (make-hash-table)))
-      (dolist (path (directory "/proc/*/" :resolve-symlinks nil) groups)
-        (let* ((pid (parse-integer (first (last (pathname-directory path))) :junk-allowed t))
-               (group (and pid (group-of pid))))
-          (when group (push pid (gethash group groups)))))))
+    (let ((groups (make-hash-table))
+          (dir (sb-posix:opendir "/proc")))
+      (unwind-protect
+           (loop for entry = (sb-posix:readdir dir)
+                 while (and entry (not (sb-alien:null-alien entry)))
+                 for name = (sb-posix:dirent-name entry)
+                 when (digit-char-p (char name 0))
+                   do (let* ((pid (parse-integer name :junk-allowed t))
+                             (group (group-of pid)))
+                        (when group (push pid (gethash group groups)))))
+        (sb-posix:closedir dir))
+      groups))
 
   (defun group-members (group)
     (let ((pids (sb-thread:with-mutex (*group-lock*)

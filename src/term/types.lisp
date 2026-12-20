@@ -96,7 +96,10 @@ layout and the word the row spends pointing at it -- forty bytes to hold a
 character and a pointer -- and every read of one is a chase. Side by side they
 are twelve, and clearing a line is two fills."
   (chars (make-string 0) :type (simple-array character (*)))
-  (faces #() :type simple-vector))
+  (faces #() :type simple-vector)
+  ;; Sparse, immutable (column . suffix) pairs. Snapshots and frozen
+  ;; lines can share them. Ordinary rows have no extra allocation.
+  (tails nil :type list))
 
 (declaim (inline row-width row-char (setf row-char) row-face (setf row-face)))
 
@@ -108,8 +111,19 @@ are twelve, and clearing a line is two fills."
   (declare (type row row) (type fixnum x))
   (schar (row-chars row) x))
 
+(defun row-tail (row x)
+  "Code points following the base character at column X, or NIL."
+  (cdr (assoc x (row-tails row))))
+
+(defun clear-tails (row start end)
+  (when (row-tails row)
+    (setf (row-tails row)
+          (remove-if (lambda (pair) (and (<= start (car pair)) (< (car pair) end)))
+                     (row-tails row)))))
+
 (defun (setf row-char) (ch row x)
   (declare (type row row) (type fixnum x) (type character ch))
+  (when (row-tails row) (clear-tails row x (1+ x)))
   (setf (schar (row-chars row) x) ch))
 
 (defun row-face (row x)
@@ -124,6 +138,7 @@ are twelve, and clearing a line is two fills."
   (width 0 :type fixnum)
   (end 0 :type fixnum)
   (count 0 :type fixnum)
+  (tails nil :type list)
   (chars "" :type simple-string)
   (runs (make-array 0 :element-type '(unsigned-byte 32)) :type (simple-array (unsigned-byte 32) (*))))
 
@@ -183,6 +198,7 @@ are twelve, and clearing a line is two fills."
   (insert-mode nil :type boolean)
   (keypad-mode nil :type boolean)
   (keypad-application-mode nil :type boolean)
+  (focus-reporting nil :type boolean)
   (bracketed-paste nil :type boolean)
   (cursor-visible t :type boolean)
   (cursor-style :block)
@@ -330,20 +346,34 @@ this and a plain term."
 (defun blank-span (row from to &optional face)
   "Columns FROM below TO of ROW, blank and wearing FACE."
   (declare (type row row) (type fixnum from to))
+  (clear-tails row from to)
   (fill (row-chars row) #\Space :start from :end to)
   (fill (row-faces row) face :start from :end to))
+
+(defun copy-span (into source to from count)
+  "Copy COUNT complete cells, including overlapping spans of the same row."
+  (declare (type row into source) (type fixnum from to count))
+  (replace (row-chars into) (row-chars source) :start1 to :start2 from :end2 (+ from count))
+  (replace (row-faces into) (row-faces source) :start1 to :start2 from :end2 (+ from count))
+  (when (or (row-tails into) (row-tails source))
+    (if (and (zerop to) (zerop from) (= count (row-width into) (row-width source)))
+        (setf (row-tails into) (row-tails source))
+        (let ((original (row-tails source)))
+          (clear-tails into to (+ to count))
+          (loop for (x . suffix) in original
+                when (and (<= from x) (< x (+ from count)))
+                  do (push (cons (+ to (- x from)) suffix) (row-tails into))))))
+  into)
 
 (defun move-span (row from to count)
   "COUNT columns of ROW starting at FROM, put to start at TO. The two may
 overlap; REPLACE answers as though the source were taken first."
   (declare (type row row) (type fixnum from to count))
-  (replace (row-chars row) (row-chars row)
-           :start1 to :start2 from :end2 (+ from count))
-  (replace (row-faces row) (row-faces row)
-           :start1 to :start2 from :end2 (+ from count)))
+  (copy-span row row to from count))
 
 (defun clear-row (row &optional face)
   (declare (type row row))
+  (setf (row-tails row) nil)
   (fill (row-chars row) #\Space)
   (fill (row-faces row) face))
 
@@ -440,7 +470,7 @@ encoded, on SELECTION.")
   '(cursor-x cursor-y saved-cursor-x saved-cursor-y alt-saved-cursor-x alt-saved-cursor-y
     attrs saved-attrs alt-saved-attrs scroll-top scroll-bottom
     auto-margin wrap-pending insert-mode keypad-mode keypad-application-mode
-    bracketed-paste cursor-visible cursor-style origin-mode newline-mode
+    focus-reporting bracketed-paste cursor-visible cursor-style origin-mode newline-mode
     reverse-video reverse-wraparound synchronized-output
     mouse-mode mouse-utf8 mouse-sgr mouse-urxvt mouse-sgr-pixels
     g0 g1 g2 g3 active-charset title cwd))

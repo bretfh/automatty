@@ -13,7 +13,8 @@
    (:reason :do (:deny))
    (:idle :do (:deny)))
   :screens
-  ((:trust :widget :choice :question "(?i)trust the contents of this directory" :means :blocked
+  ((:auth :widget :footer :lines 24 :match "^ *Press any key to log in[.]+ *$" :means :blocked)
+   (:trust :widget :choice :question "(?i)trust the contents of this directory" :means :blocked
     :actions (:approve (:option "(?i)trust this workspace") :deny (:option "(?i)quit")))
    (:permission :widget :choice :question "(?i)run this command\\?" :means :blocked
     :actions (:approve (:press "y")

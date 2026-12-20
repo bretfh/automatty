@@ -51,30 +51,32 @@ name. An empty session names a server-wide id and nil means an unqualified name.
 
 (defun request-pane-rows ()
   "Every pane of this server as the plist it tells a client."
-  (second (find :panes (request (server-socket-path) '((:panes))
-                              :done (lambda (f) (eq :panes (first f))))
-                :key #'first)))
+  (let ((reply (find :panes (request (server-socket-path) '((:panes))
+                                     :done (lambda (f) (eq :panes (first f))))
+                     :key #'first)))
+    (values (second reply) (eq :guarded-actions (third reply)))))
 
 (defun resolve-pane (address)
   "The pane ADDRESS names: its server's path, its session and its id, and its
-kind. Either form of address finds it."
+kind, guarded-action support and the current question ID."
   (unless address (error "which pane? <session>:<window>.<pane>, as atty agent list says"))
   (multiple-value-bind (session id window n) (parse-pane-address address)
-    (let* ((rows (request-pane-rows))
-           (caller (caller-pane))
-           (id-here (server-pane-id caller))
-           (here (cond (id-here (getf (find id-here rows :key (lambda (r) (getf r :id))) :session))
-                       (caller (subseq caller 0 (position #\: caller :from-end t)))))
-           (row (one-fitting address
-                             (remove-if-not (lambda (r)
-                                              (address-fits-p session id window n
-                                                              (getf r :session) (getf r :window) (getf r :window-name)
-                                                              (and (getf r :at) (1+ (getf r :at))) (getf r :name) (getf r :id)))
-                                            rows)
-                             (lambda (r) (equal here (getf r :session)))
-                             #'row-address)))
-      (unless row (error "there is no pane called ~A running" address))
-      (values (server-socket-path) (getf row :session) (getf row :id) (getf row :kind)))))
+    (multiple-value-bind (rows guarded) (request-pane-rows)
+      (let* ((caller (caller-pane))
+             (id-here (server-pane-id caller))
+             (here (cond (id-here (getf (find id-here rows :key (lambda (r) (getf r :id))) :session))
+                         (caller (subseq caller 0 (position #\: caller :from-end t)))))
+             (row (one-fitting address
+                               (remove-if-not (lambda (r)
+                                                (address-fits-p session id window n
+                                                                (getf r :session) (getf r :window) (getf r :window-name)
+                                                                (and (getf r :at) (1+ (getf r :at))) (getf r :name) (getf r :id)))
+                                              rows)
+                               (lambda (r) (equal here (getf r :session)))
+                               #'row-address)))
+        (unless row (error "there is no pane called ~A running" address))
+        (values (server-socket-path) (getf row :session) (getf row :id) (getf row :kind)
+                guarded (getf row :question-id))))))
 
 (defun unescape (said)
   (with-output-to-string (out)
@@ -113,6 +115,7 @@ kind. Either form of address finds it."
   (cond ((null thing) (write-string "null" out))
         ((eq thing t) (write-string "true" out))
         ((eq thing :json-false) (write-string "false" out))
+        ((eq thing :json-empty-array) (write-string "[]" out))
         ((numberp thing) (format out "~D" thing))
         ((keywordp thing) (to-json (string-downcase (symbol-name thing)) out))
         ((stringp thing)
@@ -233,16 +236,36 @@ paste itself makes before the program has started on it."
 (defun act-on-agent (args)
   (unless (third args)
     (error "atty agent act <session>:<pane> approve|approve-always|deny|choose <n>|submit <text>|interrupt"))
-  (multiple-value-bind (path session id) (resolve-pane (second args))
+  (multiple-value-bind (path session id kind guarded question) (resolve-pane (second args))
+    (declare (ignore kind))
     (let* ((action (find (third args) '(:approve :approve-always :deny :choose :submit :interrupt)
                          :test #'string-equal))
            (argument (case action
-                       (:choose (and (fourth args) (parse-integer (fourth args) :junk-allowed t)))
-                       (:submit (fourth args)))))
+                       (:choose (and (fourth args) (parse-integer (fourth args))))
+                       (:submit (fourth args))))
+           (extra (nthcdr (if (member action '(:choose :submit)) 4 3) args)))
       (unless action
         (error "~A is not something atty can do: approve, approve-always, deny, choose, submit or interrupt"
                (third args)))
-      (let* ((said (request path (list (list :agent-act session id action argument))
+      (when (and (member action '(:choose :submit)) (null argument))
+        (error "~(~A~) requires an argument" action))
+      (when (and extra
+                 (not (and (member action '(:approve :approve-always :deny :choose))
+                           (= 2 (length extra)) (string= "--question" (first extra))
+                           (plusp (length (second extra))))))
+        (error "Expected --question <id> after approve, approve-always, deny or choose <n>"))
+      ;; Resolve immediate choices against the same observation that supplied
+      ;; the pane id. Never downgrade a guarded request on an older daemon.
+      (when (member action '(:approve :approve-always :deny :choose))
+        (unless guarded
+          (error "Upgrade the server to use guarded actions. Nothing was sent."))
+        (unless (or extra question)
+          (format *error-output* "~&atty: no current question on ~A~%" (second args))
+          (sb-ext:quit :unix-status 2)))
+      (let* ((message (if (member action '(:approve :approve-always :deny :choose))
+                          (list :agent-act session id action argument (or (second extra) question))
+                          (list :agent-act session id action argument)))
+             (said (request path (list message)
                           :patience 15
                           :done (lambda (f) (eq :agent-acted (first f)))))
              (form (find :agent-acted said :key #'first)))
@@ -255,7 +278,9 @@ paste itself makes before the program has started on it."
                      (second args) screen detail)
              (sb-ext:quit :unix-status 2))
             (:busy (error "~A is still submitting a prompt" (second args)))
-            (:stale (error "~A changed before the action could be sent" (second args)))
+            (:stale
+             (format *error-output* "~&atty: ~A changed or was already answered~%" (second args))
+             (sb-ext:quit :unix-status 3))
             (:failed
              (format *error-output* "~&atty: ~A did not confirm the expected transition~%"
                      (second args))
@@ -321,23 +346,84 @@ Only the caller renders the results, in the original socket order."
     (print-agent-list (nreverse rows) args :qualified t)
     (when failed (finish-output) (sb-ext:quit :unix-status 1))))
 
+(defun read-event-cursor (cursor)
+  (if (null cursor)
+      (values nil 0)
+      (let ((dot (position #\. cursor)))
+        (unless (and dot (= dot 32) (< 33 (length cursor) 55)
+                     (every (lambda (ch) (digit-char-p ch 16)) (subseq cursor 0 dot))
+                     (every #'digit-char-p (subseq cursor (1+ dot))))
+          (error "Expected the cursor printed by agent events"))
+        (values (subseq cursor 0 dot) (parse-integer cursor :start (1+ dot))))))
+
+(defun stream-agent-list (args)
+  "One JSON inventory per empty input line. Never interpret input as commands."
+  (unless (and (flag-p args "--json") (not (flag-p args "--all-servers")))
+    (error "Use agent list --stream --json for one server at a time."))
+  (let ((forms (list (list :run "agent list" (remove "--stream" args :test #'equal)))))
+    (call-with-wire (server-socket-path)
+      (lambda (wire)
+        (loop for line = (read-line *standard-input* nil nil)
+              while line
+              do (unless (zerop (length line)) (error "Send an empty line to request a snapshot."))
+                 (let ((answer (find :ran (wire-request wire forms (lambda (f) (eq :ran (first f))) 3)
+                                     :key #'first)))
+                   (unless (eq t (third answer)) (error "Inventory interrupted. Reopen the stream."))
+                   (write-string (second answer))
+                   (finish-output)))))))
+
+(defun list-agent-events (args)
+  (let ((cursor nil) (follow nil) (path (server-socket-path)))
+    (loop while args for arg = (pop args)
+          do (cond ((string= arg "--follow") (setf follow t))
+                   ((string= arg "--json"))
+                   ((and (string= arg "--after") args (null cursor)) (setf cursor (pop args)))
+                   (t (error "atty agent events [--after CURSOR] [--follow]"))))
+    (call-with-wire path
+      (lambda (wire)
+        (loop with initial = t
+          do (multiple-value-bind (generation after) (read-event-cursor cursor)
+               (let* ((reply (wire-request wire (list (list :agent-events generation after))
+                                           (lambda (form) (eq :agent-events (first form))) 3))
+                      (page (second (find :agent-events reply :key #'first))))
+                 (unless page (error "No event reply. Resume with the last printed cursor."))
+                 (when (or initial (getf page :gap) (not (equal cursor (getf page :cursor))))
+                   (to-json page *standard-output*)
+                   (terpri) (finish-output)
+                   (setf initial nil cursor (getf page :cursor)))))
+          while follow do (sleep 0.5))))))
+
 (defun agent-command (args)
   (let ((what (or (first args) "list")))
     (cond
+      ((and (string= what "list") (flag-p (rest args) "--stream"))
+       (stream-agent-list (rest args)))
       ((and (string= what "list") (flag-p (rest args) "--all-servers"))
        (list-server-panes (rest args)))
+      ((string= what "events") (list-agent-events (rest args)))
       ((string= what "prompt") (prompt-agent args))
       ((and (string= what "wait") (member "--turn" (cddr args) :test #'string=)) (wait-for-turn args))
       ((string= what "wait") (wait-for-agent args))
       ((string= what "act") (act-on-agent args))
-      ((and (string= what "snapshot") (third args))
-       (with-open-file (*standard-output* (third args) :direction :output :if-exists :supersede
-                                                       :external-format :utf-8)
-         (ran (run-in-server "agent snapshot" (list (second args))))))
+      ((string= what "snapshot")
+       (let ((words (remove "--redact" args :test #'equal))
+             (redact (flag-p args "--redact")))
+         (unless (and (second words) (not (fourth words)))
+           (error "atty agent snapshot <pane> [<new-file>] [--redact]"))
+         (flet ((capture ()
+                  (ran (run-in-server "agent snapshot"
+                                      (if redact (list (second words) "--redact")
+                                          (list (second words)))))))
+           (if (third words)
+               (with-open-file (*standard-output* (third words) :direction :output
+                                                              :if-exists :error :external-format :utf-8)
+                 (sb-posix:chmod (third words) #o600)
+                 (capture))
+               (capture)))))
       ((string= what "spawn")
        (ensure-server)
        (ran (run-in-server "agent spawn" (rest args))))
-      ((member what '("list" "name" "answer" "log" "read" "explain" "trace" "snapshot" "say"
+      ((member what '("list" "name" "answer" "log" "read" "explain" "trace" "say"
                       "signal" "observe")
                :test #'string=)
        (ran (run-in-server (format nil "agent ~A" what) (rest args))))

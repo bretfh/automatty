@@ -37,7 +37,8 @@ aside first. It cannot be done to a server that is running."
   (let ((path (server-socket-path)))
     (when (server-alive-p path)
       (error "a server is running; atty stop-server or atty restart-server first"))
-    (put-down-wedged-server path)
+    (when (socket-listening-p path)
+      (error "Server still listening. Stop it before making a fresh start."))
     (ignore-errors (delete-file path))
     (let ((aside (move-state-aside)))
       (when aside (format t "~&what was saved is in ~A~%" aside)))
@@ -59,8 +60,10 @@ Older servers omit the generation. A stopping server stops answering knocks."
          (before (probe-socket path)))
     (unless before (error "no server is running"))
     (let* ((said (request path (list (list :restart (executable-path)))
-                          :done (lambda (f) (eq :restarting (first f)))))
+                          :patience 30 :done (lambda (f) (member (first f) '(:restarting :save-failed)))))
            (reply (find :restarting said :key #'first)))
+      (when (find :save-failed said :key #'first)
+        (error "Save incomplete. Server still running. Check ~A." (log-path)))
       (unless reply (error "The server did not acknowledge the restart. Check ~A." (log-path)))
       (if (second reply)
           ;; Exec keeps the PID and the gap between sockets can be shorter
@@ -116,7 +119,8 @@ become: the same file, unchanged."
   "This user's server, started when it is not running."
   (let ((path (server-socket-path)))
     (unless (server-alive-p path)
-      (put-down-wedged-server path)
+      (when (socket-listening-p path)
+        (error "Server is listening but did not reply. Try again or check ~A." (log-path)))
       (ignore-errors (delete-file path))
       (start-server))
     (unless (server-alive-p path)
@@ -128,7 +132,8 @@ become: the same file, unchanged."
   (when (server-alive-p path)
     (let* ((name (file-namestring path))
            (pid (server-pid-saved name)))
-      (request path '((:stop)) :patience 0)
+      (when (find :save-failed (request path '((:stop)) :patience 30) :key #'first)
+        (error "Save incomplete. Server still running. Check ~A." (log-path)))
       (loop repeat 300 while (server-alive-p path 1) do (sleep 0.01))
       (unless (server-alive-p path 1)
         ;; SERVER-CLOSE unlinks the socket before saving. Only the original
@@ -213,10 +218,10 @@ they are told so."
            *adopted*)
   (clrhash *adopted*))
 
-(defun kill-server ()
+(defun kill-server (&optional force)
   "atty stop-server: stop every session, saying what was kept."
   (if (or (stop-server (server-socket-path))
-          (put-down-wedged-server (server-socket-path)))
+          (and force (put-down-wedged-server (server-socket-path))))
       (let ((saved (saved-sessions)))
         (if saved
             (format t "~&stopped every session; ~D saved, atty brings ~:[them~;it~] back~%"

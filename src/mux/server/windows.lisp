@@ -124,6 +124,7 @@ session that is over."
                                        (when (eq pane (second (watcher-held w)))
                                          (setf (watcher-held w) nil))))))
                    (pane-close pane)
+                   (record-agent-change (session-server session) session pane t)
                    (run-hook 'pane-ended session pane)
                    (let ((now (window-now session window)))
                      (when (and now (null (window-panes now)) (rest (session-windows session)))

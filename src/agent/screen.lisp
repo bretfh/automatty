@@ -2,18 +2,33 @@
 
 (in-package #:atty/agent)
 
-(defun screen-lines (term)
-  (let ((lines (loop :for y :below (term:term-height term)
-                     :collect (string-right-trim " " (term:term-dump-row-string term y)))))
-    (subseq lines 0 (1+ (or (position-if (lambda (l) (plusp (length l))) lines :from-end t)
-                            -1)))))
+(defun screen-lines (term &key text previous)
+  "Keep the strings for unchanged lines. Never publish the mutable grid."
+  (let ((lines nil))
+    (dotimes (y (term:term-height term))
+      (let* ((row (term:term-grid-row term y))
+             (chars (term:row-chars row))
+             (end (1+ (or (position #\Space chars :test-not #'char= :from-end t) -1)))
+             (old (pop previous)))
+        ;; The base cells alone cannot identify a command. A combining mark
+        ;; can change a filename without changing a single base cell.
+        (push (cond ((and text (term:row-tails row))
+                     (string-right-trim " " (term:row-text row)))
+                    ((zerop end) "")
+                    ((and old (= end (length old)) (string= chars old :end1 end)) old)
+                    ((and text (loop for x below end
+                                     thereis (= 2 (term:char-display-width (char chars x)))))
+                     (term:row-text row :end end))
+                    (t (subseq chars 0 end)))
+              lines)))
+    (nreverse (member-if #'plusp lines :key #'length))))
 
 (defun last-lines (term n)
-  (let* ((screen (screen-lines term))
+  (let* ((screen (screen-lines term :text t))
          (above (max 0 (- n (length screen))))
          (size (term:term-scrollback-size term)))
     (append (loop :for i :from (max 0 (- size above)) :below size
-                  :collect (string-right-trim " " (term:term-scrollback-row-string term i)))
+                  :collect (string-right-trim " " (term:row-text (term:term-scrollback-row term i))))
             (last screen (min n (length screen))))))
 
 (defun lines-of (text)

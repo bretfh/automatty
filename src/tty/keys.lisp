@@ -17,7 +17,8 @@
 (defparameter +tilde-keys+
   '((2 . :insert) (3 . :delete) (5 . :page-up) (6 . :page-down)
     (15 . :f5) (17 . :f6) (18 . :f7) (19 . :f8)
-    (20 . :f9) (21 . :f10) (23 . :f11) (24 . :f12)))
+    (20 . :f9) (21 . :f10) (23 . :f11) (24 . :f12)
+    (200 . :paste-start) (201 . :paste-end)))
 
 (defun arrow-of (ch)
   (case ch (#\A :up) (#\B :down) (#\C :right) (#\D :left)

@@ -98,6 +98,9 @@
       (progn (term-save-cursor term) (term-enter-alt-screen term))
       (progn (term-exit-alt-screen term) (term-restore-cursor term))))
 
+(defmethod handle-mode ((term term) (number (eql 1004)) (privatep (eql t)) set)
+  (setf (term-focus-reporting term) set))
+
 (defmethod handle-mode ((term term) (number (eql 2004)) (privatep (eql t)) set)
   (setf (term-bracketed-paste term) set))
 

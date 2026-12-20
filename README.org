@@ -17,14 +17,27 @@ the shell it’s working in, with the same history, environment and
 working directory. If you name a pane =tests=, a script can read it with
 =atty read-pane tests=.
 
-Automatty runs a terminal emulator for every pane, including the ones
-nobody’s looking at. When Codex or Claude Code asks for permission
-three windows away, Automatty can read the question, the choices
-and even which one is highlighted.
+Every pane has its own terminal emulator. Close your laptop and a
+build keeps scrolling on the server. When you reconnect, run
+=atty servers --waiting= to see which agents need a decision across
+[[file:docs/agents.org][local and SSH servers]], oldest first. Open a request to see the terminal
+behind it. Press =/= in Servers to find a machine, session or pane. On a
+wide terminal you can keep an eye on the other servers as you work.
+Detach and you’re back at the list.
 
-=atty servers --waiting= brings those questions together, oldest first.
-[[file:docs/agents.org][Connect a server over SSH]] and its panes join the same list. Open a
-question to answer it in its own terminal. Detach to go back to the list.
+** Review a request where it happened
+
+In Desk, press =Ctrl-b= then =N=. Pick a question, read the command
+and choose an answer. If the request won’t fit, open the pane to read
+it in full. Press Return to send a staged answer. If the question changes
+or a teammate answers first, Automatty drops your choice. Scripts can
+use the same [[file:docs/agents.org][question ID]] to guard an answer.
+
+The v0.1.9 development build adds Codex command and file edit review,
+a live pane preview beside the queue and direct answers for short
+requests in the server list. When Gemini, OpenCode or Qwen asks to
+run a shell command, you can jump to its pane to answer. See the
+[[file:docs/verification.org][tested CLI versions and recordings]].
 
 ** Make it yours
 
@@ -36,7 +49,9 @@ programs keep running.
 The example defines =atty worktree= to create a Git worktree and open
 a shell and Claude Code side by side in it. The config is ordinary
 Common Lisp. You can teach Automatty to recognize a new agent with a
-[[file:readers/][reader]] of your own and test it against recordings.
+[[file:readers/][reader]] of your own and test it against recordings. For scripts outside
+the terminal, the [[file:examples/inventory.py][Python example]] reads live pane state and saves event
+history without recording prompt text.
 
 ** Try it
 
@@ -54,10 +69,11 @@ Run =atty workspace agents= again to rejoin the same session.
 
 ** Under load
 
-With 15 panes streaming colored logs, 95% of keystrokes in the
-sixteenth echoed back through the client in under 1.6 ms. That held
-across two Linux runs on SBCL. A separate test wrote 200,000 lines
-across 100 panes and checked the final line in every one.
+With 15 panes streaming colored logs, 99% of keystrokes in the
+sixteenth echoed back through the client in under 1.4 ms. We measured
+[[file:docs/measurements/linux-periodic-save.jsonl][5,100 keys across three Linux runs]] on the SBCL development build with
+background saves. The slowest took 7.8 ms. A separate test wrote 200,000 lines across 100
+panes and checked the final line in every one.
 
 We also [[file:tests/lifecycle.py][restart the server halfway through typing a command]] and
 finish it in the same shell. The [[file:docs/verification.org][verification guide]] includes the raw

@@ -52,6 +52,7 @@ alone is looked for in the caller's session first."
                           (list :address (row-address r)
                                 :server (or (getf r :server) (file-namestring (server-path (here-server))))
                                 :generation (getf r :generation)
+                                :origin (getf r :origin) :restore-action (getf r :restore-action)
                                 :known (if (getf r :known) t :json-false)
                                 :identity-source (getf r :identity-source)
                                 :state-source (getf r :state-source)
@@ -68,6 +69,8 @@ alone is looked for in the caller's session first."
                                              (list :subject (getf asks :subject)
                                                    :question (getf asks :question)
                                                    :detail (getf asks :detail)
+                                                   :inspect-pane (if (getf asks :inspect-pane) t :json-false)
+                                                   :chosen (getf asks :chosen)
                                                    :options (mapcar (lambda (o)
                                                                       (list :n (first o)
                                                                             :text (second o)))
@@ -185,9 +188,11 @@ alone is looked for in the caller's session first."
                 (if (consp said) (format nil "~A:~A" (first said) (second said)) said)
                 state)))))
 
-(defcommand (agent-snapshot :unlisted) (address)
-  "the pane's screen, cells and faces, as data"
-  (agent:write-snapshot (with-term (term (address-pane address)) (agent:snapshot term)) *standard-output*))
+(defcommand (agent-snapshot :unlisted) (address &optional flag)
+  "Export the pane screen. --redact removes the title and replaces text with dots."
+  (when (and flag (not (equal flag "--redact"))) (error "Expected --redact"))
+  (agent:write-snapshot (with-term (term (address-pane address))
+                          (agent:snapshot term :redact flag)) *standard-output*))
 
 (defcommand (agent-say :unlisted) (address keys)
   "raw keys into the pane, \\r for enter"
@@ -223,7 +228,7 @@ alone is looked for in the caller's session first."
       (t
        (format t "~&screen  ~(~A~), which means ~(~A~)~%" (getf seen :screen) (getf seen :means))
        (when (getf seen :question) (format t "~&asks    ~A~%" (getf seen :question)))
-       (dolist (line (getf seen :subject)) (format t "~&about   ~A~%" line))
+       (dolist (line (or (getf seen :context) (getf seen :subject))) (format t "~&about   ~A~%" line))
        (loop :for option :in (getf seen :options)
              :for n :from 1
              :do (format t "~&  ~:[ ~;>~] ~D. ~A~%" (eql (1- n) (getf seen :selected)) n option))

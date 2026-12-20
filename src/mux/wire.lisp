@@ -20,7 +20,6 @@
   (out (make-array 4096 :element-type '(unsigned-byte 8)) :type bytes)
   (end 0 :type fixnum)
   (sent 0 :type fixnum)
-  (scratch (make-array +read-chunk-size+ :element-type '(unsigned-byte 8)) :type bytes)
   (owner nil)
   (in-bytes 0 :type fixnum)
   (names nil)
@@ -108,13 +107,18 @@ first could not be picked up from a different terminal."
                      (vector-push-extend (term:row-char row x) text)))
           (unless (eq face :none)
             (push (cons (number-of face) (coerce text 'simple-string)) spans))
-          (push (list (tty:run-row run) (tty:run-start run) (nreverse spans)) out)))
+          (let ((tails (loop for pair in (term:row-tails row)
+                             when (and (<= (tty:run-start run) (car pair))
+                                       (< (car pair) (tty:run-end run)))
+                               collect pair)))
+            (push (list* (tty:run-row run) (tty:run-start run) (nreverse spans)
+                         (and tails (list tails))) out))))
       (values (nreverse out) (coerce (nreverse table) 'simple-vector)))))
 
 (defun decode-runs-into-screen (screen said faces)
   "Put what came off the wire into SCREEN, and answer the runs it covered."
   (let ((seen (map 'simple-vector #'decode-face faces)))
-    (loop for (y start spans) in said
+    (loop for (y start spans tails) in said
           collect (let ((row (tty:screen-row screen y))
                         (x start))
                     (dolist (span spans)
@@ -124,6 +128,7 @@ first could not be picked up from a different terminal."
                         (replace (term:row-chars row) text :start1 x)
                         (fill (term:row-faces row) face :start x :end (+ x n))
                         (incf x n)))
+                    (term:restore-tails row tails start x)
                     (tty:make-run y start x)))))
 
 (defun wire-send (wire form)
@@ -169,21 +174,25 @@ it all got out."
 
 (defun wire-receive (wire)
   "Read what is there without waiting. Answers nil when the other end is gone."
-  (let ((buf (wire-scratch wire))
-        (got 0))
+  ;; Read directly into spare input capacity. Most inventory requests fit
+  ;; the initial buffer. Larger frames grow it as they arrive.
+  (let ((got 0))
     (loop
-      (multiple-value-bind (n errno)
+      for offset = (wire-have wire)
+      for buf = (setf (wire-in wire) (grow-buffer (wire-in wire) (1+ offset)))
+      for room = (min +read-chunk-size+ (- (length buf) offset))
+      do (multiple-value-bind (n errno)
           (sb-sys:with-pinned-objects (buf)
-            (sb-unix:unix-read (wire-fd wire) (sb-sys:vector-sap buf)
-                               (length buf)))
+            (sb-unix:unix-read (wire-fd wire)
+                               (#-miser sb-sys:sap+ #+miser miser-ffi:inc-pointer
+                                (sb-sys:vector-sap buf) offset)
+                               room))
         (cond
           ((and n (plusp n))
-           (setf (wire-in wire) (grow-buffer (wire-in wire) (+ (wire-have wire) n)))
-           (replace (wire-in wire) buf :start1 (wire-have wire) :end2 n)
            (incf (wire-have wire) n)
            (incf (wire-in-bytes wire) n)
            (incf got n)
-           (when (< n (length buf)) (return got)))
+           (when (< n room) (return got)))
           ((eql n 0) (return (and (plusp got) got)))
           ((eql errno sb-unix:eintr))
           ((or (eql errno sb-unix:eagain) (eql errno sb-unix:ewouldblock))

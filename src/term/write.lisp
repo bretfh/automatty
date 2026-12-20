@@ -47,7 +47,7 @@
                (and (<= #xAC00 code) (<= code #xD7A3))
                (and (<= #xF900 code) (<= code #xFAFF))
                (and (<= #xFF01 code) (<= code #xFF60))
-               (and (<= #x1F000 code) (<= code #x1F9FF))
+               (and (<= #x1F000 code) (<= code #x1FAFF))
                (and (<= #x20000 code) (<= code #x2FFFD))
                (and (<= #x30000 code) (<= code #x3FFFD)))
            2)
@@ -75,6 +75,67 @@
     (:g3 (term-g3 term))
     (t :us-ascii)))
 
+(defconstant +max-tail+ 32)
+
+(defun combining-code-p (code)
+  (and (>= code #x300) (not (member code '(#x200B #x200E #x200F #x2060 #xFEFF)))))
+
+(defun restore-tails (row tails start end)
+  "Replace suffixes in a span. A peer may only supply printable emoji
+and combining characters, never arbitrary terminal input."
+  (clear-tails row start end)
+  (loop for (x . suffix) in tails
+        do (unless (and (integerp x) (<= start x) (< x end)
+                        (stringp suffix) (<= 1 (length suffix) +max-tail+)
+                        (not (row-tail row x))
+                        (every (lambda (ch)
+                                 (let ((code (char-code ch)))
+                                   (or (<= #x1F000 code #x1FAFF)
+                                       (and (zerop (char-display-width ch)) (combining-code-p code)))))
+                               suffix))
+             (error "Invalid terminal cell suffix at column ~S" x))
+           (push (cons x suffix) (row-tails row))))
+
+(defun joins-emoji-p (base previous code)
+  (and (<= #x1F000 base #x1FAFF) (<= #x1F000 code #x1FAFF)
+       (or (<= #x1F3FB code #x1F3FF) (eql previous #x200D))))
+
+(defun glyph-end (text start)
+  "Index after a display glyph beginning at START. Use the same bounded
+suffix rules as streaming PTY writes when measuring labels or highlights."
+  (let ((base (char-code (char text start))))
+    (loop for i from (1+ start) below (min (length text) (+ start 1 +max-tail+))
+          for ch = (char text i) for code = (char-code ch)
+          while (and (>= code #x300) (/= base 32)
+                     (or (and (zerop (char-display-width ch)) (combining-code-p code))
+                         (joins-emoji-p base (char-code (char text (1- i))) code)))
+          finally (return i))))
+
+(defun extend-glyph (term ch width)
+  "Consume a combining mark or the next emoji of a joined sequence.
+A pending wrap still belongs to the last column of the current row."
+  (let* ((code (char-code ch))
+         (zero (zerop width))
+         (emoji (<= #x1F000 code #x1FAFF)))
+    (when (or zero emoji)
+      (when (and zero (not (combining-code-p code)))
+        (return-from extend-glyph t))
+      (let* ((row (term-grid-row term (term-cursor-y term)))
+             (x (- (term-cursor-x term) (if (term-wrap-pending term) 0 1))))
+        (when (and (plusp x) (char= #\Space (row-char row x))
+                   (= 2 (char-display-width (row-char row (1- x)))))
+          (decf x))
+        (when (or (minusp x) (char= #\Space (row-char row x)))
+          (return-from extend-glyph zero))
+        (let ((tail (row-tail row x)))
+          (when (or zero
+                    (joins-emoji-p (char-code (row-char row x))
+                                   (and tail (char-code (char tail (1- (length tail))))) code))
+            (when (< (length tail) +max-tail+)
+              (clear-tails row x (1+ x))
+              (push (cons x (concatenate 'string tail (string ch))) (row-tails row)))
+            t))))))
+
 (defun term-write (term str &optional (start 0) (end (length str)))
   (if (typep str '(simple-array character (*)))
       (%term-write term str start end)
@@ -99,7 +160,7 @@
              (ch (if plain raw-ch (translate-charset raw-ch charset)))
              (cw (if plain 1 (char-display-width ch))))
         (declare (type fixnum code cw))
-        (unless (zerop cw)
+        (unless (and (not plain) (extend-glyph term ch cw))
           (setf (term-last-char term) ch)
           ;; the wrap comes first. An insert shifts the row the cursor is on,
           ;; and a character with a wrap pending belongs to the next row, not

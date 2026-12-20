@@ -23,6 +23,29 @@ wait_file() {
     done
 }
 wait_file old.pid
+# Separate client threads must not share a temporary pane or tree file.
+atty save & first=$!
+atty save & second=$!
+atty save & third=$!
+atty save
+wait "$first"
+wait "$second"
+wait "$third"
+# Block atomic replacement of one pane in this disposable fixture.
+# A failed checkpoint must never close the PTY or acknowledge success.
+pane="$XDG_STATE_HOME/atty/recovery/panes/1.sexp"
+test -s "$pane"
+mv "$pane" "$pane.previous"
+mkdir "$pane"
+for action in save restart-server stop-server; do
+    if atty "$action" > result 2>&1; then cat result; exit 1; fi
+    grep -i 'save incomplete' result
+done
+mv "$pane" "$pane.blocked"
+mv "$pane.previous" "$pane"
+atty send-keys console 'echo $$ > kept.pid' RET
+wait_file kept.pid
+test "$(cat kept.pid)" = "$(cat old.pid)"
 atty save
 atty restart-server
 atty send-keys console 'echo $$ > live.pid' RET
@@ -34,6 +57,7 @@ test ! -e "$XDG_STATE_HOME/atty/recovery/pid.sexp"
 atty list | grep deploy
 atty start
 atty read-pane console | grep saved-42
+atty agent list --json | grep -q '"origin":"disk"'
 atty send-keys console 'echo $$ > restored.pid' RET
 wait_file restored.pid
 test "$(cat restored.pid)" != "$(cat old.pid)"

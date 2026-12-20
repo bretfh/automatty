@@ -2,12 +2,14 @@
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import threading
 import tty
 
 
@@ -45,8 +47,16 @@ def dialog():
               "─────────────────────\r\n Bash command\r\n"
               " Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No\r\n"
               " Esc to cancel\r\n").encode()
+    if "change-filename" in sys.argv:
+        screen = screen.replace(b" Bash command\r\n", b" Bash command\r\n\r\n cat cafe.txt\r\n\r\n")
     os.write(1, screen)
     with open("answers", "wb", buffering=0) as out:
+        if "change-filename" in sys.argv:
+            wait(Path("change").exists)
+            # Update just the command row without dismissing the question.
+            revised = "cat cafe\u0301.txt".encode()
+            os.write(1, b"\033[4;1H " + revised)
+            screen = screen.replace(b"cat cafe.txt", revised)  # Repeat the identical prompt below.
         out.write(os.read(0, 1))
         wait(Path("dismiss").exists)
         os.write(1, b"\033[2J\033[Hdone")
@@ -90,6 +100,21 @@ def check(binary, root):
         assert rows("--all-servers", "--blocked") == []
         assert all(r["known"] is False for r in inventory)
         assert all(r["state_source"] == "activity" for r in inventory)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples"))
+        from inventory import Inventory
+        for error in (TimeoutError, InterruptedError):
+            with Inventory("right", binary=binary, env=env, cwd=root) as stream:
+                assert len(stream.read()) == 2
+                assert [r["id"] for r in stream.read()] == [r["id"] for r in inventory[3:]]
+                event = threading.Event()
+                if error is InterruptedError:
+                    event.set()
+                try:
+                    stream.read(timeout=0 if error is TimeoutError else 5, cancel=event)
+                except error:
+                    assert stream.process is None
+                else:
+                    raise AssertionError("interruption ignored")
         # A stale socket must not silently disappear from a fleet query.
         with socket.socket(socket.AF_UNIX) as stale:
             stale.bind(str(root / "atty/unreachable"))
@@ -134,7 +159,7 @@ def check(binary, root):
             assert out.read_bytes() == expected
         print("UTF-8 prompt, raw text and large PTY write passed")
 
-        cmd = shlex.join([sys.executable, str(Path(__file__).resolve()), "dialog"])
+        cmd = shlex.join([sys.executable, str(Path(__file__).resolve()), "dialog", "change-filename"])
         run("agent", "spawn", "ask", "--new-window", "--", "exec " + cmd)
 
         def question():
@@ -142,7 +167,36 @@ def check(binary, root):
             return current[0]["question_id"] if current else None
 
         wait(question)
-        first = question()
+        original = rows("--session", "ask", "--blocked")[0]
+        assert original["asks"]["detail"] == ["cat cafe.txt"], original
+        wait((root / "answers").exists)
+        (root / "change").touch()
+        wait(lambda: any(r["asks"] and r["asks"]["detail"] == ["cat cafe\u0301.txt"]
+                         for r in rows("--session", "ask", "--blocked")))
+        changed = rows("--session", "ask", "--blocked")[0]
+        assert changed["question_id"] and changed["question_id"] != original["question_id"]
+        refused = subprocess.run([binary, "-L", "left", "agent", "answer", f":{original['id']}",
+                                  "1", "--question", original["question_id"]],
+                                 cwd=root, env=env, timeout=5, capture_output=True)
+        assert refused.returncode == 3 and (root / "answers").read_bytes() == b"", refused
+        print("Changing only an accent invalidated the approval before delivery")
+        address = f":{changed['id']}"
+        private = root / "pane.sexp"
+        run("agent", "snapshot", address, str(private))
+        assert private.stat().st_mode & 0o777 == 0o600
+        assert "cat cafe" in private.read_text()
+        rejected = subprocess.run([binary, "-L", "left", "agent", "snapshot", address, str(private),
+                                   "--redact"], cwd=root, env=env, capture_output=True, timeout=5)
+        assert rejected.returncode and "cat cafe" in private.read_text()
+        masked = run("agent", "snapshot", address, "--redact").decode()
+        assert "cat cafe" not in masked and "Claude Code" not in masked and "·" in masked
+        assert "\u0301" not in masked and ":SNAPSHOT" in masked
+        assert not (root / "state/atty/unrecognized").exists()
+        first = changed["question_id"]
+        initial = json.loads(run("agent", "events"))
+        assert initial["gap"] is None
+        assert any(e["question_id"] == first for e in initial["events"]), initial
+        assert all(e["seq"] == i for i, e in enumerate(initial["events"], 1))
         # The deliberately dead sockets above are still present. A
         # partial inventory can show an actionable row on a healthy peer.
         snapshot = subprocess.run([binary, "agent", "list", "--all-servers", "--blocked", "--json"],
@@ -161,12 +215,40 @@ def check(binary, root):
         assert sorted(p.returncode for p in clients) == [0, 3], results
         answers = root / "answers"
         wait(lambda: answers.read_bytes() == b"1")
-        (root / "dismiss").touch()
-        wait(lambda: question() is None)
+        with subprocess.Popen([binary, "-L", "left", "agent", "events",
+                               "--after", initial["cursor"], "--follow"],
+                              cwd=root, env=env, stdout=subprocess.PIPE) as follower:
+            def next_page():
+                assert select.select([follower.stdout], [], [], 5)[0], "no event page"
+                return json.loads(follower.stdout.readline())
+
+            try:
+                assert next_page()["cursor"] == initial["cursor"]
+                (root / "dismiss").touch()
+                wait(lambda: question() is None)
+                wait(lambda: any(r["state_source"] == "unrecognized" for r in rows("--session", "ask")))
+                assert not (root / "state/atty/unrecognized").exists()
+                changed = next_page()
+                assert changed["gap"] is None and changed["cursor"] != initial["cursor"]
+                assert any(e["id"] == target["id"] for e in changed["events"])
+            finally:
+                follower.terminate()
+                follower.wait(timeout=5)
         (root / "repeat").touch()
         wait(question)
         again = question()
         assert again != first
+        replay = json.loads(run("agent", "events", "--after", initial["cursor"]))
+        assert replay["gap"] is None
+        assert replay["events"][0]["seq"] == initial["events"][-1]["seq"] + 1
+        assert any(e["question_id"] == again for e in replay["events"])
+        assert all(e["question_id"] != first for e in replay["events"])
+        assert json.loads(run("agent", "events", "--after", initial["cursor"], server="right"))["gap"] == "restart"
+        with (root/"history").open("x+") as output:
+            page = Inventory("left", binary=binary, env=env, cwd=root).record(output, initial["cursor"])
+            output.seek(0)
+            assert json.load(output) == page and page["cursor"] == replay["cursor"]
+            assert not any("prompt" in event or "asks" in event for event in page["events"])
         stale = subprocess.run([*args, first], cwd=root, env=env, timeout=5, capture_output=True)
         assert stale.returncode == 3, stale
         run("agent", "answer", address, "2", "--question", again, server=target["server"])

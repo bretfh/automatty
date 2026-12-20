@@ -5,6 +5,21 @@
   :launch ("codex")
   :submit :typed
   :screens
-  ((:working :widget :footer :lines 8 :match "(?i)^\\s*• Working .*esc to interrupt" :means :working)
+  ((:permission :widget :choice :means :blocked :choose :digits
+    :question "^Would you like to run the following command\\?$"
+    :match "^Press enter to confirm or esc to cancel$"
+    :actions (:approve (:option "^Yes, proceed \\(y\\)$")
+              :approve-always (:option "^Yes, and don't ask again for commands that start with .+ \\(p\\)$")
+              :deny (:option "^No, and tell Codex what to do differently \\(esc\\)$")))
+   (:edit :widget :choice :means :blocked :choose :digits
+    :question "^Would you like to make the following edits\\?$"
+    :match "^Press enter to confirm or esc to cancel$"
+    :actions (:approve (:option "^Yes, proceed \\(y\\)$")
+              :approve-always (:option "^Yes, and don't ask again for these files \\(a\\)$")
+              :deny (:option "^No, and tell Codex what to do differently \\(esc\\)$")))
+   ;; A title alone can request attention but cannot authorize a keystroke.
+   (:attention :widget :title :match "^\\[ [.!] \\] Action Required \\|" :means :blocked)
+   (:working :widget :footer :lines 8
+    :match "(?i)^\\s*• (?:Working |Starting MCP servers \\(\\d+/\\d+\\): ).*esc to interrupt" :means :working)
    (:idle :widget :prompt-input :means :idle
     :match "(?i)(?:^|\\s)(?:\\? for shortcuts(?:\\s+⚠\\s+\\d+ warnings?\\s+·\\s+f2 to view)?|tab to queue message)\\s*$")))

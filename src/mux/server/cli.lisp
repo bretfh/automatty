@@ -16,10 +16,13 @@ what it says. Answers t, or the status to exit with when it did not go through,
 :no-command when the server has none by that name, and nil when no server
 answered."
   (let* ((path (server-socket-path))
-         (said (and (server-alive-p path)
+         ;; A read-only inventory is itself a bounded liveness check. Avoid
+         ;; opening a second socket and starting a second watcher per poll.
+         (inventory (equal name "agent list"))
+         (said (and (if inventory (socket-present-p path) (server-alive-p path))
                     (find :ran (request path (list (list :run name arguments
                                                          (caller-pane) (cwd)))
-                                        :patience 30
+                                        :patience (if inventory 3 30)
                                         :done (lambda (f) (eq :ran (first f))))
                           :key #'first))))
     (cond ((null said) nil)
@@ -128,5 +131,6 @@ them, since that is how make names a release: darwin-arm64, linux-x86_64."
 (defcommand (save :group sessions) ()
   "save all sessions to disk now"
   (let ((server (here-server)))
-    (when (server-saving server) (save-all server))
+    (unless (checkpoint-ready-p server)
+      (refuse 1 "Save incomplete. Sessions are still running. Check ~A." (log-path)))
     (format t "~&~:[nothing is kept on disk~;saved~]~%" (server-saving server))))

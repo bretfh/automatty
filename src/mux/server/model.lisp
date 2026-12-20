@@ -91,6 +91,10 @@ command line."
   (answered 0 :type integer)
   (following nil)                       ; the id of the watcher this one goes where
   (bracketed-sent nil)
+  (focus-reporting-sent nil)
+  (ignoring-paste nil)
+  (paste-target nil)
+  (paste-matched 0 :type fixnum)
   (mode 'pane-mode)
   (partial-chord nil :type list)
   (pending-since nil)
@@ -386,6 +390,9 @@ since what is open may show how long ago things were.")
   (notes nil)
   (saving nil :type boolean)
   (tree-saved nil)
+  ;; CLI commands run on watcher threads, timer ticks on the server thread.
+  (save-lock (sb-thread:make-mutex :name "Automatty checkpoints"))
+  (pending-save nil)
   ;; where the next server is when this one was asked to restart: the atty
   ;; that asked, so that a newer build on PATH is what comes back
   (successor nil)
@@ -397,8 +404,43 @@ since what is open may show how long ago things were.")
   (wake nil)
   (interval 8 :type fixnum)
   (changed-panes nil)
+  (event-lock (sb-thread:make-mutex :name "agent changes"))
+  (event-number 0)
+  (changes (make-array 512 :initial-element nil))
   (thread nil)
   (running t :type boolean))
+
+(defun record-agent-change (server session pane &optional closed)
+  "Publish a bounded, ordered history of observed states without prompt text."
+  (when server
+    (let* ((agent (pane-agent pane))
+           (state (if closed :closed (agent:agent-state agent)))
+           (turn (agent:agent-turn agent))
+           (id (unless closed (agent:agent-question-id agent))))
+      (sb-thread:with-mutex ((server-event-lock server))
+        (let* ((ring (server-changes server))
+               (n (incf (server-event-number server))))
+          (setf (svref ring (mod n (length ring)))
+                (list :seq n :session (session-name session) :id (pane-id pane)
+                      :kind (agent:agent-kind agent) :state state :turn turn
+                      :question-id id :origin (pane-origin pane))))))))
+
+(defun event-page (server generation after)
+  "Copy immutable observations under the lock. Encode them after releasing it."
+  (sb-thread:with-mutex ((server-event-lock server))
+    (let* ((ring (server-changes server))
+           (last (server-event-number server))
+           (oldest (max 0 (- last (length ring))))
+           (current (server-generation server))
+           (gap (and generation
+                     (cond ((not (equal generation current)) :restart)
+                           ((< after oldest) :expired)
+                           ((> after last) :ahead))))
+           (start (if (and generation (not gap)) after oldest)))
+      (list :generation current :cursor (format nil "~A.~D" current last)
+            :gap gap :events (or (loop for i from (1+ start) to last
+                                       collect (svref ring (mod i (length ring))))
+                                 :json-empty-array)))))
 
 (defparameter +first-session-timeout+ 10000000000
   "How long a server started with no session waits for somebody to ask for

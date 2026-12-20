@@ -128,25 +128,36 @@ $(ATTY_OUT): build.lisp atty.asd libatty.asd automatty.asd $(wildcard src/*/*.li
 
 # the binary as a release carries it: one tarball named for the version and
 # the platform, and the sum to check it by. A tag workflow uploads these.
-release: $(PINNED_SBCL)
-	$(MAKE) -B atty ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
-	rm -rf dist
-	mkdir -p dist
-	tar czf dist/atty-$(VERSION)-$(OS)-$(ARCH).tar.gz atty
-	cd dist && $(SHA256) atty-$(VERSION)-$(OS)-$(ARCH).tar.gz > SHA256SUMS
-	@echo "dist/atty-$(VERSION)-$(OS)-$(ARCH).tar.gz"
-	$(if $(filter darwin-arm64,$(OS)-$(ARCH)),$(MAKE) app ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/")
-
+RELEASE_DIR ?= dist/release/$(VERSION)/$(OS)-$(ARCH)
+ARCHIVE := atty-$(VERSION)-$(OS)-$(ARCH).tar.gz
 APP_ZIP := atty-$(VERSION)-darwin-arm64-app.zip
 
-app: atty
-	rm -rf dist/Atty.app
-	mkdir -p dist/Atty.app/Contents/MacOS
-	cp atty dist/Atty.app/Contents/MacOS/atty
-	sed 's/VERSION/$(patsubst v%,%,$(VERSION))/' macos/Info.plist > dist/Atty.app/Contents/Info.plist
-	cd dist && ditto -c -k --norsrc --noextattr --keepParent Atty.app $(APP_ZIP) && rm -rf Atty.app
-	cd dist && $(SHA256) $(APP_ZIP) >> SHA256SUMS
-	@echo "dist/$(APP_ZIP)"
+.PHONY: archive test-upgrade
+release: $(PINNED_SBCL)
+	$(MAKE) -B atty ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
+	$(MAKE) archive ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
+
+archive: $(ATTY_OUT)
+	test "$(notdir $(ATTY_OUT))" = atty
+	mkdir -p "$(RELEASE_DIR)"
+	tar czf "$(RELEASE_DIR)/$(ARCHIVE)" -C "$(dir $(ATTY_OUT))" atty
+	cd "$(RELEASE_DIR)" && $(SHA256) $(ARCHIVE) > SHA256SUMS
+	@echo "$(RELEASE_DIR)/$(ARCHIVE)"
+	$(if $(filter darwin-arm64,$(OS)-$(ARCH)),$(MAKE) app)
+
+app: $(ATTY_OUT)
+	mkdir -p "$(RELEASE_DIR)"
+	stage=$$(mktemp -d "$(RELEASE_DIR)/bundle.XXXXXXXX") && \
+	  mkdir -p "$$stage/Atty.app/Contents/MacOS" && \
+	  cp "$(ATTY_OUT)" "$$stage/Atty.app/Contents/MacOS/atty" && \
+	  sed 's/VERSION/$(patsubst v%,%,$(VERSION))/' macos/Info.plist > "$$stage/Atty.app/Contents/Info.plist" && \
+	  ditto -c -k --norsrc --noextattr --keepParent "$$stage/Atty.app" "$(RELEASE_DIR)/$(APP_ZIP)"
+	cd "$(RELEASE_DIR)" && $(SHA256) $(APP_ZIP) >> SHA256SUMS
+	@echo "$(RELEASE_DIR)/$(APP_ZIP)"
+
+test-upgrade: $(ATTY_OUT)
+	test -x "$(PREVIOUS)"
+	python3 -B tests/upgrade.py "$(PREVIOUS)" "$(ATTY_OUT)"
 
 # builds atty and puts it on PATH. PREFIX defaults to /usr/local, which usually
 # wants root; PREFIX=$$HOME/.local avoids that if that is already on PATH.
@@ -201,9 +212,27 @@ miser-replay: test-miser
 # The matrix writes JSON to stdout, progress to stderr. SPACE-separated HOSTS
 # runs a subset of the adapters in tests/terminals.py.
 HOSTS ?=
-.PHONY: test-agents test-terminals
+.PHONY: test-agents test-codex test-terminals test-clipboard test-packaged
+test-packaged: $(ATTY_OUT)
+	python3 -B tests/packaged.py "$(ATTY_OUT)"
+
+.PHONY: test-pixels
+test-pixels: $(ATTY_OUT)
+	guix shell --no-grafts -m guix/terminals.scm -- python3 -B tests/pixels.py "$(ATTY_OUT)"
+
+.PHONY: test-gtk-input
+test-gtk-input: $(ATTY_OUT)
+	guix shell --no-grafts -m guix/terminals.scm xdotool -- python3 -B tests/gtk-input.py "$(ATTY_OUT)"
+
+test-clipboard: $(ATTY_OUT)
+	guix shell --no-grafts -m guix/terminals.scm xclip xdotool -- python3 -B tests/clipboard.py "$(ATTY_OUT)"
+
 test-agents: $(ATTY_OUT)
 	python3 tests/agents.py "$(ATTY_OUT)"
+
+# Optional live TUI check. Requires codex on PATH and uses a loopback provider.
+test-codex: $(ATTY_OUT)
+	python3 tests/codex.py "$(ATTY_OUT)"
 
 test-terminals:
 	@$(MAKE) --no-print-directory "$(ATTY_OUT)" >&2

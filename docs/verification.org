@@ -1,6 +1,89 @@
 #+TITLE: Verifying Automatty
 
-** What the README measures
+** Under load on the v0.1.9 branch
+
+We compared the v0.1.8 tag, the initial Review build and the tuned
+branch on one Linux x86-64 machine with SBCL 2.6.4. Each 40-pane
+trial starts a fresh daemon, launches 40 PTYs and checks the last
+line in every pane after a burst of 80,000 colored lines. The memory
+and CPU figures cover the server alone. The table shows medians of
+three runs per build with the order rotated. Memory is proportional
+set size, measured before the burst and ten seconds after it began.
+
+| 40 panes | v0.1.8 | d738eff | a740a21 |
+|----------+--------+---------+---------|
+| Before output (MiB) | 95.99 | 96.34 | 94.80 |
+| After output (MiB) | 153.91 | 152.68 | 148.25 |
+| Idle CPU (% of one core) | 7.5 | 7.5 | 4.5 |
+| Burst CPU (seconds) | 0.88 | 0.82 | 0.57 |
+| Fresh inventory (ms) | 12.18 | 11.80 | 11.72 |
+
+The tuned build used less CPU in all three trials. Its memory after
+output ranged from 137.35 to 156.18 MiB. Memory and inventory times
+overlapped between builds. The first v0.1.8 trial overlapped with a
+packaged CLI check. None of the builds used =ATTY_SMALL_PAGES=.
+
+For the interactive test, 15 panes streamed logs while a sixteenth
+echoed alternating Unicode replies. We ran all six orderings of the
+three builds. Percentiles below pool 1,200 keys per build, after
+excluding ten warmup keys per run. Timing ends when the client emits
+the reply, before display refresh.
+
+| Client echo (ms) | v0.1.8 | d738eff | a740a21 |
+|------------------+--------+---------+---------|
+| p50 | 0.400 | 0.459 | 0.364 |
+| p95 | 0.888 | 0.869 | 0.763 |
+| p99 | 5.611 | 4.183 | 1.527 |
+| Slowest | 58.358 | 51.286 | 51.806 |
+
+All three builds had three replies over 20 ms. On the tuned build
+each delay occurred before the foreground program read its key.
+The slowest key took 51.391 ms to reach that point and 0.415 ms to
+return. This narrows the search. It doesn't explain the earlier
+949.6 ms outlier.
+
+A subsequent instrumented run caught a similar stall. One reply took
+1,820.8 ms while a periodic write occupied the server loop for 3,201 ms.
+Periodic writes now run off the input path. In a separate 16-pane test
+we held a pane write for two seconds. The client completed 139 echoes
+during that write, the slowest in 3.6 ms. The state suite holds a write
+on a semaphore, checks that the next tick returns and verifies a newer
+explicit save wins. This tests one cause of long delays. It cannot
+identify the cause of the original uninstrumented outlier.
+
+With the background writer enabled, three 16-pane runs on Linux x86-64
+with SBCL 2.6.4 produced [[file:measurements/linux-periodic-save.jsonl][5,100 measured echoes]]. Pooled p50, p95, p99 and
+maximum were 0.376, 0.724, 1.379 and 7.790 ms. The recording keeps
+each measured latency in order, omitting warmup and intermediate timing
+fields. Reproduce with the following command.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./atty --panes 16 --trace-echo --samples 1700 --repeat 3
+#+end_src
+
+Linux CI runs a 40-pane burst and 1,700 measured echoes. Each run
+uploads both JSON records, including the delivery and return times for
+each key. The [[file:../.github/workflows/ci.yml][CI limits]] are deliberately wider than the results above
+to accommodate shared runners. A missing metric fails the check. For
+stricter local comparisons, supply your own limits to =bench/check.py=.
+
+The Linux process scan now reads two fields from each process record.
+Ten scans on this host allocated 1.79 MB, down from 65.08 MB. Saving
+history now copies stored color runs directly. Socket reads reuse the
+input buffer, and a local inventory needs one connection.
+
+See the [[file:measurements/linux-sbcl-v019-tuning.jsonl][per-run results, individual keys and slow replies]]. For a fresh
+comparison, build each revision with a different executable name
+and run the following commands with this checkout's harness. Rotate
+the executable order between runs to reproduce the tables.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./release ./review ./tuned --panes 40
+python3 -B bench/implementations.py ./release ./review ./tuned --panes 16 --trace-echo
+make -s eval FORM='(time (dotimes (i 10) (pty::scan-groups)))'
+#+end_src
+
+** Earlier SBCL memory tuning
 
 On 2026-12-19 we compared two Linux x86-64 builds using SBCL 2.6.4.
 The baseline used SBCL's default control stack and a 64 MiB collection
@@ -44,6 +127,66 @@ Git command on the branch changes. Claude Code was waiting for workspace
 permission in another window. The right panes show the Python diff and
 a summary of the saved Linux host report. The review text is an unsent
 draft. No model call was needed.
+
+** Tracking slow keystrokes during v0.1.9 development
+
+On Linux x86-64 with SBCL 2.6.4, we ran the 16-pane echo workload
+eight times per build, reversing the order after each pair. Both were
+local Guix builds. The first four pairs overlapped with the test suite.
+The last four ran separately. The table shows the median of each run’s
+percentiles and the slowest individual reply across all eight runs.
+See the [[file:measurements/linux-echo-v019-dev.jsonl][per-run measurements]].
+
+| Build | p50 (ms) | p95 (ms) | p99 (ms) | Slowest (ms) |
+|-------+----------+----------+----------+--------------|
+| v0.1.8 | 0.596 | 1.374 | 1.836 | 39.608 |
+| 0f921ea | 0.442 | 0.986 | 2.913 | 949.600 |
+
+The development build had a higher p99 and one unusually long delay.
+The aggregate data cannot identify its cause. To inspect individual
+replies, run the same workload with tracing enabled on both builds.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./baseline ./atty --panes 16 --repeat 4 --trace-echo
+#+end_src
+
+Each JSON record includes =echo_trace=. The first ten keys are marked
+=warmup= and excluded from the summary. =gap_ms= includes the requested
+12 ms pause after the prior reply. =write_ms= measures writing the key
+to the PTY. =reply_ms= runs from that write returning until the client
+emits the expected character. It includes scheduling delays.
+
+The current harness also timestamps each key in the foreground program.
+=to_child_ms= runs from the start of the write to the program reading
+that byte. =from_child_ms= runs from there through the echo and display
+update to the harness seeing the reply. Both processes use the same
+monotonic clock. They buffer the trace until all 210 keys are complete.
+
+** Review queue development build on Linux
+
+We ran each binary twice on the same Linux machine, alternating order.
+The runs overlapped with testing. See the [[file:measurements/linux-review-queue.jsonl][individual measurements]].
+These figures describe the v0.1.9 development build with compact
+scrollback, before the final folded-edit check.
+
+| Workload | SBCL | Miser |
+|----------+------+-------|
+| 40 panes, initial server PSS (MiB) | 104.19, 104.35 | 13.97, 13.98 |
+| After 80,000 lines, server PSS (MiB) | 152.38, 168.25 | 48.72, 43.43 |
+| Server CPU for the burst (seconds) | 0.92, 0.77 | 14.42, 13.76 |
+| Fresh inventory, median of nine calls (ms) | 12.03, 12.70 | 20.99, 20.57 |
+| 16 panes, p95 key echo (ms) | 0.804, 0.838 | 9.810, 10.355 |
+| 16 panes, p99 key echo (ms) | 3.655, 2.720 | 11.690, 11.935 |
+
+SBCL used less CPU during the burst and echoed keys faster. Miser
+used less memory throughout. Two trials are too few to establish a
+change in tail latency or memory use against an earlier revision.
+To repeat after building both executables, run the following commands.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./atty ./atty-miser --panes 40 --repeat 2
+python3 -B bench/implementations.py ./atty ./atty-miser --panes 16 --echo --repeat 2
+#+end_src
 
 ** What a release has to demonstrate
 
@@ -120,6 +263,8 @@ On an x86-64 Guix System host with access to =/dev/kvm=, run
 
 #+begin_src sh
 make test-guests
+# Force a new SSH connection after the keepalive deadline
+ATTY_TEST_OUTAGE_SECONDS=36 make test-guests
 # Optionally use a second build on west
 make miser-atty
 make test-guests GUEST_PEER=dist/miser-dev/atty-miser
@@ -145,8 +290,14 @@ server accepts public keys and forwards sockets with shell sessions disabled.
 1. Open west from the directory. Set a shell variable and check a calculation.
 2. Detach and visit east. Inside that guest, =tc netem= drops 100% of
    outbound packets for two seconds and then applies a 60 ms delay.
-   Check the kernel drop count, the shell variable and the live guide
-   over the original SSH connection. The host interface is untouched.
+   Set =ATTY_TEST_OUTAGE_SECONDS=12= to exercise a longer interruption.
+   A short interruption must preserve the original SSH connection.
+   With at least 35 seconds of loss, the client must report the lost
+   connection, refresh the directory and authenticate again. Pressing
+   Enter must open the original shell. Near the keepalive deadline
+   either transport outcome is possible. Both paths check the kernel
+   drop count, the shell variable and the live guide. Only the guest
+   network is affected.
 3. Stop the east VM while attached. Wait for the directory to reappear.
 4. Return to west and read the variable. Exit and check that the client
    removed its private forwarding directory.
@@ -155,7 +306,10 @@ On 2026-12-19 all four combinations of SBCL 2.6.4 and Miser dev passed
 on x86-64 Linux. Each run recorded 7 or 8 dropped packets. The harness
 checked that Linux reported different boot
 IDs and both servers assigned the same pane address. The local client
-used the same build as east. The test ends with east offline. Recovery
+used the same build as east. In a separate 36-second run, east used
+SBCL and west used Miser. The guest recorded 31 dropped packets. The
+client reconnected and both shell variables survived the interruption.
+The test ends with east offline. Recovery
 from disk and WAN latency are separate questions.
 
 *** Amazon Linux 2023 and macOS
@@ -186,6 +340,58 @@ the commit you plan to deploy. On a Mac, run the same native check with
 the CLI and PTYs. Terminal.app, iTerm2 and the native GUI need separate
 interactive testing.
 
+** Unicode in the v0.1.9 development build
+
+=make test-term= writes =é=, =👩🏽‍💻= and =🏳️‍🌈= one code point at a time.
+It checks cursor positions, pending wrap, overlapping moves, overwrite,
+erase, resize and scrollback. =make test= also checks repaint when only
+an accent changes, the wire format, agent snapshots and disk recovery.
+
+Run =python3 -B tests/lifecycle.py ./atty= to print a file in a real
+shell and compare both forms of =read-pane= across a live restart.
+A second executable argument runs the successor daemon. Both directions
+between SBCL and Miser passed on Linux x86-64. A rollback to a Guix build
+of the v0.1.8 tag preserved the live shells and unfinished command.
+Older builds ignore the extra code points in saved panes.
+
+For embedders, =term:row-text= returns the text of a row, skipping
+wide-character padding. =term:term-dump-row-string= keeps one character
+per terminal column for callers that index the grid. A cell retains up to
+32 extra code points. This covers selected combining marks, skin tones
+and joined emoji. Full Unicode segmentation and font rendering remain
+separate questions.
+
+On Guix, =make test-clipboard= copies text in Desk, checks the OSC 52
+bytes, then passes that frame through a focused Alacritty window on
+a private X display. It reads back the selection with =xclip= and checks
+the accent, wide character and joined emoji. It leaves the desktop
+clipboard alone. [[file:../tests/clipboard-macos.lisp][The macOS CI check]] uses the native Apple Silicon
+GUI’s copy handler and reads the runner’s pasteboard with =pbpaste=.
+These checks cover specific hosts and settings. A terminal can block
+OSC 52 writes.
+
+** Checking a build against local limits
+
+Run these on a quiet Linux host. Choose limits for that machine.
+The checker rejects a missing metric and checks each trial separately.
+These example limits are local smoke checks. A short run can miss rare stalls.
+
+#+begin_src sh
+python3 bench/implementations.py ./atty --panes 16 --trace-echo --repeat 3 > echo.jsonl
+python3 bench/check.py echo.jsonl --min-trials 3 --p99-ms 5 --max-ms 100
+python3 bench/implementations.py ./atty --panes 40 --stream > inventory.jsonl
+python3 bench/check.py inventory.jsonl --stream-ms 3 --base-pss-mib 110 --burst-pss-mib 160
+#+end_src
+
+For a sustained run, add =--samples 1700= to the echo command. Each
+trial uses ten warmup keys and computes nearest-rank percentiles from
+all remaining replies. Inspect =to_child_ms= and =from_child_ms= in
+the trace to see which part of the trip took longer.
+
+=--stream= times repeated requests over an open client connection and
+checks pane identities against fresh invocations. The initial process
+launch is outside the stream timing.
+
 ** Host matrix
 
 [[file:../tests/terminals.py][The runner]] starts each emulator in an isolated home. It uses a private
@@ -194,12 +400,26 @@ independent sockets for tmux and GNU Screen. The Screen adapter explicitly
 enables =altscreen on=. Screen's default setting did not restore the cursor
 in the alternate-screen probe on the Linux test host.
 
-Each program first runs twenty cursor checks directly in its host. It repeats
+Each program first runs 21 cursor checks directly in its host. It repeats
 them inside an attached =atty run= pane. The checks cover absolute and
 relative movement, styled text, wide and combining characters, cursor save
 and restore, the alternate screen, line erasure, carriage-return progress
 updates, tabs, backspace, insertion, deletion, scrolling regions and
-movement at screen edges. Each reply is compared with an expected position.
+movement at screen edges and OSC 8 link text placement. Each reply is compared with an expected position.
+
+Four input checks inject focus reports, Ctrl-Right and two bracketed
+pastes at the client PTY. One paste contains composed, decomposed and
+wide characters. The other splits both delimiters across reads and
+includes Ctrl-b d and a mouse press. The foreground program must get
+every byte. Hosts that report focus immediately on entry have that
+initial report recorded separately.
+
+=make test-gtk-input= goes through the GTK input context in a real VTE
+window on a private X server. It uses xdotool to enter U+00E9, press
+Ctrl-Right, click and scroll. The program inside Desk checks the UTF-8,
+modifier sequence, focus report and matching press, release and wheel
+coordinates. This covers GTK simple input on X11. It does not cover
+every keyboard layout or language input method.
 
 The final three checks measure cursor displacement between two real client
 frames, the foreground program's PTY size after shrinking the client by two
@@ -215,9 +435,9 @@ vector that launches a separate instance to =HOSTS=. Keep the test program
 as the trailing argv. If the host needs a compositor or session service,
 isolate it in =run= and document the settings.
 
-Both Linux x86-64 builds passed all 43 checks on each of 16 hosts on
+Both Linux x86-64 builds passed all 49 checks on each of 16 hosts on
 2026-12-19. The SBCL and Miser runs produced byte-identical [[file:measurements/terminal-hosts-linux.json][JSON reports]].
-That is 688 checks per build. To check a subset, run
+That is 784 checks per build. To check a subset, run
 =make -s test-terminals HOSTS='tmux alacritty foot'=. The runner
 reports progress and the total on standard error. It allows three seconds for the first
 cursor report during startup. A missing reply ends that probe so a late
@@ -242,11 +462,21 @@ response cannot be counted against the following case.
 | terminator | Terminator 2.1.5 |
 | konsole | Konsole 25.12.3 |
 
-Several hosts share a rendering engine. These checks say where the cursor
-landed. An accent can disappear while its width stays correct. Glyphs,
-color fidelity, IME input, clipboard, keyboard protocols and mouse events
-still need separate fixtures. Ghostty was unavailable in this Guix package
-set. macOS hosts require a native runner.
+Several hosts share a rendering engine. macOS CI runs the same probes
+inside tmux on a native runner. This does not exercise Terminal.app.
+Ghostty was unavailable in the Guix package set used here.
+
+=make test-pixels= checks an additional Alacritty sample on a private
+Xvfb display. It compares every RGB pixel in a text strip drawn directly
+and through Desk. The sample includes a combining acute accent, a Greek
+letter, box drawing and explicit foreground and background colors. A
+plain version must render differently from the accented one. The test
+compares two paths through the same font and renderer, so defects shared
+by both paths can escape it.
+
+libatty consumes DCS and APC strings through their terminator. It does
+not render Sixel or Kitty graphics. The OSC 8 probe checks the space
+taken by link text. It does not test whether a link opens.
 
 ** Reader evidence
 
@@ -254,9 +484,85 @@ set. macOS hosts require a native runner.
 [[file:../readers/codex/0.177.1/expect.lisp][Codex 0.177.1 fixture]] came from a 100 × 32 PTY in an empty home. Its
 provider pointed at a closed loopback port. The recording covers the prompt,
 submission of the word =test=, a working indicator and Escape returning to
-the prompt. There was no authenticated provider or model response. The
-reader offers no automatic permission decisions. Real tool approvals and
-successful task completion need their own recordings.
+the prompt. There was no authenticated provider or model response.
+
+On the v0.1.9 development branch, the [[file:../readers/codex/0.177.1/command-56/expect.lisp][56-column]] and
+[[file:../readers/codex/0.177.1/command-80/expect.lisp][80-column]] recordings cover a live Codex command request, moving
+the highlight and declining. The narrow menu wraps a choice over two
+lines. The tests compare the heading, command, context, labels and
+selection. The 80-column replay also checks the digit sent for denial.
+
+With =codex= on PATH, run =make test-codex=. The [[file:../tests/codex.py][test]] runs the installed
+CLI inside Automatty with a temporary home and a loopback provider.
+The provider asks to run =printf atty-probe=. The test moves the
+selection, tries a stale ID, checks denial by number and by name,
+and checks that a used ID cannot answer twice. It also approves the
+command once and checks the tool result. Separate requests add one and
+two files. The test verifies the contents on approval and checks that
+declining creates no file. In a 125 × 50 pane both destinations and
+changes are visible. A clipped heading or a folded file with no visible
+change must leave the decision to the user in the pane.
+
+On Linux the recovery case opens two Codex conversations in the same
+home and project. After a save and daemon failure the loopback provider
+checks each thread ID and its previous turn. No global =--last= selection
+is needed. The test requires visible foreground process descriptors in
+=/proc= and the corresponding Codex rollout files.
+
+With Claude Code and Qwen Code on PATH, =make test-packaged= checks
+their startup screens in separate temporary homes. On Linux the reader
+recognized Claude Code 2.1.346 at the prompt and Qwen Code 0.14.5
+at sign-in. A loopback provider asks Claude to write a file in a temporary
+home with default permission prompts enabled. The test checks working
+and blocked states, an invalid question ID, denial, the absence of the
+file and return to idle. Qwen moves the sign-in selection without logging
+in. Only Qwen matched its recorded version. These tests need no credentials
+or external model.
+
+The [[file:../tests/loopback.py][live reader test]] starts real Qwen Code 0.14.5, Gemini CLI 0.74.1
+and OpenCode 1.19.6 in a Guix container with loopback networking only.
+Each runs twice with a fresh home. A local HTTP server returns text or
+asks the CLI to create a marker file. OpenCode is configured to ask
+before running shell commands. The test waits for working, then idle
+or blocked as appropriate. It tries a guarded approval from a footer-only
+observation and requires refusal, a visible prompt and no file. Cursor
+Agent 2026.12.15-99da7c2 runs up to sign-in only. It must stay blocked
+even if its executable path becomes unreadable.
+
+On Linux x86-64, put Guix builds of Node, Python and Qwen on PATH.
+Use the unpacked npm archives for =@google/gemini-cli@0.74.1= and
+=opencode-linux-x64@1.19.6=, each with the top directory stripped.
+The following paths are relative to the checkout.
+
+#+begin_example
+dist/cli/google-gemini-cli-0.74.1/bundle/gemini.js
+dist/cli/opencode-linux-x64-1.19.6/bin/opencode
+dist/cursor-agent/versions/2026.12.15-99da7c2/cursor-agent
+#+end_example
+
+#+begin_src sh
+sh tests/agent-lab.sh ./atty dist/cli dist/cursor-agent
+#+end_src
+
+The [[file:measurements/linux-agent-lab.jsonl][seven runs]] record observed state changes in seconds from launch.
+All six submissions reached working in 150–439 ms. All six outcomes
+matched at the first poll that saw the corresponding reply or prompt.
+Polling sleeps 120 ms between samples and queries the inventory and
+screen separately. A zero interval means the same sample, not zero
+latency. These timings include CLI startup or response work where
+applicable and cannot detect transitions between samples.
+
+The [[file:../tests/operations.py][two-server exercise]] stages a decision while the other
+daemon restarts, sends it to the original pane and checks that a restart
+of the owner cancels the next staged answer. With =make test-ssh=, the
+[[file:../tests/servers.py][same directory client]] drops a private OpenSSH connection while a
+choice is staged. The test reconnects, clicks another choice and Send,
+then checks that only the new answer reached the peer.
+The [[file:../tests/lifecycle.py][handoff exercise]]
+checks the event cursor gap and the pane’s origin after a restart.
+The [[file:../tests/server/actions.lisp][selection tests]] check the text selected for copying and
+where a search match lands for wide characters, combining accents and
+joined emoji. The host checks are described in the Unicode section.
 
 ** Build with Miser
 
@@ -328,8 +634,9 @@ package exposed no matching CLI version. This one observation leaves
 other states and launch environments to test.
 
 =readers verify= checks whole steps and byte-at-a-time replay. Across the
-four recordings, 19 steps passed and two optional trust screens were
-skipped. The library suite also checks chunks of seven and 513 bytes.
+four v0.1.8 recordings, 19 steps passed and two optional trust screens were
+skipped. The development build adds six passing steps across two Codex
+recordings. The library suite also checks chunks of seven and 513 bytes.
 Testing the earlier Cursor definition against the September recording
 fails first at byte 35,266. The inherited reader with the new rule passes.
 

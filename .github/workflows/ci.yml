@@ -24,6 +24,11 @@ jobs:
       - run: make FOREIGN=1 test-portable
       - run: make FOREIGN=1 atty && ./atty version
       - run: ./atty readers verify
+      - name: Verify the native client's Unicode pasteboard write
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: |
+          make FOREIGN=1 eval FORM='(load "tests/clipboard-macos.lisp")'
+          python3 -c 'import subprocess; assert subprocess.check_output(["pbpaste"]).decode() == "ATTY-COPY é 中 👩‍💻"'
       - run: python3 tests/agents.py ./atty
       - name: Check offline help, updates and session recovery
         run: make FOREIGN=1 test-recovery
@@ -39,6 +44,34 @@ jobs:
         run: |
           python3 -B tests/lifecycle.py ./atty
           python3 -B tests/operations.py ./atty
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
+      - name: Exercise the attached client inside tmux on macOS
+        if: runner.os == 'macOS'
+        env:
+          TMPDIR: /tmp
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          command -v tmux || brew install tmux
+          python3 -B tests/terminals.py --atty ./atty --hosts tmux
+      - name: Check server memory and latency under load
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          python3 -B bench/implementations.py ./atty --panes 40 --stream > inventory.jsonl
+          python3 -B bench/implementations.py ./atty --panes 16 --trace-echo --samples 1700 > echo.jsonl
+          python3 bench/check.py inventory.jsonl --inventory-ms 60 --stream-ms 10 --base-pss-mib 135 --burst-pss-mib 200
+          python3 bench/check.py echo.jsonl --p99-ms 40 --max-ms 750
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux'
+        with:
+          name: linux-server-measurements
+          path: |
+            inventory.jsonl
+            echo.jsonl
+          if-no-files-found: ignore
       - name: Archive the tested CLI with executable permissions
         if: github.ref == 'refs/heads/main'
         run: tar czf "atty-$(uname -s)-$(uname -m).tar.gz" atty

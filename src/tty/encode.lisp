@@ -110,6 +110,9 @@ carry on from it."
                      (term:write-sgr (as-taken now takes) s)
                      (setf face now))
                    (write-char (if (graphic-char-p ch) ch #\Space) s)
+                   (when (term:row-tails row)
+                     (let ((suffix (term:row-tail row x)))
+                       (when suffix (write-string suffix s))))
                    (incf x (if (and (= 2 (term:char-display-width ch))
                                     (< (1+ x) stop))
                                2

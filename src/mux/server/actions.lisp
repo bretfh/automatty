@@ -16,6 +16,8 @@
   "Require an expected transition to a recognized screen. A blank redraw,
 a title update or moving the highlight is insufficient."
   (let ((state (getf after :means)))
+    (when (and (eq state :blocked) (eq (getf after :widget) :title))
+      (return-from action-confirmed-p nil))
     (case action
       (:submit (or (eq state :working)
                    (and (eq state :blocked) (not (same-dialog-p before after)))))
@@ -44,7 +46,7 @@ a title update or moving the highlight is insufficient."
                                :wait nil)))
      t)))
 
-(defun act-on-pane (server watcher name id action argument)
+(defun act-on-pane (server watcher name id action argument &optional expected)
   (let* ((pane (find-pane server name id))
          (agent (and pane (pane-agent pane)))
          (reader (and agent (agent:agent-reader agent)))
@@ -66,6 +68,7 @@ a title update or moving the highlight is insufficient."
                (let ((still (and agent (agent:agent-still-since agent))))
                  (cond
                    ((or (null pane) (not (eq pane (find-pane server name id)))) (reply :gone))
+                   ((and expected (not (equal expected question-id))) (reply :stale))
                    ((null reader) (reply :no-reader))
                    ((and still (not (eq action :interrupt)) (< (- (now-ms) still) +action-settle+)
                          (< (now-ms) deadline))
@@ -80,6 +83,8 @@ a title update or moving the highlight is insufficient."
                                ((or (not (eq reader (agent:agent-reader agent)))
                                     (/= turn (agent:agent-turn agent))
                                     (not (equal question-id (agent:agent-question-id agent)))
+                                    (and expected
+                                         (not (same-dialog-p (agent:agent-reason agent) seen)))
                                     (and question-id (equal question-id (agent:agent-answered agent)))
                                     (and (or before seen) (not (same-dialog-p before seen)))) :stale)
                                ((not keys) :not-offered)
@@ -204,28 +209,47 @@ or give it back when it already has it."
   "How many rows PANE has all told: what is kept behind the screen and the screen."
   (+ (pane-history pane) (pane-height pane)))
 
-(defun pane-row-text (pane a)
-  "Row A of PANE as a string, oldest kept row first, then the screen's."
+(defun pane-row-text (pane a &optional (start 0) end)
+  "Text in a range of screen columns. Include the full glyph when
+a selection starts on the right half of a wide character."
   (with-term (term pane)
-    (let ((kept (pane-history pane)))
-      (cond ((< a 0) "")
-            ((< a kept) (or (term:term-scrollback-row-string term a) ""))
-            ((< a (pane-row-count pane)) (term:term-dump-row-string term (- a kept)))
-            (t "")))))
+    (let* ((kept (pane-history pane))
+           (row (cond ((< a 0) nil)
+                      ((< a kept) (term:term-scrollback-row term a))
+                      ((< (- a kept) (term:term-height term))
+                       (term:term-grid-row term (- a kept))))))
+      (if (null row) ""
+          (let* ((width (term:row-width row))
+                 (from (max 0 (min start width)))
+                 (to (min width (or end width))))
+            (when (and (< 0 from width) (char= (term:row-char row from) #\Space)
+                       (= 2 (term:char-display-width (term:row-char row (1- from)))))
+              (decf from))
+            (term:row-text row :start from :end to))))))
 
 (defun scroll-to-row (watcher pane a)
   "Scroll PANE for WATCHER so row A is on the screen, near the middle."
   (let ((height (pane-height pane)))
     (scroll-to watcher pane (- (pane-history pane) a (- (floor height 2))))))
 
+(defun search-span (row text start end)
+  "The grid needs columns. The result list needs string indices.
+Expand both to whole glyphs when a query matches just part of one."
+  (loop with first and left and x = 0
+        for i = 0 then next while (< i (length text))
+        for next = (term:glyph-end text i)
+        do (when (and (null first) (> next start)) (setf first i left x))
+           (incf x (term:char-display-width (char text i)))
+           (when (>= next end) (return (list row left x first next)))))
+
 (defun search-hits (pane query)
-  "Every row of PANE with QUERY in it, oldest first: (row start end)."
-  (let ((q (string-downcase query)))
+  "First match on each row, oldest first."
+  (when (plusp (length query))
     (on-pane pane (lambda ()
-                    (loop :for a :below (pane-row-count pane)
-                          :for text := (string-downcase (pane-row-text pane a))
-                          :for at := (and (plusp (length q)) (search q text))
-                          :when at :collect (list a at (+ at (length q))))))))
+                    (loop for a below (pane-row-count pane)
+                          for text = (pane-row-text pane a)
+                          for at = (search query text :test #'char-equal)
+                          when at collect (search-span a text at (+ at (length query))))))))
 
 (defun search-pane (server watcher name id query way)
   "Find QUERY in the pane called NAME:ID, or the focus's when they are nil, for
@@ -275,7 +299,7 @@ and the watcher is told how many there are and which this is."
                    (said (on-pane pane
                                   (lambda ()
                                     (loop :for h :in (subseq hits from to)
-                                          :collect (list (first h) (second h) (third h)
+                                          :collect (list (first h) (fourth h) (fifth h)
                                                          (string-right-trim " " (pane-row-text pane (first h)))))))))
               (found-in-pane watcher n said (and at (- at from)) from))))))))
 
@@ -311,7 +335,7 @@ end of what is shown now, or the screen when nothing was marked."
   (send-message watcher (list :copied text))
   (show-note watcher "copied" (format nil "~D line~:P" (1+ (count #\Newline text))) :face :accent))
 
-(defun read-pane (server watcher name id)
+(defun show-pane-text (server watcher name id)
   "What a pane holds, the end of it, for somebody to read in a note."
   (let ((pane (find-pane server name id)))
     (show-note watcher (format nil "~A:~D" name id)

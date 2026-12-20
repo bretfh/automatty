@@ -62,7 +62,14 @@ with lab(binary) as (root, env, cli):
         send(b"\x02e", "Zoom")
         send(b"\x02S", "servers", "Traffic bot", "Release bot")
         send(b"w", "Enter Review", "Expand checkout", "Shift gateway")
-        send(b"\r", "Review queue", "Do you want to proceed?")
+        send(b"\r", "Review queue", "oldest first", "Do you want to proceed?")
+        # A paste containing a choice and Return cannot approve anything.
+        # Read and the deliberate choice after it still have to work.
+        send(b"\033[20")
+        time.sleep(.02)
+        send(b"0~1\r\033[201~r", "Do you want to proceed?")
+        assert not list(root.glob("*.choice"))
+        send(b" ")  # Dismiss Read. The unchanged queue title need not repaint.
         send(b"2", "Send 2")
         assert not list(root.glob("*.choice"))
         send(b"\r", "nothing needs you")
@@ -90,6 +97,47 @@ with lab(binary) as (root, env, cli):
             before = ids
     print("Four templates reopened with their original pane IDs")
 
+# Staging on a healthy daemon survives replacement of the other daemon.
+# Replacing the owner clears the choice, even when it repeats the question.
+with lab(binary) as (root, env, cli):
+    with terminal("servers", "--waiting") as send:
+        send(None, "Expand checkout", "Shift gateway", "Stage")
+        staged = send(b"\033[200~1\r\033[201~2", "Enter Send 2", "Staged on")
+        assert not list(root.glob("*.choice"))
+        owner = "west" if b"Staged on west" in staged else "east"
+        assert ("Staged on " + owner).encode() in staged
+        other = "east" if owner == "west" else "west"
+        cli("-L", other, "restart-server")
+        time.sleep(1.5)
+        assert not list(root.glob("*.choice"))
+        send(b"\r", "Answer sent")
+        for _ in range(100):
+            if list(root.glob("*.choice")):
+                break
+            time.sleep(.02)
+        choices = list(root.glob("*.choice"))
+        assert len(choices) == 1 and choices[0].read_bytes() == b"2", choices
+        assert choices[0].stem == ("promote" if owner == "west" else "route"), choices
+        time.sleep(1.5)
+        send(b"j")
+        send(b"2", "Enter Send 2")
+        cli("-L", other, "restart-server")
+        send(None, "Staged answer cleared")
+        send(b"\r")
+        time.sleep(.3)
+        assert list(root.glob("*.choice")) == choices
+        send(b"q")
+    # Reopen the directory after the owner restarts. Follow the remaining
+    # question to the original pane and return without answering it.
+    with terminal("servers", "--waiting") as send:
+        send(None, "Enter Review", "Expand checkout" if other == "west" else "Shift gateway")
+        send(b"\r", "Review queue", "Do you want to proceed?")
+        send(b"o", "Zoom")
+        send(b"\x02d", "servers", "Enter Review")
+        send(b"q")
+    assert list(root.glob("*.choice")) == choices
+    print("Reconnect, direct review, stale cancellation and reattach after restart passed")
+
 if "--aws" in sys.argv:
     with lab(binary, cloud=True) as (root, env, cli):
         with terminal("-L", "west", "attach", "receipts") as send:
@@ -98,7 +146,16 @@ if "--aws" in sys.argv:
             send(b"1", "Send 1")
             assert not (root/"fixed.json").exists()
             send(b"\r", "nothing needs you")
-            send(b"\x1b", "Verified", "1042.json")
+            send(b"\x1b", "Verified")
+            # A diff can reuse the first digit of an old delivery ID and
+            # send only "042.json". Inspect the complete pane for all keys.
+            for _ in range(100):
+                receipts = cli("-L", "west", "read-pane", "receipts:1.2")
+                if all(key in receipts for key in (b"1041.json", b"1042.json", b"1043.json")):
+                    break
+                time.sleep(.05)
+            else:
+                raise AssertionError(receipts[-800:])
             send(b"\x02d")
         with terminal("servers", "--waiting") as send:
             send(None, "Replay the batch")

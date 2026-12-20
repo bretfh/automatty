@@ -119,38 +119,39 @@ name is, and says so by not saying it is the other kind."
         :when here
           :collect (list name path (not (member :one-server here)))))
 
+(defun wire-request (wire forms done patience)
+  "One exchange on a connected wire. Do not reuse it after a timeout."
+  (let ((received nil))
+    (dolist (form forms) (wire-send wire form))
+    (loop with deadline = (+ (get-internal-real-time) (* 10 internal-time-units-per-second))
+          until (wire-flush wire)
+          do (when (or (not (wire-open wire)) (> (get-internal-real-time) deadline))
+               (return-from wire-request nil))
+             (sb-unix:unix-simple-poll (wire-fd wire) :output 100))
+    (loop with deadline = (+ (get-internal-real-time) (* patience internal-time-units-per-second))
+          until (> (get-internal-real-time) deadline)
+          do (when (pty:pty-wait (wire-fd wire) 100)
+               (unless (wire-receive wire) (return))
+               (loop for form = (wire-read-message wire)
+                     while form
+                     do (push form received)
+                        (when (funcall done form)
+                          (return-from wire-request (nreverse received))))))
+    (nreverse received)))
+
+(defun call-with-wire (path function)
+  (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream))
+        (wire nil))
+    (unwind-protect
+         (progn
+           (sb-bsd-sockets:socket-connect socket path)
+           (setf wire (make-wire (sb-bsd-sockets:socket-file-descriptor socket) socket))
+           (funcall function wire))
+      (if wire (wire-close wire) (sb-bsd-sockets:socket-close socket)))))
+
 (defun request (path forms &key (patience 3) (done (constantly t)))
-  "Say FORMS to the server at PATH and gather what it says back until DONE
-likes a form or PATIENCE seconds pass. What was said is all sent before the
-patience starts: a long prompt is more than a socket takes in one write, and
-cutting it off halfway would leave the server holding half a message."
-  (handler-case
-      (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream)))
-        (sb-bsd-sockets:socket-connect socket path)
-        (let ((wire (make-wire (sb-bsd-sockets:socket-file-descriptor socket) socket))
-              (handle-message nil))
-          (unwind-protect
-               (progn
-                 (dolist (form forms) (wire-send wire form))
-                 (let ((sending (+ (get-internal-real-time)
-                                   (* 10 internal-time-units-per-second))))
-                   (loop :until (or (wire-flush wire)
-                                    (not (wire-open wire))
-                                    (> (get-internal-real-time) sending))
-                         :do (sb-unix:unix-simple-poll (wire-fd wire) :output 100)))
-                 (let ((deadline (+ (get-internal-real-time)
-                                    (* patience internal-time-units-per-second))))
-                   (loop
-                     (when (> (get-internal-real-time) deadline) (return))
-                     (when (pty:pty-wait (wire-fd wire) 100)
-                       (unless (wire-receive wire) (return))
-                       (loop for form = (wire-read-message wire)
-                             while form
-                             do (push form handle-message)
-                                (when (funcall done form)
-                                  (return-from request (nreverse handle-message))))))))
-            (wire-close wire))
-          (nreverse handle-message)))
+  "Gather replies on a dedicated connection until DONE or a timeout."
+  (handler-case (call-with-wire path (lambda (wire) (wire-request wire forms done patience)))
     (error () nil)))
 
 (defun server-agent-rows ()

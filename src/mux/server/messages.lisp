@@ -95,23 +95,26 @@ here handles, or one that needs a session the watcher has not joined."
   (send-message watcher (list :these (session-list server watcher))))
 
 (define-message-handler :restart (&optional successor)
-  ;; everybody attached is told it is a restart, so they wait for the
-  ;; server to be back rather than taking it for gone
-  ;; a server that is a program starts its successor itself on the way
-  ;; out, so whoever asked can go away, or be interrupted, without the
-  ;; server being lost between the old one and the new; one loaded into
-  ;; a lisp cannot, and the asker starts it. The successor is the atty
-  ;; that asked when it says which it is: under guix or nix this
-  ;; program's own path is the old store item, and what is on PATH is
-  ;; the new one
-  (let ((asked successor))
-    (setf (server-successor server)
-          (or (and (executable-p asked) asked) (executable-path))))
-  (dolist (session (server-sessions server))
-    (dolist (w (session-watchers session))
-      (send-message w (list :bye :restarting (server-successor server)))))
-  (send-message watcher (list :restarting (server-successor server)))
-  (setf (server-running server) nil))
+  (if (not (checkpoint-ready-p server))
+      (send-message watcher '(:save-failed))
+      (progn
+        ;; everybody attached is told it is a restart, so they wait for the
+        ;; server to be back rather than taking it for gone
+        ;; a server that is a program starts its successor itself on the way
+        ;; out, so whoever asked can go away, or be interrupted, without the
+        ;; server being lost between the old one and the new; one loaded into
+        ;; a lisp cannot, and the asker starts it. The successor is the atty
+        ;; that asked when it says which it is: under guix or nix this
+        ;; program's own path is the old store item, and what is on PATH is
+        ;; the new one
+        (let ((asked successor))
+          (setf (server-successor server)
+                (or (and (executable-p asked) asked) (executable-path))))
+        (dolist (session (server-sessions server))
+          (dolist (w (session-watchers session))
+            (send-message w (list :bye :restarting (server-successor server)))))
+        (send-message watcher (list :restarting (server-successor server)))
+        (setf (server-running server) nil))))
 
 (define-message-handler :knock ()
   ;; An attached client can reconnect as soon as it receives :bye. Do
@@ -141,8 +144,13 @@ here handles, or one that needs a session the watcher has not joined."
                           (and (eq said t) (agent:agent-reader (pane-agent pane))
                                (agent:agent-turn (pane-agent pane))))))))
 
-(define-message-handler :agent-act (name id action &optional argument)
-  (act-on-pane server watcher name id action argument))
+(define-message-handler :agent-act (name id action &optional argument expected)
+  ;; A v0.1.8 client silently drops --question. It is impossible to tell
+  ;; that request apart from an intentional immediate action here.
+  (if (and (member action '(:approve :approve-always :deny :choose))
+           (not (and (stringp expected) (plusp (length expected)))))
+      (send-message watcher (list :agent-acted name id action :stale))
+      (act-on-pane server watcher name id action argument expected)))
 
 (defun activate-readers (server readers)
   (setf (server-previous-readers server) (list agent:*readers*)
@@ -173,8 +181,22 @@ here handles, or one that needs a session the watcher has not joined."
       (setf (server-previous-readers server) nil))
     (send-message watcher (list :readers-restored (and previous t)))))
 
+(define-message-handler :review-answer (generation name id question n)
+  ;; This is a one-shot request from the directory. Never fall back to
+  ;; typing a number into an unknown program or a replacement daemon.
+  (let ((pane (find-pane server name id)))
+    (if (and pane (equal generation (server-generation server))
+             (stringp question) (plusp (length question)) (integerp n)
+             (agent:agent-reader (pane-agent pane)))
+        (answer-pane server watcher name id n nil question)
+        (send-message watcher (list :answered name id n :stale)))))
+
+(define-message-handler :agent-events (generation after)
+  (when (and (or (null generation) (stringp generation)) (integerp after) (>= after 0))
+    (send-message watcher (list :agent-events (event-page server generation after)))))
+
 (define-message-handler :panes ()
-  (send-message watcher (list :panes (pane-rows server (now-ms)))))
+  (send-message watcher (list :panes (pane-rows server (now-ms)) :guarded-actions *version*)))
 
 (defun pane-by-address (server address)
   "Resolve a caller by server-local :id or legacy position, returning pane and session."
@@ -235,7 +257,9 @@ here handles, or one that needs a session the watcher has not joined."
   (drop-watcher server watcher))
 
 (define-message-handler :stop ()
-  (setf (server-running server) nil))
+  (if (checkpoint-ready-p server)
+      (setf (server-running server) nil)
+      (send-message watcher '(:save-failed))))
 
 (define-message-handler (:keys :session) (text)
   (handle-input watcher text))

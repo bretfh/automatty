@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import signal
 import shlex
 import socket
 import struct
@@ -105,12 +106,54 @@ def test(binary, peer_binary, root, *, real_ssh=False):
             see(b"Attach")
             os.write(fd, b"\r")
             see(b"CHOSEN")
+            if not real_ssh:
+                termios.tcsetwinsize(slave, (30, 170))
+                os.kill(proc.pid, signal.SIGWINCH)
+                see(b"Servers", b"away", b"local", b"twins")
+                termios.tcsetwinsize(slave, (22, 96))
+                os.kill(proc.pid, signal.SIGWINCH)
+                see(b"CHOSEN")
             os.write(fd, b"\x02d")
             see(b"servers", b"local", b"second", b"Attach")
+            os.write(fd, b"/second")
+            see(b"/second", b"away")
+            os.write(fd, b"\r")
+            see(b"lter")  # "Fi" can be shared with the Find prompt.
+            os.write(fd, b"\033")
+            see(b"local", b"stalled")
             os.write(fd, b"\033[<0;6;3M\033[<0;6;3m")
             see(b"LOCAL")
             os.write(fd, b"\x02d")
             see(b"servers")
+            if real_ssh:
+                # Stage on a forwarded socket, drop that connection and
+                # explicitly choose again after a fresh SSH authentication.
+                dialog = shlex.join([sys.executable, str(Path(__file__).with_name("agents.py").resolve()), "dialog"])
+                run(peer, "agent", "spawn", "ask", "--", "exec " + dialog)
+                os.write(fd, b"w")
+                see(b"Do you want to proceed?", b"Stage")
+                os.write(fd, b"1")
+                see(b"Staged on away", b"Enter Send 1")
+                os.write(fd, b"d")
+                see(b"Staged answer cleared")
+                os.write(fd, b"w")
+                see(b"paused")
+                os.write(fd, b"jjd")
+                see(b"Attach")
+                os.write(fd, b"w")
+                see(b"Do you want to proceed?", b"Stage")
+                assert (peer/"answers").read_bytes() == b""
+                # Last choice directly above the footer. Click Send separately.
+                os.write(fd, b"\033[<0;6;21M\033[<0;6;21m")
+                see(b"Enter Send 2")
+                os.write(fd, b"\033[<0;6;22M\033[<0;6;22m")
+                see(b"Answer sent")
+                for _ in range(100):
+                    if (peer/"answers").read_bytes():
+                        break
+                    time.sleep(.02)
+                assert (peer/"answers").read_bytes() == b"2"
+                print("SSH disconnect cleared the choice. Mouse review sent one answer after reconnect.")
             os.write(fd, b"q")
             assert proc.wait(5) == 0
         assert termios.tcgetattr(slave) == initial

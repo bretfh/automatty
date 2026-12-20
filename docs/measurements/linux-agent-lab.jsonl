@@ -1,0 +1,7 @@
+{"case": "qwen-text", "states": [["working", 0.144], ["unknown", 0.286], ["idle", 1.132], ["working", 1.843], ["idle", 3.099]], "version": "0.14.5", "submit_to_working_ms": 150, "visible_to_state_ms": 0}
+{"case": "cursor-text", "states": [["working", 0.144], ["unknown", 0.286], ["blocked", 0.713]], "version": null, "submit_to_working_ms": null, "visible_to_state_ms": null}
+{"case": "opencode-text", "states": [["working", 0.145], ["unknown", 0.286], ["idle", 2.116], ["working", 2.96], ["idle", 4.924]], "version": "1.19.6", "submit_to_working_ms": 285, "visible_to_state_ms": 0}
+{"case": "qwen-permission", "states": [["working", 0.14], ["unknown", 0.279], ["idle", 1.115], ["working", 1.826], ["blocked", 4.22]], "version": "0.14.5", "submit_to_working_ms": 151, "visible_to_state_ms": 0}
+{"case": "opencode-permission", "states": [["working", 0.144], ["unknown", 0.285], ["idle", 1.85], ["working", 2.85], ["blocked", 4.838]], "version": "1.19.6", "submit_to_working_ms": 439, "visible_to_state_ms": 0}
+{"case": "gemini-text", "states": [["working", 0.145], ["unknown", 0.286], ["blocked", 1.272], ["idle", 2.702], ["working", 3.416], ["idle", 20.366]], "version": "0.74.1", "submit_to_working_ms": 152, "visible_to_state_ms": 0}
+{"case": "gemini-permission", "states": [["working", 0.145], ["unknown", 0.286], ["blocked", 1.139], ["idle", 2.587], ["working", 3.3], ["blocked", 16.327]], "version": "0.74.1", "submit_to_working_ms": 152, "visible_to_state_ms": 0}

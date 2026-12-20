@@ -6,6 +6,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -92,6 +96,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         16,
@@ -107,6 +117,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -200,6 +214,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -286,6 +304,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         16,
@@ -301,6 +325,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -394,6 +422,10 @@
       88
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -480,6 +512,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         19,
@@ -495,6 +533,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -588,6 +630,10 @@
       71
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -674,6 +720,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         12,
@@ -689,6 +741,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -782,6 +838,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -868,6 +928,13 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
+    "initial_focus": "1b5b49",
     "resize": [
       [
         16,
@@ -883,6 +950,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -976,6 +1047,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1062,6 +1137,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         16,
@@ -1077,6 +1158,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1170,6 +1255,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1256,6 +1345,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         16,
@@ -1271,6 +1366,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1364,6 +1463,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1450,6 +1553,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         16,
@@ -1465,6 +1574,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1558,6 +1671,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1644,6 +1761,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         16,
@@ -1659,6 +1782,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1752,6 +1879,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1838,6 +1969,13 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
+    "initial_focus": "1b5b49",
     "resize": [
       [
         16,
@@ -1853,6 +1991,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -1946,6 +2088,10 @@
       213
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2032,6 +2178,13 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
+    "initial_focus": "1b5b4f",
     "resize": [
       [
         35,
@@ -2047,6 +2200,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2140,6 +2297,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2226,6 +2387,13 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
+    "initial_focus": "1b5b49",
     "resize": [
       [
         16,
@@ -2241,6 +2409,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2334,6 +2506,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2420,6 +2596,13 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
+    "initial_focus": "1b5b49",
     "resize": [
       [
         16,
@@ -2435,6 +2618,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2528,6 +2715,10 @@
       80
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2614,6 +2805,13 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
+    "initial_focus": "1b5b49",
     "resize": [
       [
         16,
@@ -2629,6 +2827,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2722,6 +2924,10 @@
       110
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2808,6 +3014,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         20,
@@ -2823,6 +3035,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -2916,6 +3132,10 @@
       58
     ],
     "native": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4
@@ -3002,6 +3222,12 @@
       3
     ],
     "cursor_restored": true,
+    "input": {
+      "focus": "1b5b4f1b5b49",
+      "modified_arrow": "1b5b313b3543",
+      "composed_paste": "1b5b3230307ec3a92065cc8120e4b8ad1b5b3230317e",
+      "literal_paste": "1b5b3230307e6102641b5b3c303b343b324d621b5b3230317e"
+    },
     "resize": [
       [
         8,
@@ -3017,6 +3243,10 @@
       ]
     ],
     "nested": {
+      "osc8_text": [
+        4,
+        5
+      ],
       "absolute": [
         3,
         4

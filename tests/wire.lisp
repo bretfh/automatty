@@ -58,6 +58,18 @@
                             (string (char bytes (1- (length bytes)))))
       (is (equal '(:cursor 3 4 t :block) (taken reader))))))
 
+(test growing-a-partly-read-frame-keeps-the-prefix
+  (with-wires (sender reader)
+    (let* ((payload (make-string 9200 :initial-element #\x))
+           (bytes (message-bytes (list :keys payload))))
+      (loop for start from 0 below (length bytes) by 3000
+            for end = (min (+ start 3000) (length bytes))
+            do (pty:pty-write-string (mux:wire-fd sender) (subseq bytes start end))
+               (mux:wire-receive reader)
+               (if (< end (length bytes))
+                   (is (null (mux:wire-read-message reader)))
+                   (is (equal (list :keys payload) (mux:wire-read-message reader))))))))
+
 (test a-message-may-not-evaluate-anything
   (with-wires (sender reader)
     (pty:pty-write-string (mux:wire-fd sender)
@@ -138,10 +150,14 @@
       (is (null (package-name had)) "a closed wire's package was kept"))))
 
 (test a-message-that-arrives-with-the-end-is-still-read
-  ;; exactly what one read takes, so the read after it is the end
+  ;; An exact read followed by EOF. A nonblocking pipe need not accept
+  ;; a full 64 KiB in one write. Use one 4 KiB read (four digits, LF,
+  ;; two quotes and the payload). The growth test covers larger frames.
   (with-wires (sender reader)
-    (let ((said (make-string (- mux::+read-chunk-size+ 8) :initial-element #\a)))
+    (let* ((mux::+read-chunk-size+ 4096)
+           (said (make-string (- mux::+read-chunk-size+ 7) :initial-element #\a)))
       (mux:wire-send sender said)
+      (is (= mux::+read-chunk-size+ (mux::wire-pending sender)))
       (is-true (mux:wire-flush sender))
       (mux:wire-close sender)
       (is-true (mux:wire-receive reader) "what came with the end was thrown away")
@@ -163,3 +179,25 @@
       (is (search "(:VISIT \"g1\")"
                   (sb-ext:octets-to-string (mux::wire-in reader) :end (mux::wire-have reader))))
       (is (equal (list :visit value) (mux:wire-read-message reader))))))
+
+(test a-change-to-only-a-combining-mark-crosses-the-wire
+  (let* ((pane (term:make-term :width 12 :height 2))
+         (shadow (tty:make-screen :width 12 :height 2))
+         (there (tty:make-screen :width 12 :height 2))
+         (host (host there))
+         (screen nil))
+    (dolist (text '("é👩‍💻" "ë👩‍💻" "e👩‍💻" "e👩"))
+      (say pane (csi "H") text)
+      (setf screen (tty:snapshot-screen pane screen))
+      (multiple-value-bind (said faces)
+          (mux:encode-runs screen (tty:screen-diff shadow screen))
+        (is-true said)
+        (let ((runs (mux:decode-runs-into-screen there said faces)))
+          (say host (with-output-to-string (s) (tty:encode-frame there runs s)))))
+      (is (equal text (string-right-trim " " (term:row-text (term:term-grid-row host 0)))))
+      (is (null (tty:screen-diff shadow screen))))))
+
+(test a-cell-suffix-cannot-inject-control-bytes
+  (let ((row (term:make-row 5)))
+    (signals error (term:restore-tails row (list (cons 0 (esc "[2J"))) 0 5))
+    (signals error (term:restore-tails row '((3 . "́")) 0 3))))

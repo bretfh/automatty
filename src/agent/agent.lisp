@@ -6,10 +6,8 @@
 (defparameter +turn-patience+ 60000)
 (defparameter +still+ 2000)
 (defparameter +trace-length+ 4000)
-(defparameter +unrecognized-kept+ 50)
 (defparameter +history-length+ 512)
 
-(defvar *unrecognized-written* (list 0))
 
 (defclass agent ()
   ((reader :initform nil :accessor agent-reader)
@@ -32,7 +30,6 @@
    (moved :initform nil :accessor agent-moved)
    (heard :initform nil :accessor agent-heard)
    (prompted :initform nil :accessor agent-prompted-at)
-   (kept :initform nil :accessor agent-kept)
    (events :initform nil :accessor agent-events)
    (trace :initform nil :accessor agent-trace)
    (traced :initform 0 :accessor agent-traced)
@@ -59,6 +56,7 @@
               (agent-question agent) nil
               (agent-answered agent) nil
               (agent-observation agent) nil
+              (agent-lines agent) nil
               (agent-looked agent) nil
               (agent-state agent) :unknown
               (agent-reason agent) nil
@@ -121,30 +119,6 @@
     (setf (agent-trace agent) (subseq (agent-trace agent) 0 (floor +trace-length+ 2))
           (agent-traced agent) (floor +trace-length+ 2))))
 
-(defun unrecognized-dir ()
-  (let ((state (uiop:getenv "XDG_STATE_HOME")))
-    (uiop:ensure-directory-pathname
-     (format nil "~A/atty/unrecognized/"
-             (string-right-trim "/" (if (and state (plusp (length state)))
-                                        state
-                                        (format nil "~A.local/state"
-                                                (namestring (user-homedir-pathname)))))))))
-
-(defun keep-unrecognized (agent term)
-  (let ((hash (sxhash (term:term-dump-to-string term))))
-    (unless (or (member hash (agent-kept agent))
-                (>= (car *unrecognized-written*) +unrecognized-kept+))
-      (push hash (agent-kept agent))
-      (when (< (sb-ext:atomic-incf (car *unrecognized-written*)) +unrecognized-kept+)
-        (ignore-errors
-         (let ((path (merge-pathnames (format nil "~A-~A-~36R.sexp" (agent-kind agent)
-                                              (or (agent-version agent) "unknown") hash)
-                                      (unrecognized-dir))))
-           (ensure-directories-exist path)
-           (with-open-file (out path :direction :output :if-exists :supersede
-                                     :external-format :utf-8)
-             (write-snapshot (snapshot term) out))))))))
-
 (defun held-by-prompt (agent state now)
   (let ((asked (agent-prompted-at agent)))
     (cond ((null asked) state)
@@ -168,7 +142,6 @@
       ((agent-heard agent)
        (values (agent-heard agent) (list :signalled (agent-heard agent)) :heard))
       ((>= (- now (agent-still-since agent)) +still+)
-       (keep-unrecognized agent term)
        (values (held-by-prompt agent :unknown now)
                (list :unrecognized :program (agent-kind agent) :version (agent-version agent))
                :unrecognized))
@@ -224,7 +197,8 @@
 (defun agent-look (agent term now moved)
   (setf (agent-moved agent) moved)
   (when (or moved (null (agent-lines agent)))
-    (setf (agent-lines agent) (screen-lines term)))
+    (setf (agent-lines agent)
+          (screen-lines term :text (agent-reader agent) :previous (agent-lines agent))))
   (when moved
     (setf (agent-heard agent) nil
           (agent-still-since agent) now))
@@ -274,7 +248,7 @@
         (values (if (agent-moved agent) :busy :quiet) nil))))
 
 (defun screen-blocked-p (term)
-  (let ((lines (screen-lines term)))
+  (let ((lines (screen-lines term :text t)))
     (loop :for reader :in *readers*
           :thereis (eq :blocked (getf (observe reader term lines) :means)))))
 
@@ -291,7 +265,9 @@
                                        :until (starts line "Tip:")
                                        :collect line))))
       (list :subject (or (first before) question)
-            :detail (rest before)
+            :detail (or (getf seen :context) (rest before))
+            ;; Generic file prompts identify a path but not the proposed change.
+            :inspect-pane (and (eq (getf seen :screen) :edit) (null (getf seen :context)))
             :question question
             :options (loop :for option :in (getf seen :options)
                            :for n :from 1
@@ -304,7 +280,7 @@
        (asks-of (agent-reason agent))))
 
 (defun agent-doing (agent term)
-  (let* ((lines (if term (screen-lines term) (agent-lines agent)))
+  (let* ((lines (if term (screen-lines term :text t) (agent-lines agent)))
          (spinning (spinner lines))
          (reader (agent-reader agent)))
     (cond (spinning (getf spinning :label))

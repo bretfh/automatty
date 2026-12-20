@@ -162,3 +162,31 @@
     (is (equal "Xzz" (row term 1))
         "the character was inserted into the row it wrapped off: ~S"
         (row term 1))))
+
+(test glyphs-survive-separate-writes-and-a-pending-wrap
+  (let* ((term (term:make-term :width 6 :height 2))
+         (text "é👩🏽‍💻🏳️‍🌈á"))
+    (loop for ch across text do (say term (string ch)))
+    (is (equal text (term:row-text (term:term-grid-row term 0))))
+    (is (equal '(5 0) (cursor term)))
+    (say term "!")
+    (is (equal '(1 1) (cursor term)))
+    (term:term-resize term 9 2)
+    (is (equal text (string-right-trim " " (term:row-text (term:term-grid-row term 0)))))
+    (say term (format nil "~C~C" #\Return #\Newline))
+    (is (equal text (string-right-trim " " (term:row-text (term:term-scrollback-row term 0)))))))
+
+(test overwrite-move-and-erase-clear-the-right-marks
+  (let* ((term (term:make-term :width 5 :height 2))
+         (row (term:term-grid-row term 0)))
+    (say term "aéö")
+    (term:move-span row 1 2 2)
+    (is (equal "aééö " (term:row-text row)))
+    (term:blank-span row 1 3)
+    (is (equal "a  ö " (term:row-text row)))
+    (say term "o")
+    (is (equal "a  o " (term:row-text row)))
+    (say term (make-string 1000 :initial-element (code-char #x301)))
+    (is (= 32 (length (term:row-tail row 3))))
+    (term:clear-row row)
+    (is (null (term:row-tails row)))))

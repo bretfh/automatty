@@ -46,7 +46,7 @@ server start, since a new server can reuse an id.
 | =known= | A reader exists or the program has supplied a signal at some point |
 | =version= and =verified= | Detected program version, when available, and whether an exact reader version matched |
 | =turn= | The agent turn counter on this pane |
-| =asks= | The question, detail and numbered options when recognized |
+| =asks= | The question, details and numbered options. =chosen= is the highlighted option, counting from one, when visible. |
 | =driven_by= and =queued= | Last controlling pane and pending work, when available |
 
 Review the question and the proposed effect before answering. A recognized
@@ -87,13 +87,29 @@ approval panes run scripted programs. From Desk use the Servers menu or
 =C-b S=. This detaches the client into the directory. Programs in the
 original session continue running.
 
+Press =/= to search server names, versions, sessions, panes and requests.
+Return applies the filter and Escape clears it. With multiple servers,
+opening a pane from the directory at 152 columns by 12 rows or larger
+keeps a read-only list of servers and panes on the right. The client
+draws it locally. Narrow the terminal to give that space back to the pane.
+
 =atty servers --waiting= or =w= in the directory collects blocked panes
 from fresh snapshots across endpoints, ordered by waiting time. Check
-the online count for missing servers. Open a row to review on its owner.
-The directory only previews options. With Desk on the target, the server
-opens live Review for a still-blocked target. Other panes open directly.
-A question can change between polling and attaching. Check the live
-question before confirming. Use matching v0.1.8 builds for this feature.
+the online count for missing servers. Press Return to open the selected
+pane on its server. With Desk enabled, a waiting question opens in Review.
+Detach to return to the directory. If an SSH connection drops while
+attached, the directory names the disconnected host and keeps the
+same pane selected when available. It retries the connection. Once the
+server is online, check the selection and press Return to reattach.
+
+With the v0.1.9 client and server, a request whose details and choices
+fit in the directory can be answered there. Click a choice or press its
+number. Check the server name, then press Return or click Send. Escape
+cancels the choice. A stale snapshot, changed question or restarted
+owner invalidates the selection. The owner checks the question again
+before writing to the terminal. If the reply is lost, check the pane
+before trying again. The client never retries an answer automatically.
+For a longer request or an older server, open the pane.
 
 =atty servers= discovers local sockets and accepts repeated =--ssh= and
 =--socket= options. Give each endpoint a unique label. Use a trusted SSH
@@ -130,12 +146,80 @@ them on entry. A file contains one list of declarations. The client reads it as 
 - The directory uses private client-owned forwarding paths. Other CLI
   processes do not discover those forwards in =--all-servers=.
 
+** Follow one server’s agents (v0.1.9 development)
+
+Use =atty -L lab agent events --follow= to watch agent state, turn and
+question changes. Each line is a JSON page. The first page includes
+the available history. Later pages arrive when something changes.
+Save the =cursor= after handling each page. To pick up after a
+disconnect, run =atty -L lab agent events --after "$cursor" --follow=.
+Omit =--follow= for one page.
+
+Each daemon keeps the latest 512 observations in memory. A page contains
+=generation=, =cursor=, =events= and =gap=. A null gap means the cursor
+is usable. A gap of =restart=, =expired= or =ahead= means the server
+changed, the history rolled over or the cursor is beyond the last event.
+In those cases the page returns the available history. Refresh your
+inventory with =atty -L lab agent list --json= before taking action.
+
+Events identify the session and pane, sequence number, agent kind,
+state, turn, question ID and origin. They omit prompt text. Fetch the
+current question before answering. Several screen changes can happen
+between observations.
+
+The inventory’s =origin= is =new= for a fresh pane, =live-handoff= for
+a running terminal inherited from the previous daemon and =disk= for a
+recreated pane. On disk recovery, =restore_action= tells you whether
+Automatty opened a shell, staged a command, relaunched it or requested
+a resume (=shell=, =staged=, =relaunch=, =resume= or =resume-session=).
+A resume request can still fail inside the CLI. Check the pane to see
+which conversation opened.
+
+On Linux, when a bare =codex= has one open rollout under its sessions
+directory, Automatty can resume that exact conversation. For an explicit
+policy use =:resume-commands '(("codex" . "codex resume {session}"))=.
+When the ID cannot be proved, this policy leaves the original command
+at the prompt for inspection. A custom =--last= policy can select a
+different thread in a shared project.
+
+*** Observe from Python
+
+=atty -L lab agent list --json --stream= returns one JSON array per
+empty line on standard input. It only reads inventory from one server.
+A broken connection ends the stream. Reopen it and check the generation.
+The [[file:../examples/inventory.py][Python example]] uses a deadline, accepts a cancellation event and closes
+the connection after interruption. Give each caller its own connection.
+
+#+begin_src sh
+python3 examples/inventory.py lab --history first.jsonl
+python3 examples/inventory.py lab --history next.jsonl --after "$cursor"
+#+end_src
+
+Pass the cursor printed by the first call to the second. Each call
+creates a private file with one event page. Check =gap= and keep the
+files only as long as needed. Session names and pane metadata can be
+sensitive. The example sends no input to panes. Access to the server
+socket itself grants control of the server.
+
+*** Capture a screen for diagnosis
+
+Unrecognized screens no longer create diagnostic files. To share layout
+and color information, run =atty agent snapshot tests debug.sexp --redact=.
+The redacted export omits the title and replaces visible text with dots.
+Omitting =--redact= includes the screen text. Omit the filename to print
+to stdout. A named file must be new and is written with mode 0600.
+Normal pane saves can still contain scrollback. Old diagnostics and
+exports remain until you remove them.
+
 ** Answer the question you reviewed
 
 Read =agent list --blocked --json=. Show the person deciding the subject,
 details and available options. Keep the server, generation, pane ID and
 =question_id= from that same row. For an approved choice, pass the
-original question ID back with the pane ID.
+original question ID back with the pane ID. If =asks.inspect_pane= is
+true, the reader identified an edit prompt without the change itself.
+Inspect the pane before deciding. Desk and Servers require you to open it.
+Direct CLI commands still allow a decision after that inspection.
 
 #+begin_src sh
 atty -L "$server" agent answer ":$pane_id" "$choice" --question "$question_id"
@@ -147,6 +231,21 @@ before making another decision. A successful write means the pane
 accepted input. Check the following turn for the program's response.
 An omitted =--question= retains the immediate CLI behavior and cannot
 guard a decision taken from an older snapshot.
+
+On the development build you can also use a named action with the ID.
+For example, to decline a command and wait for the screen to change, run
+
+#+begin_src sh
+atty -L "$server" agent act ":$pane_id" deny --question "$question_id"
+#+end_src
+
+The same guard works with =approve=, =approve-always= and =choose N=.
+A stale or claimed ID returns 3. An action the reader cannot offer
+returns 2. If the screen transition times out, inspect the pane before
+retrying. A write may already have reached the program. Use an updated
+client and server together. v0.1.9 rejects named decisions across a
+v0.1.8 boundary in either direction. A v0.1.8 client can silently drop
+the guard when talking to a v0.1.8 daemon. Use =agent answer= there.
 
 The pane owner serializes the check and write. The ID follows a dialog
 across a highlight move. Observing it disappear and return creates
@@ -213,6 +312,23 @@ a fresh start.
 
 ** Reader coverage
 
+Codex 0.177.1 has recordings for the idle prompt, working indicator and
+command menu. The v0.1.9 reader also recognizes the file edit menu.
+In =agent list --blocked --json=, =asks.detail= includes the command
+or the destination and visible change excerpt. Expand folded changes
+in Codex before deciding if you need to see the whole patch. The reader
+can only check text on screen.
+
+The reader looks for the Action Required title, a hidden cursor,
+a complete question, recognized numbered choices, a selection and
+the confirmation hint. A command needs a visible command line. An edit
+needs a destination and a visible change for each file. For multi-file
+edits, check the full patch in Codex before approving. Moving the highlight keeps
+the question ID. Changing the visible diff invalidates it. See
+=agent observe= for the current selection. If the menu is clipped,
+the title is customized or the wording differs, open the pane to check.
+See the [[file:verification.org][recordings and live test]] for the exact coverage.
+
 Qwen Code 0.14.5 was captured in an isolated home at 100 × 35. Its corpus
 joins two launches with a terminal reset. The first shows the sign-in
 picker. The second shows an idle prompt and a locally disconnected
@@ -225,7 +341,12 @@ or script path. This distinguishes =/qwen-code/cli.js= from other Node
 entry points named =cli.js=. On Linux an identical Node parent and direct
 child count as one launch. Pipeline peers remain distinct.
 
-Gemini CLI and OpenCode have provisional rules tested on hand-written
-lines. Gemini recognizes a cancel hint and an empty input prompt. OpenCode
-recognizes an interrupt hint. Neither has a versioned recording or an
-approval mapping. Check the live pane before relying on these observations.
+Gemini CLI 0.74.1 and OpenCode 1.19.6 were recorded in separate homes
+in a network-isolated Guix container at 100 × 35. The Gemini recording
+covers the folder trust prompt. The OpenCode recording covers the idle
+“Ask anything” screen. The [[file:verification.org][live reader test]] follows these CLIs and Qwen
+through a successful reply and a shell permission request. Their footer
+rules identify a wait without offering a decision. Open the pane to
+inspect and answer. Cursor Agent 2026.12.15-99da7c2 has a sign-in
+recording. Its other rules come from the September reader and have
+not been verified in an authenticated December session.

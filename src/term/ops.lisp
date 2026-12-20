@@ -238,11 +238,15 @@ nothing more."
                          (or plain (not (typep (line-chars reuse) 'simple-base-string)))
                          (>= (length (line-runs reuse)) n))
                     reuse
-                    (%make-line w
-                                (if plain
-                                    (make-string w :element-type 'base-char)
-                                    (make-string w))
-                                (make-array (max n 4) :element-type '(unsigned-byte 32))))))
+                    ;; Store only the significant prefix until this ring slot
+                    ;; needs to grow. Then give it room for a full row.
+                    (let ((capacity (if reuse w end)))
+                      (%make-line w
+                                  (if plain
+                                      (make-string capacity :element-type 'base-char)
+                                      (make-string capacity))
+                                  (make-array (if reuse (max n 4) n)
+                                              :element-type '(unsigned-byte 32)))))))
       (let ((chars (line-chars line))
             (from (row-chars row)))
         (declare (type (simple-array character (*)) from))
@@ -252,7 +256,8 @@ nothing more."
           ((simple-array character (*))
            (replace chars from :end1 end :end2 end))))
       (replace (line-runs line) scratch :end2 n)
-      (setf (line-width line) w
+      (setf (line-tails line) (row-tails row)
+            (line-width line) w
             (line-end line) end
             (line-count line) n)
       line)))
@@ -264,6 +269,7 @@ nothing more."
          (count (line-count line))
          (table (term-face-table term))
          (end (min (line-end line) (line-width line))))
+    (setf (row-tails row) (line-tails line))
     (replace (row-chars row) chars :end2 end)
     (dotimes (i count row)
       (let* ((run (aref runs i))
@@ -316,11 +322,29 @@ nothing more."
               (term-scrollback-size term) (- size drop))
         drop))))
 
+(defun scrollback-line (term n)
+  (let ((ring (term-scrollback term)))
+    (when (and ring (<= 0 n) (< n (term-scrollback-size term)))
+      (aref ring (mod (+ (term-scrollback-head term) n) (length ring))))))
+
 (defun term-scrollback-row (term n)
-  (let ((ring (term-scrollback term))
-        (size (term-scrollback-size term)))
-    (when (and ring (<= 0 n) (< n size))
-      (thaw-line term (aref ring (mod (+ (term-scrollback-head term) n) (length ring)))))))
+  (let ((line (scrollback-line term n)))
+    (when line (thaw-line term line))))
+
+(defun map-scrollback-spans (term n function)
+  "Call FUNCTION with the face and a copy of the text of each stored run.
+Return the original width and glyph suffixes. Missing rows return nil."
+  (let ((line (scrollback-line term n)))
+    (when line
+      (let ((runs (line-runs line))
+            (count (line-count line))
+            (table (term-face-table term)))
+        (dotimes (i count)
+          (let* ((run (aref runs i))
+                 (from (logand run #xFFFF))
+                 (to (if (< (1+ i) count) (logand (aref runs (1+ i)) #xFFFF) (line-end line))))
+            (funcall function (aref table (ash run -16)) (subseq (line-chars line) from to))))
+        (values (line-width line) (line-tails line))))))
 
 (defun term-scroll-up (term &optional (n 1) (keep t))
   "Move the scroll region up N lines.
@@ -468,6 +492,7 @@ programs send their own CR and expect LF to be nothing more than a line down."
   (let ((grid (term-grid term)))
     (dotimes (y (term-height term))
       (let ((row (svref grid y)))
+        (setf (row-tails row) nil)
         (fill (row-chars row) #\E)
         (fill (row-faces row) nil))))
   (setf (term-scroll-top term) 0
@@ -519,6 +544,7 @@ start, without touching what is on the screen or in the scrollback."
         (term-auto-margin term) t
         (term-insert-mode term) nil
         (term-keypad-mode term) nil
+        (term-focus-reporting term) nil
         (term-bracketed-paste term) nil
         (term-cursor-visible term) t
         (term-cursor-style term) :block
@@ -553,8 +579,7 @@ start, without touching what is on the screen or in the scrollback."
         (let* ((from (svref old (+ y shift)))
                (into (svref new y))
                (n (min width (row-width from))))
-          (replace (row-chars into) (row-chars from) :end1 n :end2 n)
-          (replace (row-faces into) (row-faces from) :end1 n :end2 n))))
+          (copy-span into from 0 0 n))))
     new))
 
 (defun term-resize (term width height)

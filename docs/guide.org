@@ -184,11 +184,12 @@ Press =q= to return to live input.
 Run =atty setup= in a terminal. Click the choices or use Up and Down to
 pick a row and Left and Right to change it. Try Dream, Harbor or Paper
 to see the colors change. Choose the layout, prefix, wheel speed and
-scrollbars. The wizard starts with Desk and Harbor selected. Without a config,
+scrollbars. In Config, pick Lisp or Moonli + Lisp. The wizard starts with Desk and Harbor selected. Without a config,
 Automatty still starts in Classic.
 
-Press Return to review the exact Lisp and destination, then Return again
-to create =init.lisp=. Escape goes back and =q= cancels. If the file
+Press Return to review the settings and destination, then Return again
+to create =init.lisp=. Moonli + Lisp also creates =init.moonli= with
+the same choices. Escape goes back and =q= cancels. If either target
 already exists the final action prints a snippet you can copy. Setup
 leaves the existing file and running servers alone. Start a new server
 or run =atty restart-server= when ready. For the starter settings on
@@ -196,7 +197,8 @@ standard output without opening the wizard, use =atty setup --print=.
 
 *** Writing settings in Moonli
 
-If you prefer function calls, start with =atty setup --print-moonli=.
+The wizard writes both files without installing Moonli. To preview just
+the Moonli source in your terminal, run =atty setup --print-moonli=.
 The optional [[file:../tools/moonli-init.lisp][converter]] uses SBCL and the Moonli ASDF system on the
 machine where you write the config. Run it from this checkout with
 Moonli and its dependencies available to ASDF. Use only trusted input.
@@ -276,11 +278,15 @@ one step. Click =‹ Terminal= to go straight to the live terminals.
   narrows the list. Click =keep= to retain the filter or =clear= to remove it.
 - *Review* (=C-b N=) collects waiting questions. You can also click
   =Review= on a waiting pane to start with that question.
+  On the development build, wide terminals show a clickable list beside
+  a live pane preview. Smaller terminals show one question at a time.
+  Use the arrows or wheel to move, =s= to sort and =/= to search the
+  pane path and request details. Press =r= to read recent output or
+  =o= to open the pane for direct input.
   Click an option or press its digit to select it, then click =Send=
   or press Return to confirm. Switching questions drops the selection.
-  =r= reads the pane and =o= opens it for direct input, including prompts without a
-  recognized set of options. These two steps apply to the desk queue.
-  Direct terminal input and =atty agent answer= still act immediately.
+  Direct terminal input and =atty agent answer= act immediately.
+  See [[file:agents.org][Scripting and SSH]] to review short requests across servers.
 
 ** Configuration
 
@@ -380,8 +386,12 @@ as private data.
 Automatty saves the session layout, pane names, working directories,
 screen contents, scrollback and recent input activity. By default a changed
 pane is saved after five quiet seconds or about once a minute under
-continuous output. Run =atty save= before a planned interruption. A failed
-live handoff can fall back to disk recovery.
+continuous output. The server writes one periodic checkpoint at a time
+in the background. A slow disk can delay the next checkpoint. Run
+=atty save= before a planned interruption. It waits for the background
+writer and saves every pane. If the checkpoint fails, =restart-server=
+and =stop-server= leave the live server running. A failed live handoff
+can fall back to disk recovery.
 
 On disk recovery, a divider separates the saved screen from the new shell.
 By default, full-screen programs and known resume commands run again.

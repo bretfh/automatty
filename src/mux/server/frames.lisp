@@ -118,7 +118,7 @@ the whole session, and which rule decided it was asking."
     (remove nil
             ;; dim words beside the answers, not keys of their own: the
             ;; answers are what the eye should land on
-            (list (bar-button (lambda () (read-pane (session-server session) *client* name id))
+            (list (bar-button (lambda () (show-pane-text (session-server session) *client* name id))
                               (atty/ui:label " read " :face :quiet))
                   (bar-button (lambda () (session-zoom-pane (session-server session) *client* name id))
                               (atty/ui:label (if (eq pane (view-zoomed-in session view))

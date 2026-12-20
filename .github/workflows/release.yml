@@ -6,11 +6,12 @@ name: Release
 
 on:
   push:
+    branches: ['v0.1.9-dev']  # Rehearse packaging without publishing.
     tags:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -24,15 +25,19 @@ jobs:
         with:
           fetch-depth: 0   # git describe needs the tags
       - run: make FOREIGN=1 sbcl && make -s sbcl-bin >> "$GITHUB_PATH"
-      - run: make FOREIGN=1 deps release
+      - run: make FOREIGN=1 deps release RELEASE_DIR=dist/packages
       - name: Verify the embedded tag and recorded readers
         run: |
-          ./atty version | grep -F "atty $GITHUB_REF_NAME ("
+          version=$(git describe --tags --always --dirty)
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "$version" = "$GITHUB_REF_NAME"; fi
+          ./atty version | grep -F "atty $version ("
           ./atty readers verify
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
-          path: dist/
+          path: |
+            dist/packages/*.tar.gz
+            dist/packages/*.zip
           if-no-files-found: error
 
   # the linux tarballs run on a system far older than the runner that built
@@ -58,10 +63,22 @@ jobs:
           cd dist && tar xzf atty-*-linux-${{ matrix.arch }}.tar.gz
           docker run --rm -v "$PWD:/x" centos:7 /x/atty version
 
+      - name: Check upgrade and rollback against published v0.1.8
+        if: matrix.arch == 'x86_64'
+        run: |
+          mkdir previous
+          curl -fsSL --retry 3 https://github.com/bretfh/automatty/releases/download/v0.1.8/atty-v0.1.8-linux-x86_64.tar.gz -o previous/release.tar.gz
+          echo 'f6f9a9fff7dd3b4d6ec9ef54e2a09e602514ab818809b6505bdd95d433dd61b2  previous/release.tar.gz' | sha256sum -c -
+          tar xzf previous/release.tar.gz -C previous
+          python3 -B tests/upgrade.py previous/atty dist/atty
+
       - name: Exercise the unpacked release on Amazon Linux 2023
         run: make FOREIGN=1 test-amazon-linux ATTY_OUT=dist/atty
 
   publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     needs: [build, run-elsewhere]
     runs-on: ubuntu-latest
     steps:

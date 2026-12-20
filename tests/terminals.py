@@ -39,7 +39,12 @@ HOSTS = {
     "qterminal": ["qterminal", "-e"],
 }
 HEADLESS = {"tmux", "screen", "foot"}
+INPUT = {"focus": b"\033[O\033[I",
+         "modified_arrow": b"\033[1;5C",
+         "composed_paste": "\033[200~é e\u0301 中\033[201~".encode(),
+         "literal_paste": b"\033[200~a\002d\033[<0;4;2Mb\033[201~"}
 CASES = {
+    "osc8_text": ("\033[4;1H\033]8;;https://example.org\033\\link\033]8;;\033\\", [4, 5]),
     "absolute": ("\033[3;4H", [3, 4]),
     "relative": ("\033[4;4H\033[2A\033[3C", [2, 7]),
     "sgr": ("\033[2;1H\033[31mred\033[0m", [2, 4]),
@@ -93,7 +98,27 @@ def pane(root):
     result = probe()
     size = termios.tcgetwinsize(0)
     (root / "pane").write_text(json.dumps(result))
-    os.write(1, b"\033[2J\033[1;1HATTYBEG")
+    os.write(1, b"\033[?1004h\033[?2004h\033[2J\033[1;1HATTYBEG")
+    # Exercise client decoding in each host session with identical input bytes.
+    observed = {}
+    def read_exact(expected):
+        data = b""
+        while len(data) < len(expected) and select.select([0], [], [], 2)[0]:
+            part = os.read(0, len(expected)-len(data))
+            if not part:
+                break
+            data += part
+        return data
+
+    for key, expected in INPUT.items():
+        data = read_exact(expected)
+        # VTE and foot immediately announce the current focus when 1004
+        # is enabled. Preserve that report separately from the injected pair.
+        if key == "focus" and data in (b"\033[I\033[O", b"\033[O\033[O"):
+            (root / "initial-focus").write_text(data[:3].hex())
+            data = data[3:] + read_exact(expected[3:])
+        observed[key] = data.hex()
+    (root / "input").write_text(json.dumps(observed))
     for _ in range(100):
         if (root / "next").exists():
             break
@@ -141,6 +166,16 @@ def relay(root, binary):
                     start = cursor()
                     if not start:
                         raise TimeoutError("no host cursor report")
+                    # Delimiters may span several client reads. The payload
+                    # contains both a detach key and a mouse press.
+                    assert b"\033[?1004h" in frame and b"\033[?2004h" in frame
+                    for key, payload in INPUT.items():
+                        if key == "literal_paste":
+                            for part in (payload[:3], payload[3:-3], payload[-3:]):
+                                os.write(master, part)
+                                time.sleep(.04)
+                        else:
+                            os.write(master, payload)
                     (root / "next").touch()
                 elif start and not end and b"ATTYEND" in frame:
                     end = cursor()
@@ -173,6 +208,9 @@ def host(root, binary):
         tty.setraw(0)
         result["native"] = probe()
         result["frame"], result["cursor_restored"] = relay(root, binary)
+        result["input"] = json.loads((root / "input").read_text())
+        if (root / "initial-focus").exists():
+            result["initial_focus"] = (root / "initial-focus").read_text()
         result["resize"] = json.loads((root / "sizes").read_text())
         result["nested"] = json.loads((root / "pane").read_text())
     except Exception:
@@ -184,14 +222,15 @@ def host(root, binary):
 
 
 @contextlib.contextmanager
-def display(root, screen="1280x800x24"):
+def display(root, screen="1280x800x24", framebuffer=False):
     # A private X server. FamilyWild and an empty display number allow
     # Xvfb to pick a free number after reading this single-use cookie.
     auth = root / "Xauthority"
     fields = [b"", b"", b"MIT-MAGIC-COOKIE-1", os.urandom(16)]
     auth.write_bytes(b"\xff\xff" + b"".join(struct.pack(">H", len(f)) + f for f in fields))
     with subprocess.Popen(["Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
-                           "-screen", "0", screen], stdout=subprocess.PIPE) as xvfb:
+                           "-screen", "0", screen, *(["-fbdir", str(root)] if framebuffer else [])],
+                          stdout=subprocess.PIPE) as xvfb:
         try:
             if not select.select([xvfb.stdout], [], [], 10)[0]:
                 raise TimeoutError("Xvfb")
@@ -249,7 +288,8 @@ def run(name, root, binary, x11):
     sizes = result.get("resize", [])
     resized = (len(sizes) == 3 and sizes[0] == sizes[-1] and
                [a-b for a, b in zip(sizes[0], sizes[1])] == [2, 4])
-    result["pass"] = (resized and result.get("cursor_restored") and not result.get("error")
+    result["pass"] = (resized and result.get("input") == {k: v.hex() for k, v in INPUT.items()}
+                      and result.get("cursor_restored") and not result.get("error")
                       and not result["native_failures"] and not result["nested_failures"]
                       and result.get("frame") == [2, 3])
     return result
@@ -273,7 +313,7 @@ def main():
             print(name, "PASS" if results[name].get("pass") else "FAIL", file=sys.stderr)
     print(json.dumps(results, indent=2, ensure_ascii=False))
     passed = sum(bool(r.get("pass")) for r in results.values())
-    print(f"{passed}/{len(results)} hosts passed · {2*len(CASES)+3} checks per host", file=sys.stderr)
+    print(f"{passed}/{len(results)} hosts passed · {2*len(CASES)+3+len(INPUT)} checks per host", file=sys.stderr)
     return int(passed != len(results))
 
 

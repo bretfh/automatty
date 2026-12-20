@@ -98,22 +98,39 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                                       (+ (* 60 (if minutes (parse-integer minutes) 0))
                                          (parse-integer seconds)))))))))
 
-(defun footer (lines &key match (count 3))
-  (loop :for line :in (bottom-non-empty lines count)
-        :when (matches match line)
-          :return (list :widget :footer :line (string-trim +blank+ line))))
+(defun full-row-p (term y)
+  "Check the last cell on screen. A joined glyph may span several characters."
+  (let ((row (term:term-grid-row term y))
+        (last (1- (term:term-width term))))
+    (or (char/= #\Space (term:row-char row last))
+        (and (plusp last) (= 2 (term:char-display-width (term:row-char row (1- last))))))))
+
+(defun footer (lines &key match (count 3) progress-term)
+  (loop with bottom = (bottom-non-empty lines count)
+        for (line next) on bottom
+        for y from (- (length lines) (length bottom))
+        for found = (cond ((matches match line) line)
+                          ;; A long progress message can split even inside
+                          ;; a word. Require a full row and the entire match.
+                          ((and progress-term next (full-row-p progress-term y)
+                                (not (blank-p next)))
+                           (let ((joined (concatenate 'string line next)))
+                             (and (matches match joined) joined))))
+        when found return (list :widget :footer :line (string-trim +blank+ found))))
 
 (defun title (term &key match)
   (let ((said (term:term-title term)))
     (when (matches match said)
       (list :widget :title :text said))))
 
+;; An option can include scope after a long gap. Match actions against
+;; the whole label so an unfamiliar suffix cannot become a known choice.
 (defun numbered-options (lines)
   (let ((found nil))
     (loop :for line :in lines
           :for y :from 0
           :do (ppcre:register-groups-bind (indent marker number label)
-                  (+numbered-scanner+ (left-column line))
+                  (+numbered-scanner+ line)
                 (push (list :y y :number (parse-integer number) :marker (and marker t)
                             :label (string-trim +blank+ label) :column (length indent))
                       found)))
@@ -133,7 +150,7 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                         (declare (ignore end))
                         (and start
                              (list :y y :marker t
-                                   :label (string-trim +blank+ (left-column (subseq line (aref starts 2))))
+                                   :label (string-trim +blank+ (subseq line (aref starts 2)))
                                    :column (aref starts 2))))
         :with best := nil
         :when found
@@ -143,7 +160,7 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                            (and other (not (blank-p other))
                                 (= (indent-of other) (getf found :column))
                                 (list :y at :marker nil
-                                      :label (string-trim +blank+ (left-column other))
+                                      :label (string-trim +blank+ other)
                                       :column (getf found :column))))))
                   (loop :for at :downfrom (1- y)
                         :for other := (sibling at)
@@ -163,7 +180,7 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                          :for line := (nth y lines)
                          :while (and (> (indent-of line) (getf option :column))
                                      (not (rule-row-p line)))
-                         :collect (string-trim +blank+ (left-column line))))))
+                         :collect (string-trim +blank+ line)))))
 
 (defun border-p (line)
   (let ((said (string-trim +blank+ line)))
@@ -200,8 +217,9 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                         (1+ (getf frame :top))
                         (let ((rule (position-if #'rule-row-p lines :end first-y :from-end t)))
                           (if rule (1+ rule) 0))))
+             ;; A long run of spaces can separate a command and its arguments.
              (above (loop :for y :from start :below first-y
-                          :for line := (left-column (nth y lines))
+                          :for line := (nth y lines)
                           :unless (blank-p line) :collect (string-trim +blank+ line)))
              (question (find-if (lambda (l) (find #\? l)) above :from-end t))
              (selected (or (position-if (lambda (o) (getf o :marker)) options)
@@ -212,7 +230,7 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                             (nthcdr (1+ last-y) lines)))
              (paragraphs (let ((out nil) (now nil))
                            (loop :for y :from start :below first-y
-                                 :for line := (string-trim +blank+ (left-column (nth y lines)))
+                                 :for line := (string-trim +blank+ (nth y lines))
                                  :do (if (zerop (length line))
                                          (when now (push (nreverse now) out) (setf now nil))
                                          (push line now)))
@@ -249,3 +267,79 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                                 (string= marker s :end2 (length marker)))))
                        (above-prompt-box lines) :from-end t)))
     (and line (string-trim (append +blank+ (coerce marker 'list)) line))))
+
+(defun confirmation-labels (body options end)
+  "A label can wrap. Keep even a long scope such as an allowed command prefix."
+  (loop for (option next) on options
+        for from = (1+ (getf option :y))
+        for to = (if next (getf next :y) end)
+        for rest = (loop for line in (subseq body from to)
+                         unless (blank-p line) collect (string-trim +blank+ line))
+        collect (format nil "~{~A~^ ~}" (cons (getf option :label) rest))))
+
+(defparameter +changed-line-scanner+ (ppcre:create-scanner "^\\d+\\s+[+-]"))
+
+(defparameter +file-count-scanner+ (ppcre:create-scanner "^• Edited (\\d+) files "))
+
+(defun visible-edit-p (excerpt destinations)
+  "Require a visible change for each destination. A folded file can have
+a heading and a Show details hint without a single changed line."
+  (when excerpt
+    (let ((count nil) (files 0) (changed nil))
+      (ppcre:register-groups-bind (number) (+file-count-scanner+ (first excerpt))
+        (setf count (parse-integer number)))
+      (dolist (line excerpt)
+        (cond ((starts line "└ ")
+               (when (and (plusp files) (not changed)) (return-from visible-edit-p nil))
+               (incf files)
+               (setf changed nil))
+              ((matches +changed-line-scanner+ line) (setf changed t))))
+      (and changed (if count (= destinations count files) (and (= destinations 1) (zerop files)))))))
+
+(defun confirmation-context (above start kind)
+  "Keep the displayed operation first. Bind edit decisions to the visible
+diff as well as the destination, even when the filename stays the same."
+  (when start
+    (let* ((body (nthcdr (1+ start) above))
+           (prefix (ecase kind (:permission "$ ") (:edit "Destination: ")))
+           (at (position-if (lambda (line) (and (starts line prefix) (> (length line) (length prefix))))
+                            body))
+           (diff (and (eq kind :edit)
+                      (position-if (lambda (line) (starts line "• Added " "• Edited " "• Deleted "))
+                                   above :end start)))
+           (excerpt (and diff (subseq above diff start))))
+      (when (and at (or (eq kind :permission)
+                        (visible-edit-p excerpt (count-if (lambda (line) (starts line prefix)) body))))
+        (append (nthcdr at body) (subseq body 0 at) excerpt)))))
+
+(defun confirmation-choice (lines question footer actions kind)
+  "Read a numbered confirmation from its heading down to the last visible
+hint. Require a single selection and a known meaning for every option."
+  (let* ((end (position-if-not #'blank-p lines :from-end t))
+         (hint (and end (string-trim +blank+ (nth end lines)))))
+    (unless (matches footer hint) (return-from confirmation-choice nil))
+    (let* ((body (subseq lines 0 end))
+           (options (numbered-options body))
+           (selected (position-if (lambda (o) (getf o :marker)) options)))
+      (unless (and selected (= 1 (count-if (lambda (o) (getf o :marker)) options)))
+        (return-from confirmation-choice nil))
+      (let* ((above (loop for line in body repeat (getf (first options) :y)
+                          unless (blank-p line) collect (string-trim +blank+ line)))
+             (start (position-if (lambda (line) (matches question line)) above :from-end t))
+             (header (and start (nthcdr start above)))
+             (context (confirmation-context above start kind))
+             (labels (confirmation-labels body options end))
+             (meanings
+               (loop for label in labels
+                     collect (loop for (name kind pattern) in actions
+                                   when (and (eq kind :option) (matches pattern label))
+                                     return name))))
+        ;; Missing, duplicated, reordered or unfamiliar options require
+        ;; opening the pane. Never infer an answer from its position alone.
+        (when (and context
+                   (member meanings '((:approve :deny) (:approve :approve-always :deny))
+                           :test #'equal))
+          (list :widget :choice :question (first header)
+                :context context
+                :text (format nil "~{~A~^~%~}" (cons (first header) context))
+                :options labels :numbered t :selected selected :hint hint))))))

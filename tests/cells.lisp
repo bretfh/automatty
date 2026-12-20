@@ -130,3 +130,10 @@
 (test the-warning-face-is-one-the-theme-has
   (is-true (atty/ui:in-force :warning)
            "the bar asks for a warning face the theme does not define"))
+
+(test labels-use-the-same-glyph-widths-as-the-terminal
+  (let* ((sample "é👩🏽‍💻🏳️‍🌈漢字")
+         (screen (drawn (atty/ui:row :spacing 0 (atty/ui:label sample) (atty/ui:label "!")))))
+    (is (= 9 (cells:columns-of sample)))
+    (is (equal (concatenate 'string sample "!")
+               (string-right-trim " " (term:row-text (tty:screen-row screen 0)))))))

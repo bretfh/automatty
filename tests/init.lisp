@@ -36,6 +36,18 @@
         (signals error (mux::write-setup file "unexpected replacement"))
         (is (equal (mux::setup-code setup) (uiop:read-file-string file)))))))
 
+(test setup-offers-moonli-with-a-matching-loadable-init
+  (let* ((setup (mux::make-setup))
+         (screen (tty:make-screen :width 80 :height 24)))
+    (mux::setup-step setup '(5 t))
+    (mux::setup-step setup :enter)
+    (atty/cells:draw (mux::setup-tree setup #p"/test/init.lisp" nil 80 24)
+                     (tty:screen-grid screen) 80 24)
+    (is (search "init.moonli" (screen-text screen)))
+    (is (search "configure(" (screen-text screen)))
+    (is (search "Create both files" (screen-text screen)))
+    (is (equal (mux::setup-code setup) (mux::setup-code (mux::make-setup))))))
+
 (test setup-requires-review-and-a-complete-click
   (let* ((setup (mux::make-setup))
          (screen (tty:make-screen :width 80 :height 24))

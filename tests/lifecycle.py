@@ -79,6 +79,8 @@ def check(exe, home, successor):
         run("start")
         before = rows()
         assert [r["session"] for r in before] == ["one"], before
+        assert before[0]["origin"] == "new"
+        cursor = json.loads(run("agent", "events"))["cursor"]
         configure(["one", "two"])
         run("reload-init")
         updated = rows()
@@ -90,7 +92,12 @@ def check(exe, home, successor):
                 break
             time.sleep(.02)
         pids = [int(p.read_text()) for p in files]
-        attach((b"echo retain", b"echo retain"), (b"ed", b"echo retained"))
+        glyphs = "é 👩🏽‍💻 🏳️‍🌈漢字".encode()
+        # Generate the Unicode on the PTY, independently of the shell's
+        # line editor and the host's keyboard input method.
+        (home / "glyphs").write_bytes(glyphs + b"\n")
+        attach((b"cat glyphs\r", glyphs), (b"echo retain", b"echo retain"), (b"ed", b"echo retained"))
+        assert glyphs in run("read-pane", "one:1.1", "--plain")
         # Request a restart from the successor executable. Keep using
         # the original client to prove that the daemon changed runtime.
         successor_info = subprocess.check_output(
@@ -98,19 +105,23 @@ def check(exe, home, successor):
         runtime = successor_info.splitlines()[0].split(b", ", 1)[1].split()[0]
         subprocess.check_call([successor, "-L", "lab", "restart-server"],
                               env=env, cwd=home, timeout=30)
+        assert glyphs in run("read-pane", "one:1.1")
+        assert glyphs in run("read-pane", "one:1.1", "--plain")
         server_info = run("version").splitlines()[1]
         assert server_info.startswith(b"server lab ") and server_info.endswith(
             b"(" + runtime + b")"), (server_info, successor_info)
         attach((b"-input > result; echo done-$((12+30))\r", b"done-42"))
         assert (home/"result").read_text().strip() == "retained-input"
+        assert json.loads(run("agent", "events", "--after", cursor))["gap"] == "restart"
         after = rows()
+        assert all(r["origin"] == "live-handoff" for r in after)
         assert sorted(r["session"] for r in after) == ["one", "two"], after
         assert all(r["generation"] != before[0]["generation"] for r in after)
         time.sleep(.25)
         for pid, path in zip(pids, files):
             os.kill(pid, 0)
             assert path.read_text().splitlines() == [str(pid)]
-        print("Declared sessions, init reload, detach, unfinished shell input and live PTY handoff passed")
+        print("Declared sessions, init reload, detach, Unicode readback, unfinished shell input and live PTY handoff passed")
     finally:
         if (home/"atty/lab").is_socket():
             run("stop-server")

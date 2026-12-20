@@ -53,6 +53,19 @@ so most of them are behind the screen."
 (defun shown-row (pane y)
   (string-right-trim " " (mux::with-term (term pane) (term:term-dump-row-string term y))))
 
+(test saved-scrollback-keeps-only-the-requested-suffix-without-trimming-live-history
+  (let* ((pane (coloured-pane 12 :rows 3 :cols 8))
+         (live (rows-behind pane)))
+    (is (= 9 (length live)))
+    (dolist (limit '(0 1 4 9 30))
+      (let* ((mux:+saved-scrollback+ limit)
+             (form (mux:encode-pane pane 100))
+             (saved (getf (cddr form) :behind))
+             (expected (last live (min limit (length live)))))
+        (is (= (length expected) (length saved)))
+        (is (equal expected (subseq (rows-behind (mux:decode-pane form 100)) 0 (length saved))))
+        (is (equal live (rows-behind pane)))))))
+
 (test a-pane-comes-back-showing-what-it-showed-with-the-rule-under-it
   (with-state-home (dir)
     (let* ((pane (coloured-pane 12 :rows 3 :cols 8))
@@ -215,8 +228,18 @@ so most of them are behind the screen."
       (is (equal (list (format nil "cd ~A; ls" (mux::shell-quote home)) t)
                  (mux::pane-typed (mux:decode-pane (pane-in-front-of '("ls") :directory home) 200)))))))
 
+(test codex-session-policy-does-not-enter-an-unresolved-command
+  (let ((mux::+restore-programs+ :all)
+        (mux::+resume-commands+ '(("codex" . "codex resume {session}"))))
+    (is (equal '("codex" nil :staged)
+               (multiple-value-list
+                (mux::retyped-command (pane-in-front-of '("codex")) "codex" "/tmp"))))
+    (is-false (mux::rollout-session "/tmp/rollout-2026-01-01T10-20-30-bad.jsonl"))))
+
 (test a-resume-command-is-found-by-the-agent-it-was
+  (is (eq :resume (nth-value 1 (mux::session-command '(:words ("claude"))))))
   (is (equal "claude --continue" (mux::resume-command "node /usr/lib/cli.js" "claude")))
+  (is (eq :resume (nth-value 1 (mux::session-command '(:words ("claude"))))))
   (is (equal "claude --continue" (mux::resume-command "/opt/bin/claude --model x")))
   (is (null (mux::resume-command "vim"))))
 
@@ -233,6 +256,10 @@ so most of them are behind the screen."
            (is (equal "claude --dangerously-skip-permissions --resume abc-1"
                       (mux::session-command '(:words ("claude" "--dangerously-skip-permissions" "--continue")
                                               :session "abc-1"))))
+           (is (eq :resume-session
+                   (nth-value 1 (mux::session-command '(:words ("claude") :session "abc-1")))))
+           (is (eq :relaunch
+                   (nth-value 1 (mux::session-command '(:words ("claude") :session "missing")))))
            (is (equal "claude --resume abc-2"
                       (mux::session-command '(:words ("claude" "--resume" "old" "-c") :session "abc-2"))))
            (is (equal "claude --dangerously-skip-permissions"
@@ -240,6 +267,7 @@ so most of them are behind the screen."
                                               :session "never-said-anything")))))
       (sb-posix:unsetenv "CLAUDE_CONFIG_DIR")
       (ignore-errors (uiop:delete-directory-tree (pathname home) :validate t))))
+  (is (eq :resume (nth-value 1 (mux::session-command '(:words ("claude"))))))
   (is (equal "claude --continue" (mux::session-command '(:words ("claude")))))
   (is (null (mux::session-command '(:words ("vim" "x"))))))
 
@@ -340,6 +368,10 @@ and the terminal."
       (with-open-file (s path :direction :output :if-exists :supersede)
         (write-string "(:atty-state 1 :sessions (" s))
       (is (eq :truncated (nth-value 1 (mux:read-state-file path :atty-state))))
+      (dolist (malformed '("(:atty-state 1) (partial" "(:atty-state . 1)"))
+        (with-open-file (s path :direction :output :if-exists :supersede)
+          (write-string malformed s))
+        (is (eq :truncated (nth-value 1 (mux:read-state-file path :atty-state)))))
       (with-open-file (s path :direction :output :if-exists :supersede)
         (write-string "(:atty-state 99 :sessions nil)" s))
       (is (eq :wrong-version (nth-value 1 (mux:read-state-file path :atty-state))))
@@ -419,6 +451,37 @@ and the terminal."
         (is-true (mux::save-due-p pane 61001) "a minute since the last save")
         (setf (mux::pane-saved-at pane) 61001)
         (is (null (mux::save-due-p pane 70000)) "nothing changed since")))))
+
+(test a-stalled-periodic-save-does-not-block-the-next-tick-or-overwrite-a-newer-save
+  (with-state-home (dir)
+    (with-stepped-server (server path)
+      (let* ((session (mux:add-session server "sleep 30" :name "test"))
+             (pane (first (mux:session-panes session)))
+             (started (sb-thread:make-semaphore))
+             (release (sb-thread:make-semaphore))
+             (now (mux::now-ms)))
+        (setf (mux::pane-touched pane) now (mux::pane-save-soon pane) t)
+        (unwind-protect
+             (progn
+               (mux::periodic-save server now
+                 (lambda (file form)
+                   (sb-thread:signal-semaphore started)
+                   (and (sb-thread:wait-on-semaphore release :timeout 5)
+                        (mux::write-form-atomically file form))))
+               (is-true (sb-thread:wait-on-semaphore started :timeout 2))
+               (let ((job (mux::server-pending-save server)))
+                 (is-true job)
+                 (mux::periodic-save server (+ now 1000))
+                 (is (eq job (mux::server-pending-save server)))
+                 (is-false (mux::finish-periodic-save server)))
+               (setf (mux::pane-name pane) "changed"))
+          (sb-thread:signal-semaphore release)
+          (mux:save-all server))
+        (is-false (mux::server-pending-save server))
+        (is (equal "changed"
+                   (getf (cddr (mux::read-state-file
+                               (mux::pane-file (mux::server-state-dir server) (mux:pane-id pane))
+                               :atty-pane)) :name)))))))
 
 (test the-tree-is-written-when-it-changes-and-closed-panes-files-go-with-it
   (with-state-home (dir)
@@ -590,3 +653,19 @@ and the terminal."
                  (mux::pane-typed (mux:decode-pane (mux:encode-pane back 300) 400)))))
     (is (equal '("python3 'two words' 'a;b'" nil)
                (mux::pane-typed (mux:decode-pane (pane-in-front-of '("python3" "two words" "a;b")) 200))))))
+
+(test saved-pane-keeps-suffixes-without-changing-the-old-row-layout
+  (with-state-home (dir)
+    (let* ((pane (mux:make-pane "sh" :rows 3 :cols 12))
+           (path (merge-pathnames "glyphs" dir)))
+      (say (mux:pane-term pane) "é" (csi "2;1H") "👩‍💻" (csi "3;1H") "abc"
+           (format nil "~C~C" #\Return #\Newline) "ẍ")
+      (ensure-directories-exist path)
+      (is-true (mux:write-form-atomically path (mux:encode-pane pane 100)))
+      (let* ((form (mux::read-state-file path :atty-pane))
+             (props (nthcdr 2 form))
+             (back (mux:decode-pane form 100)))
+        (dolist (group '(:behind :screen :over))
+          (is (every (lambda (row) (= 2 (length row))) (getf props group))))
+        (is (equal '("é" "👩‍💻" "abc" "ẍ")
+                   (subseq (agent:last-lines (mux:pane-term back) 10) 0 4)))))))
