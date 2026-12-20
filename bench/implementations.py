@@ -16,10 +16,10 @@ import time
 
 
 WARMUP = 10
-SAMPLES = 200
+DEFAULT_SAMPLES = 200
 
 
-def batch(echo=False, trace=False):
+def batch(echo=False, trace=False, samples=DEFAULT_SAMPLES):
     if echo and not Path("first").exists():
         Path("first").touch()
         tty.setraw(0)
@@ -30,7 +30,7 @@ def batch(echo=False, trace=False):
                 if trace:
                     received.append(time.monotonic())
                 os.write(1, b"\r" + ("λ" if value == b"a" else "Ж").encode())
-                if trace and len(received) == WARMUP + SAMPLES:
+                if trace and len(received) == WARMUP + samples:
                     Path("received.tmp").write_text(json.dumps(received))
                     Path("received.tmp").replace("received.json")
         return
@@ -47,7 +47,7 @@ def batch(echo=False, trace=False):
     time.sleep(180)
 
 
-def echo_trial(exe, root, env, count, trace_echo):
+def echo_trial(exe, root, env, count, trace_echo, sample_count):
     master, slave = pty.openpty()
     termios.tcsetwinsize(slave, (44, 120))
     client = subprocess.Popen([exe, "attach", "work"], cwd=root, env=env, stdin=slave,
@@ -68,7 +68,7 @@ def echo_trial(exe, root, env, count, trace_echo):
         samples = []
         trace = []
         origin = previous = time.monotonic()
-        for i in range(WARMUP + SAMPLES):
+        for i in range(WARMUP + sample_count):
             start = time.monotonic()
             os.write(master, (b"a", b"b")[i % 2])
             if trace_echo:
@@ -86,8 +86,9 @@ def echo_trial(exe, root, env, count, trace_echo):
                 previous = end
             time.sleep(.012)
         latency = sorted(samples[WARMUP:])
-        report = dict(binary=exe.name, panes=count, echo_ms_p50_p95_p99_max=
-                      [round(latency[i], 3) for i in (99, 189, 197, 199)])
+        report = dict(binary=exe.name, panes=count, samples=sample_count,
+                      echo_ms_p50_p95_p99_max=[round(latency[(len(latency)*p-1)//100], 3)
+                                               for p in (50, 95, 99, 100)])
         if trace_echo:
             # Both PTYs share the same monotonic clock. Split slow echoes at
             # the child read, after the timed loop and before closing the PTY.
@@ -112,7 +113,7 @@ def echo_trial(exe, root, env, count, trace_echo):
             client.wait(5)
 
 
-def trial(exe, count, small, echo, trace_echo=False, stream=False):
+def trial(exe, count, small, echo, trace_echo=False, stream=False, samples=DEFAULT_SAMPLES):
     with tempfile.TemporaryDirectory(prefix="atty-bench-") as home:
         root = Path(home)
         env = dict(PATH=os.environ["PATH"], HOME=home, SHELL="/bin/sh",
@@ -124,7 +125,7 @@ def trial(exe, count, small, echo, trace_echo=False, stream=False):
         (root/"config/atty/init.lisp").write_text("(configure :desk t :check-for-updates nil)\n")
         job = root/"job"
         mode = "trace" if trace_echo else "echo" if echo else "batch"
-        job.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), mode]) + "\n")
+        job.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), mode, str(samples)]) + "\n")
         job.chmod(0o700)
 
         def cli(*args):
@@ -160,7 +161,7 @@ def trial(exe, count, small, echo, trace_echo=False, stream=False):
             wait(lambda: len(list(root.glob("*.ready"))) == count-int(echo))
             time.sleep(1)
             if echo:
-                return echo_trial(exe, root, env, count, trace_echo)
+                return echo_trial(exe, root, env, count, trace_echo, samples)
             sizes = {p.read_text() for p in root.glob("*.ready")}
             assert sizes == {"os.terminal_size(columns=119, lines=40)"}, sizes
             base = memory()
@@ -219,8 +220,9 @@ def trial(exe, count, small, echo, trace_echo=False, stream=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["echo"], ["trace"], ["batch"]):
-        batch(sys.argv[1] != "batch", sys.argv[1] == "trace")
+    if sys.argv[1:2] in (["echo"], ["trace"], ["batch"]) and len(sys.argv) in (2, 3):
+        batch(sys.argv[1] != "batch", sys.argv[1] == "trace",
+              int(sys.argv[2]) if len(sys.argv) == 3 else DEFAULT_SAMPLES)
     else:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("executables", nargs="+", type=Path)
@@ -229,10 +231,14 @@ if __name__ == "__main__":
         parser.add_argument("--echo", action="store_true", help="measure attached prompt echo instead of bursts")
         parser.add_argument("--trace-echo", action="store_true",
                             help="trace per-key timing, including delivery to the child and the return trip")
+        parser.add_argument("--samples", type=int, default=DEFAULT_SAMPLES,
+                            help="timed echo replies per trial, after warmup (default 200)")
         parser.add_argument("--stream", action="store_true", help="also time repeated inventories on one connection")
         parser.add_argument("--small-pages", action="store_true")
         args = parser.parse_args()
+        if args.samples < 1 or args.repeat < 1:
+            parser.error("samples and repeat must be positive")
         for n in args.panes:
             for i in range(args.repeat):
                 for binary in args.executables[::(-1 if i % 2 else 1)]:
-                    trial(binary.resolve(), n, args.small_pages, args.echo or args.trace_echo, args.trace_echo, args.stream)
+                    trial(binary.resolve(), n, args.small_pages, args.echo or args.trace_echo, args.trace_echo, args.stream, args.samples)

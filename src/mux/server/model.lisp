@@ -386,6 +386,7 @@ since what is open may show how long ago things were.")
   (notes nil)
   (saving nil :type boolean)
   (tree-saved nil)
+  (pending-save nil)
   ;; where the next server is when this one was asked to restart: the atty
   ;; that asked, so that a newer build on PATH is what comes back
   (successor nil)

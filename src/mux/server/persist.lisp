@@ -54,25 +54,49 @@ server's notes for whoever attaches first."
            (run-hook 'server-restored server sessions)
            sessions))))))
 
+(defstruct pending-save thread pane tree at)
+
+(defun finish-periodic-save (server &key wait)
+  "Only the server thread advances the checkpoint. Explicit saves must
+join the older writer before touching any of the same files."
+  (let* ((job (server-pending-save server))
+         (thread (and job (pending-save-thread job))))
+    (when thread
+      (when (and (not wait) (sb-thread:thread-alive-p thread))
+        (return-from finish-periodic-save nil))
+      (let ((ok (sb-thread:join-thread thread :default nil))
+            (pane (pending-save-pane job)))
+        (setf (server-pending-save server) nil)
+        (when pane
+          (if ok (setf (pane-saved-at pane) (pending-save-at job))
+              (setf (pane-save-soon pane) t)))
+        (when (and ok (pending-save-tree job))
+          (setf (server-tree-saved server) (pending-save-tree job)))))
+    t))
+
+(defun write-saved-tree (dir tree)
+  "Prune only after publishing this exact layout. Never inspect live panes here."
+  (when (write-form-atomically (tree-file dir)
+                               (list* :atty-state +state-version+
+                                      :saved (get-universal-time)
+                                      (cddr tree)))
+    (let ((live (tree-pane-ids tree)))
+      (loop :for (id . path) :in (pane-files dir)
+            :unless (member id live) :do (ignore-errors (delete-file path))))
+    t))
+
 (defun save-tree (server &optional (dir (server-state-dir server)) force)
-  "Write the tree if it is not what was last written, or when FORCE, and drop
-the files of panes that are in no session any more. Answers whether it was
-written."
+  "Write the tree if changed or forced. Return true only after a successful write."
+  (finish-periodic-save server :wait t)
   (let ((tree (encode-tree server)))
     (when (or force (not (equal tree (server-tree-saved server))))
       (run-hook 'server-saving server)
-      (when (write-form-atomically (tree-file dir)
-                                   (list* :atty-state +state-version+
-                                          :saved (get-universal-time)
-                                          (cddr tree)))
+      (when (write-saved-tree dir tree)
         (setf (server-tree-saved server) tree)
-        (let ((live (loop :for session :in (server-sessions server)
-                          :append (mapcar #'pane-id (session-panes session)))))
-          (loop :for (id . path) :in (pane-files dir)
-                :unless (member id live) :do (ignore-errors (delete-file path))))
         t))))
 
 (defun save-pane (server pane now &optional (dir (server-state-dir server)))
+  (finish-periodic-save server :wait t)
   (setf (pane-save-soon pane) nil)
   (when (write-form-atomically (pane-file dir (pane-id pane)) (encode-pane pane now))
     (setf (pane-saved-at pane) now)
@@ -90,18 +114,46 @@ written."
              (>= (- now changed) +save-quiet-after+)
              (>= (- now (pane-saved-at pane)) +save-at-most-every+)))))
 
-(defun save-due (server now &optional (dir (server-state-dir server)))
-  "One turn of saving: the tree if it changed, and the one pane longest owed
-a save, so no turn of the loop stalls on more than one pane's rows."
-  (save-tree server dir)
+(defun next-pane-to-save (server now)
   (let ((due (loop :for session :in (server-sessions server)
                    :append (remove-if-not (lambda (p) (save-due-p p now))
                                           (session-panes session)))))
     (when due
-      (save-pane server (or (find-if #'pane-save-soon due)
-                            (reduce (lambda (a b) (if (<= (pane-saved-at a) (pane-saved-at b)) a b))
-                                    due))
-                 now dir))))
+      (or (find-if #'pane-save-soon due)
+          (reduce (lambda (a b) (if (<= (pane-saved-at a) (pane-saved-at b)) a b))
+                  due)))))
+
+(defun save-due (server now &optional (dir (server-state-dir server)))
+  "Synchronously save the changed tree and one due pane."
+  (save-tree server dir)
+  (let ((pane (next-pane-to-save server now)))
+    (when pane (save-pane server pane now dir))))
+
+(defun periodic-save (server now &optional (write-pane #'write-form-atomically))
+  "Snapshot at most one pane on its owner. Keep at most one write in
+flight per server, even if the disk stalls for many timer ticks."
+  (when (finish-periodic-save server)
+    (let* ((current (encode-tree server))
+           (tree (unless (equal current (server-tree-saved server)) current))
+           (pane (next-pane-to-save server now)))
+      (when (or pane tree)
+        (when tree (run-hook 'server-saving server))
+        (let* ((dir (server-state-dir server))
+               (path (and pane (pane-file dir (pane-id pane))))
+               (form (and pane (encode-pane pane now)))
+               (thread
+                 (sb-thread:make-thread
+                  (lambda ()
+                    (handler-case
+                        (and (or (not form) (funcall write-pane path form))
+                             (or (not tree) (write-saved-tree dir tree)))
+                      (error (e)
+                        (format *error-output* "~&atty: periodic save failed: ~A~%" e)
+                        nil)))
+                  :name "writing Automatty state")))
+          (when pane (setf (pane-save-soon pane) nil))
+          (setf (server-pending-save server)
+                (make-pending-save :thread thread :pane pane :tree tree :at now)))))))
 
 (defun save-all (server &optional (dir (server-state-dir server)))
   "The tree and every pane, now. The tree is written whether or not it changed,
@@ -126,9 +178,10 @@ so when it says it was saved is when everything was."
 (declaim (ftype (function (server) boolean) saves-owed-p))
 (defun saves-owed-p (server)
   (and (server-saving server)
-       (loop :for session :in (server-sessions server)
-             :thereis (loop :for pane :in (session-panes session)
-                            :thereis (> (pane-changed-at pane) (pane-saved-at pane))))))
+       (or (not (null (server-pending-save server)))
+           (loop :for session :in (server-sessions server)
+                 :thereis (loop :for pane :in (session-panes session)
+                                :thereis (> (pane-changed-at pane) (pane-saved-at pane)))))))
 
 (defun pane-touch (pane)
   "PANE changed in something other than its screen: its name, its log."

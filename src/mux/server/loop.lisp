@@ -212,7 +212,7 @@ happened since or anything is still owed."
       (setf (server-stirred server) nil)
       (trim-scrollback server)
       (when (server-saving server)
-        (handler-case (save-due server (now-ms))
+        (handler-case (periodic-save server (now-ms))
           (error (e) (report-error e))))
       (when (or stirred (saves-owed-p server))
         (tend-later server)))))

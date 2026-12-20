@@ -386,8 +386,12 @@ as private data.
 Automatty saves the session layout, pane names, working directories,
 screen contents, scrollback and recent input activity. By default a changed
 pane is saved after five quiet seconds or about once a minute under
-continuous output. Run =atty save= before a planned interruption. A failed
-live handoff can fall back to disk recovery.
+continuous output. The server writes one periodic checkpoint at a time
+in the background. A slow disk can delay the next checkpoint. Run
+=atty save= before a planned interruption. It waits for the background
+writer and saves every pane. If the checkpoint fails, =restart-server=
+and =stop-server= leave the live server running. A failed live handoff
+can fall back to disk recovery.
 
 On disk recovery, a divider separates the saved screen from the new shell.
 By default, full-screen programs and known resume commands run again.

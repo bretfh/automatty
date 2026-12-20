@@ -40,7 +40,26 @@ All three builds had three replies over 20 ms. On the tuned build
 each delay occurred before the foreground program read its key.
 The slowest key took 51.391 ms to reach that point and 0.415 ms to
 return. This narrows the search. It doesn't explain the earlier
-949.6 ms outlier, which did not recur.
+949.6 ms outlier.
+
+A subsequent instrumented run caught a similar stall. One reply took
+1,820.8 ms while a periodic write occupied the server loop for 3,201 ms.
+Periodic writes now run off the input path. In a separate 16-pane test
+we held a pane write for two seconds. The client completed 139 echoes
+during that write, the slowest in 3.6 ms. The state suite holds a write
+on a semaphore, checks that the next tick returns and verifies a newer
+explicit save wins. This tests one cause of long delays. It cannot
+identify the cause of the original uninstrumented outlier.
+
+With the background writer enabled, three 16-pane runs on Linux x86-64
+with SBCL 2.6.4 produced [[file:measurements/linux-periodic-save.jsonl][5,100 measured echoes]]. Pooled p50, p95, p99 and
+maximum were 0.376, 0.724, 1.379 and 7.790 ms. The recording keeps
+each measured latency in order, omitting warmup and intermediate timing
+fields. Reproduce with the following command.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./atty --panes 16 --trace-echo --samples 1700 --repeat 3
+#+end_src
 
 The Linux process scan now reads two fields from each process record.
 Ten scans on this host allocated 1.79 MB, down from 65.08 MB. Saving
@@ -347,6 +366,11 @@ python3 bench/check.py echo.jsonl --min-trials 3 --p99-ms 5 --max-ms 100
 python3 bench/implementations.py ./atty --panes 40 --stream > inventory.jsonl
 python3 bench/check.py inventory.jsonl --stream-ms 3 --base-pss-mib 110 --burst-pss-mib 160
 #+end_src
+
+For a sustained run, add =--samples 1700= to the echo command. Each
+trial uses ten warmup keys and computes nearest-rank percentiles from
+all remaining replies. Inspect =to_child_ms= and =from_child_ms= in
+the trace to see which part of the trip took longer.
 
 =--stream= times repeated requests over an open client connection and
 checks pane identities against fresh invocations. The initial process

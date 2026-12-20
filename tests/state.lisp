@@ -452,6 +452,37 @@ and the terminal."
         (setf (mux::pane-saved-at pane) 61001)
         (is (null (mux::save-due-p pane 70000)) "nothing changed since")))))
 
+(test a-stalled-periodic-save-does-not-block-the-next-tick-or-overwrite-a-newer-save
+  (with-state-home (dir)
+    (with-stepped-server (server path)
+      (let* ((session (mux:add-session server "sleep 30" :name "test"))
+             (pane (first (mux:session-panes session)))
+             (started (sb-thread:make-semaphore))
+             (release (sb-thread:make-semaphore))
+             (now (mux::now-ms)))
+        (setf (mux::pane-touched pane) now (mux::pane-save-soon pane) t)
+        (unwind-protect
+             (progn
+               (mux::periodic-save server now
+                 (lambda (file form)
+                   (sb-thread:signal-semaphore started)
+                   (and (sb-thread:wait-on-semaphore release :timeout 5)
+                        (mux::write-form-atomically file form))))
+               (is-true (sb-thread:wait-on-semaphore started :timeout 2))
+               (let ((job (mux::server-pending-save server)))
+                 (is-true job)
+                 (mux::periodic-save server (+ now 1000))
+                 (is (eq job (mux::server-pending-save server)))
+                 (is-false (mux::finish-periodic-save server)))
+               (setf (mux::pane-name pane) "changed"))
+          (sb-thread:signal-semaphore release)
+          (mux:save-all server))
+        (is-false (mux::server-pending-save server))
+        (is (equal "changed"
+                   (getf (cddr (mux::read-state-file
+                               (mux::pane-file (mux::server-state-dir server) (mux:pane-id pane))
+                               :atty-pane)) :name)))))))
+
 (test the-tree-is-written-when-it-changes-and-closed-panes-files-go-with-it
   (with-state-home (dir)
     (with-stepped-server (server path)
