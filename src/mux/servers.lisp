@@ -273,8 +273,8 @@
                     (if online (state-face state) :quiet)))))))
     (nreverse lines)))
 
-(defun choose-server (links poll waiting profiles message)
-  (let ((pending "") (pasting nil) (selection nil) (pressed nil) (was nil) (changed nil)
+(defun choose-server (links poll waiting profiles message selection)
+  (let ((pending "") (pasting nil) (pressed nil) (was nil) (changed nil)
         (staged nil) (sending nil) (target nil) (query "") (editing nil))
     (loop until tty:*asked-to-stop* do
       (when (and sending (not (sb-thread:thread-alive-p sending)))
@@ -417,7 +417,7 @@
          (links (server-endpoints (if waiting (rest args) args)))
          (profiles (and (not (member "--file" args :test #'equal))
                         (probe-file (merge-pathnames "servers.sexp" (config-dir)))))
-         (message nil)
+         (message nil) (revisit nil)
          (theme (atty/ui:active))
          (poll (tty:make-waiting 2))
          (dir nil))
@@ -435,7 +435,7 @@
              (multiple-value-bind (row mode latest)
                  (tty:with-host (tty:+stdin+ :to tty:+stdout+)
                    (pty:pty-write-string tty:+stdout+ (format nil "~C[?2004h" #\Escape))
-                   (choose-server links poll waiting profiles (shiftf message nil)))
+                   (choose-server links poll waiting profiles (shiftf message nil) (shiftf revisit nil)))
                (unless row (return))
                (setf waiting mode links latest)
                (when (eq row :profiles)
@@ -454,14 +454,27 @@
                         (*server-sidebar* (and (rest links) (lambda () (server-sidebar links link)))))
                    (setf (endpoint-due link) 0 (endpoint-status link) :checking
                          (endpoint-invalidated link) (not (null (endpoint-worker link))))
-                   (handler-case
-                       (case (attach (endpoint-path link) :name (getf pane :session)
-                                     :visit (list* (getf pane :generation) (getf pane :id)
-                                                   (when waiting (list t))))
-                         (:asked-to-stop (return))
-                         (:attention (setf waiting t))
-                         (:servers (setf waiting nil)))
-                     (error () (setf (endpoint-status link) :offline))))))))
+                   ;; Return to the same row after a broken connection. Never
+                   ;; reattach or replay input without a new user action.
+                   (let ((reason
+                           (handler-case
+                               (attach (endpoint-path link) :name (getf pane :session)
+                                       :visit (list* (getf pane :generation) (getf pane :id)
+                                                     (when waiting (list t))))
+                             (error () :attach-error))))
+                     (case reason
+                       (:asked-to-stop (return))
+                       (:attention (setf waiting t))
+                       (:servers (setf waiting nil))
+                       ((:server-gone :no-answer :attach-error nil)
+                        (setf (endpoint-status link) :offline
+                              revisit (server-row-key row)
+                              message (format nil " ~A ~A. Select an online pane and press Enter."
+                                              (case reason
+                                                (:no-answer "No reply from")
+                                                (:attach-error "Could not attach to")
+                                                (t "Lost connection to"))
+                                              (endpoint-text (endpoint-name link))))))))))))
       (setf (atty/ui:active) theme)
       (tty:free-waiting poll)
       (dolist (link links) (when (endpoint-host link) (ignore-errors (stop-forward link))))

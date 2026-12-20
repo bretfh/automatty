@@ -97,7 +97,10 @@ draws it locally. Narrow the terminal to give that space back to the pane.
 from fresh snapshots across endpoints, ordered by waiting time. Check
 the online count for missing servers. Press Return to open the selected
 pane on its server. With Desk enabled, a waiting question opens in Review.
-Detach to return to the directory.
+Detach to return to the directory. If an SSH connection drops while
+attached, the directory names the disconnected host and keeps the
+same pane selected when available. It retries the connection. Once the
+server is online, check the selection and press Return to reattach.
 
 With the v0.1.9 client and server, a request whose details and choices
 fit in the directory can be answered there. Click a choice or press its

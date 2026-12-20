@@ -203,14 +203,16 @@ def exercise(stack, home, client, east):
     proc = sp.Popen(args, cwd=home, env=env, stdin=slave, stdout=slave, stderr=slave)
     stack.callback(stop, proc)
 
-    def wait_for(*markers, timeout=12):
+    def wait_for(*markers, timeout=12, alternative=()):
         data = b""
         end = time.monotonic()+timeout
         while time.monotonic() < end and proc.poll() is None:
             if select.select([fd], [], [], .2)[0]:
                 data += os.read(fd, 65536)
                 if all(m in data for m in markers):
-                    return
+                    return True
+                if alternative and all(m in data for m in alternative):
+                    return False
         visible = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", data)
         raise AssertionError((markers, b" ".join(visible.split())[-1000:]))
 
@@ -225,12 +227,24 @@ def exercise(stack, home, client, east):
     os.write(fd, b"\r")
     wait_for(b"guest-east")
     os.write(fd, b"CHECK=east; /outage\r")
-    wait_for(b"transmission-paused", b"connection-resumed", timeout=12 + 2*OUTAGE)
+    # Around OpenSSH's keepalive deadline either outcome is possible.
+    # Require the original tunnel for brief loss and a new one for long loss.
+    returned = wait_for(b"Lost connection to east", b"console-west", b"2 / 2 online",
+                        timeout=OUTAGE + 35, alternative=(b"transmission-paused", b"connection-resumed"))
+    if OUTAGE >= 35:
+        assert returned, "Expected SSH to exhaust its keepalives"
+    elif OUTAGE <= 12:
+        assert not returned, "Short interruption ended the SSH connection"
+    if returned:
+        os.write(fd, b"\r")
+        wait_for(b"transmission-paused", b"connection-resumed")
+        assert (home/"east.log").read_text(errors="replace").count("Accepted publickey") >= 2
+        print("Directory reconnected and Enter returned to east over a new SSH connection.")
     drops = re.search(r"dropped (\d+)", (home/"east.log").read_text(errors="replace"))
     assert drops and int(drops[1]) > 0, "No packet loss observed by the guest kernel"
     os.write(fd, b"echo resumed-$CHECK\r")
     wait_for(b"resumed-east")
-    print(f"SSH resumed after 100% outbound loss for {OUTAGE} seconds.", drops[1], "packets dropped.")
+    print(f"Shell resumed after 100% outbound loss for {OUTAGE} seconds.", drops[1], "packets dropped.")
     os.write(fd, b"\x02h")
     wait_for(b"Review a request")
     os.write(fd, b"check-for-updates")

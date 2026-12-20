@@ -263,6 +263,8 @@ On an x86-64 Guix System host with access to =/dev/kvm=, run
 
 #+begin_src sh
 make test-guests
+# Force a new SSH connection after the keepalive deadline
+ATTY_TEST_OUTAGE_SECONDS=36 make test-guests
 # Optionally use a second build on west
 make miser-atty
 make test-guests GUEST_PEER=dist/miser-dev/atty-miser
@@ -289,8 +291,13 @@ server accepts public keys and forwards sockets with shell sessions disabled.
 2. Detach and visit east. Inside that guest, =tc netem= drops 100% of
    outbound packets for two seconds and then applies a 60 ms delay.
    Set =ATTY_TEST_OUTAGE_SECONDS=12= to exercise a longer interruption.
-   Check the kernel drop count, the shell variable and the live guide
-   over the original SSH connection. The host interface is untouched.
+   A short interruption must preserve the original SSH connection.
+   With at least 35 seconds of loss, the client must report the lost
+   connection, refresh the directory and authenticate again. Pressing
+   Enter must open the original shell. Near the keepalive deadline
+   either transport outcome is possible. Both paths check the kernel
+   drop count, the shell variable and the live guide. Only the guest
+   network is affected.
 3. Stop the east VM while attached. Wait for the directory to reappear.
 4. Return to west and read the variable. Exit and check that the client
    removed its private forwarding directory.
@@ -299,7 +306,10 @@ On 2026-12-19 all four combinations of SBCL 2.6.4 and Miser dev passed
 on x86-64 Linux. Each run recorded 7 or 8 dropped packets. The harness
 checked that Linux reported different boot
 IDs and both servers assigned the same pane address. The local client
-used the same build as east. The test ends with east offline. Recovery
+used the same build as east. In a separate 36-second run, east used
+SBCL and west used Miser. The guest recorded 31 dropped packets. The
+client reconnected and both shell variables survived the interruption.
+The test ends with east offline. Recovery
 from disk and WAN latency are separate questions.
 
 *** Amazon Linux 2023 and macOS
