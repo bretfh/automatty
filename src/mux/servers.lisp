@@ -191,7 +191,18 @@
                (list (slot (format nil "  ~A · Open pane to review" (endpoint-text (server-question pane)))
                            width :face :quiet))))))
 
-(defun servers-tree (rows selected height width changed waiting queued links profiles message staged sending)
+(defun directory-unavailable (row)
+  (destructuring-bind (link pane) row
+    (cond ((endpoint-paused link) " Paused. Press d to reconnect.")
+          ((not (endpoint-ready-p link))
+           (if (member (endpoint-status link) '(:connecting :checking))
+               " Connecting. Select a pane when the server is online."
+               " Server unavailable. Press r to retry or select another server."))
+          ((null pane) " This server has no open panes.")
+          ((null (getf pane :generation))
+           " Older server. Upgrade it to open a pane safely from Servers."))))
+
+(defun servers-tree (rows selected height width changed waiting queued links profiles message staged sending back)
   (let* ((current (nth selected rows))
          (missing (count-if-not #'endpoint-ready-p links))
          (preview (and current waiting (>= height 10)))
@@ -212,7 +223,11 @@
                                    (format nil "   ~D / ~D online" (- (length links) missing) (length links))
                                    :face (if (plusp missing) :state-blocked-strong :here))))
                           (list (when (> width 60) (button :find " / Find " :key-hint))
-                                (button :quit " q Quit " :strong)) :ground :bg-active)
+                                (button :quit (cond ((not back) " q Quit ")
+                                                    ((< width 90) " q Back ")
+                                                    (t (format nil " q Back to ~A "
+                                                               (truncate-string (endpoint-text back) 22))))
+                                        :strong)) :ground :bg-active)
                     (atty/ui:label
                      (cond (message message)
                            (changed " Selection changed. Enter to confirm the new row.")
@@ -273,7 +288,7 @@
                     (if online (state-face state) :quiet)))))))
     (nreverse lines)))
 
-(defun choose-server (links poll waiting profiles message selection)
+(defun choose-server (links poll waiting profiles message selection back)
   (let ((pending "") (pasting nil) (pressed nil) (was nil) (changed nil)
         (staged nil) (sending nil) (target nil) (query "") (editing nil))
     (loop until tty:*asked-to-stop* do
@@ -304,13 +319,14 @@
           (let* ((link (first current))
                  (notice (cond (editing (format nil " Find  /~A▏   Enter apply · Esc clear" query))
                                (message)
+                               ((and current (not changed) (directory-unavailable current)))
                                ((plusp (length query)) (format nil " Filter  /~A · Esc clear" query))
                                ((and link (not waiting) (not changed) (endpoint-ready-p link))
                                 (format nil " ~A · ~A    / Find server, session, pane or request"
                                         (endpoint-text (endpoint-name link))
                                         (if (stringp (endpoint-version link)) (endpoint-text (endpoint-version link))
-                                            "older server · open pane to review")))))
-                 (tree (servers-tree rows index height width changed waiting queued links profiles notice staged sending)))
+                                            "version unknown")))))
+                 (tree (servers-tree rows index height width changed waiting queued links profiles notice staged sending back)))
           (setf was (nth-value 1 (draw-client-tree tree width height was)))
           (labels ((select (i)
                      (when rows (setf staged nil changed nil selection (server-row-key (nth (mod i (length rows)) rows)))))
@@ -322,10 +338,10 @@
                          ((:escape :cancel)
                           (cond (staged (setf staged nil))
                                 ((plusp (length query)) (setf query "" selection nil changed nil))
-                                ((eq action :escape) (return-from choose-server nil))))
+                                ((eq action :escape) (return-from choose-server (and back :back)))))
                          ((:find #\/)
                           (setf editing t staged nil changed nil selection nil))
-                         ((:quit #\q #\Q) (return-from choose-server nil))
+                         ((:quit #\q #\Q) (return-from choose-server (and back :back)))
                          ((:profiles #\f)
                           (when (and profiles (not sending)) (return-from choose-server (values :profiles waiting links))))
                          ((:toggle :all :waiting #\w)
@@ -358,8 +374,11 @@
                                                   (lambda () (send-directory-decision path pane n))
                                                   :name "atty review"))))
                                 (staged (setf staged nil message " Staged answer cleared."))
-                                ((and row (endpoint-ready-p link) (getf (second row) :generation))
-                                 (return-from choose-server (values row waiting links)))))
+                                ((and row (not (directory-unavailable row)))
+                                 (return-from choose-server (values row waiting links)))
+                                ((not row)
+                                 (setf message (if waiting " Nothing waiting. Press w for all panes."
+                                                   " No matching pane. Press / to search.")))))
                          (otherwise
                           (cond ((and (characterp action) (digit-char-p action))
                                  (act (list :stage (directory-token row) (digit-char-p action))))
@@ -404,7 +423,7 @@
             (setf pending (client-events poll pending 180 #'handle))
             (unless pending (return)))))))))
 
-(defun servers-command (args)
+(defun servers-command (args &key back message)
   (when (member "--help" args :test #'equal)
     (format t "atty servers [--waiting] [--file FILE] [--socket NAME /path] [--ssh NAME HOST /remote/socket] ...~%")
     (format t "In Waiting, click an option or type its number to stage. Enter sends, Escape cancels.~%")
@@ -417,7 +436,7 @@
          (links (server-endpoints (if waiting (rest args) args)))
          (profiles (and (not (member "--file" args :test #'equal))
                         (probe-file (merge-pathnames "servers.sexp" (config-dir)))))
-         (message nil) (revisit nil)
+         (revisit nil)
          (theme (atty/ui:active))
          (poll (tty:make-waiting 2))
          (dir nil))
@@ -435,7 +454,8 @@
              (multiple-value-bind (row mode latest)
                  (tty:with-host (tty:+stdin+ :to tty:+stdout+)
                    (pty:pty-write-string tty:+stdout+ (format nil "~C[?2004h" #\Escape))
-                   (choose-server links poll waiting profiles (shiftf message nil) (shiftf revisit nil)))
+                   (choose-server links poll waiting profiles (shiftf message nil) (shiftf revisit nil) back))
+               (when (eq row :back) (return :back))
                (unless row (return))
                (setf waiting mode links latest)
                (when (eq row :profiles)
@@ -464,6 +484,8 @@
                              (error () :attach-error))))
                      (case reason
                        (:asked-to-stop (return))
+                       (:no-such-session
+                        (setf message " Pane changed or closed. Choose a current pane."))
                        (:attention (setf waiting t))
                        (:servers (setf waiting nil))
                        ((:server-gone :no-answer :attach-error nil)

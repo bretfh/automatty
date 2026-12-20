@@ -444,17 +444,33 @@ Only the caller renders the results, in the original socket order."
   "ATTACH, and when the server says it is restarting, wait for it and attach
 again to the same session, so a restart is a pause rather than an end. When
 the server that comes back is another build, this becomes it first."
-  (loop
-    (let ((why (apply #'attach path args)))
-      (unless (eq why :restarting) (return why))
-      (format t "~&the server is restarting; waiting for it…~%")
-      (unless (server-back-p path) (return :no-server-back))
-      (exec-successor))))
+  (loop with returning = nil
+        do (multiple-value-bind (why session visit)
+               (if returning
+                   (handler-case (apply #'attach path args)
+                     (error () (values :server-gone nil nil)))
+                   (apply #'attach path args))
+             (cond
+               ((eq why :restarting)
+                (format t "~&the server is restarting; waiting for it…~%")
+                (unless (server-back-p path) (return :no-server-back))
+                (exec-successor))
+               ((member why '(:servers :attention))
+                ;; Never reuse :open here. A closed session must stay closed.
+                ;; Older servers identify the session in :hello and restore
+                ;; this terminal's saved view on a regular attachment.
+                (unless (eq :back (servers-command (when (eq why :attention) '("--waiting"))
+                                                   :back (or session (getf args :name))))
+                  (return :done))
+                (setf args (list :name (or session (getf args :name)) :visit visit)
+                      returning t))
+               ((and returning (member why '(:no-such-session :server-gone :no-answer)))
+                (servers-command nil :message " Original pane unavailable. Choose another pane or quit.")
+                (return :done))
+               (t (return why))))))
 
 (defun report-exit-reason (name why)
   (case why
-    (:servers (servers-command nil))
-    (:attention (servers-command '("--waiting")))
     (:detached (format t "~&detached from ~A~%" name))
     (:done nil)
     (:restarting nil)

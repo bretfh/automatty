@@ -6,8 +6,8 @@
   (case (first form)
     (:hello
      (destructuring-bind (name rows cols &rest more) (rest form)
-       (declare (ignore name more))
-       (setf (client-greeted client) t)
+       (declare (ignore more))
+       (setf (client-greeted client) t (client-session client) name)
        (client-fit client rows cols)))
     (:frame
      (destructuring-bind (said faces) (rest form)
@@ -30,7 +30,12 @@
      (host-write client (format nil "~C[?2004~C" (code-char 27) (if (second form) #\h #\l))))
     (:copied
      (host-write client (format nil "~C]52;c;~A~C" (code-char 27) (base64 (second form)) (code-char 7))))
-    (:bye (client-stop client (second form))
-     (when (eq (second form) :restarting)
-       (setf *successor* (third form))))
+    (:bye
+     (client-stop client (second form))
+     (case (second form)
+       (:restarting (setf *successor* (third form)))
+       ((:servers :attention)
+        (when (and (stringp (third form)) (stringp (fourth form)) (integerp (fifth form)))
+          (setf (client-session client) (third form)
+                (client-return-visit client) (list (fourth form) (fifth form)))))))
     (t nil)))

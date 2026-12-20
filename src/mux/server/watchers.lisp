@@ -239,8 +239,15 @@
     (return-from drop-watcher
       (on-watcher watcher (lambda () (drop-watcher server watcher why)))))
   (when why
-    (ignore-errors (send-message watcher (list :bye why))
-                   (wire-flush (watcher-wire watcher))))
+    ;; The directory runs on the client. Give it the exact place to
+    ;; return to before we forget this view. Older clients ignore the tail.
+    (let ((session (watcher-session watcher)) (pane (watcher-focus watcher)))
+      (ignore-errors
+        (send-message watcher
+                      (if (and (member why '(:servers :attention)) session pane)
+                          (list :bye why (session-name session) (server-generation server) (pane-id pane))
+                          (list :bye why)))
+        (wire-flush (watcher-wire watcher)))))
   (wire-close (watcher-wire watcher))
   (on-server server (lambda ()
                       (sb-ext:atomic-update (server-pending-watchers server)

@@ -27,7 +27,7 @@ local SQS queue and S3 bucket with MiniStack. No AWS credentials are read.
    on =east=. Approve it the same way. The worker writes a separate
    =replay/= prefix. The Events window under =orders= shows the batches.
 4. Close Review with Escape. From a visited terminal, =C-b d= goes
-   back to the list. Quit the directory with =q= to end the exercise.
+   back to the list. Press =q= to return to the original workspace, then\n   =C-b d= to end the exercise.
 
 [[file:images/review.png][Stage the answer]] · [[file:images/fixed.png][Check the result]] · [[file:images/waiting.png][See requests across servers]] · [[file:images/inspector.png][Inspect a pane]]
 
@@ -240,7 +240,10 @@ dropdown header to reach the same categories.
 - Under =Agents=, pick =Inspect pane= to inspect the focused pane.
   Use =Review queue= to see pending decisions across the current server.
 - =Servers= opens the client directory. Press =w= to switch between
-  all panes and requests waiting across connected servers.
+  all panes and requests waiting across connected servers. Click a pane
+  or select it with the arrows and press Return. Detach with =C-b d=
+  to see the list again. Use =q Back= to return to the original pane.
+  When you launch =atty servers= from a shell, =q Quit= exits to that shell.
 
 [[file:images/inspector.png]]
 
@@ -345,7 +348,8 @@ settings and shortcuts when it opens. Reopen it after a configuration change.
 |--------+-----|
 | Find a topic, command, setting or shortcut | Type to search. =C-u= clears the search. |
 | Move through results or scroll an article | Use the wheel, arrows or Page Up and Page Down. |
-| Read an entry | Click its name or press Enter. On a narrow screen this replaces the index. |
+| Preview an entry | Click its name. Wide terminals keep the index beside the article. Scroll either side with the wheel. |
+| Read an entry | Press Enter to scroll the text with the arrow keys. On a narrow screen, click or press Enter to replace the index with the article. |
 | Follow a related link | Click the link or press its number while reading. |
 | Return to the previous article or search | Press Left or Backspace while reading. |
 | Close the guide | Press Escape. |

@@ -75,7 +75,10 @@ with lab(binary) as (root, env, cli):
         send(b"\r", "nothing needs you")
         send(b"\x1b", "Decision recorded")
         send(b"\x02d", "servers", "Enter Review")
-        send(b"q")
+        send(b"q", "Preflight", "Canary")
+        send(b"\x02S", "q Back to checkout", "servers")
+        send(b"\x1b", "Preflight", "Canary")
+        send(b"\x02d")
     choices = list(root.glob("*.choice"))
     assert len(choices) == 1 and choices[0].read_bytes() == b"2", choices
     pending = json.loads(cli("agent", "list", "--all-servers", "--blocked", "--json"))
@@ -96,6 +99,17 @@ with lab(binary) as (root, env, cli):
                 assert ids == before
             before = ids
     print("Four templates reopened with their original pane IDs")
+
+    # Even an invocation that initially created a workspace must not
+    # recreate a session closed by another client while Servers was open.
+    with terminal("-L", "west", "workspace", "minimal", "temporary") as send:
+        send(None, "Zoom")
+        send(b"\x02S", "q Back to temporary")
+        cli("-L", "west", "close-session", "temporary")
+        send(b"q", "Original pane unavailable", "q Quit")
+        assert b"temporary" not in cli("-L", "west", "list")
+        send(b"q")
+    print("Back refused a closed origin without creating a replacement")
 
 # Staging on a healthy daemon survives replacement of the other daemon.
 # Replacing the owner clears the choice, even when it repeats the question.
@@ -133,7 +147,7 @@ with lab(binary) as (root, env, cli):
         send(None, "Enter Review", "Expand checkout" if other == "west" else "Shift gateway")
         send(b"\r", "Review queue", "Do you want to proceed?")
         send(b"o", "Zoom")
-        send(b"\x02d", "servers", "Enter Review")
+        send(b"\x02d", "servers", "Enter Review", "q Quit")
         send(b"q")
     assert list(root.glob("*.choice")) == choices
     print("Reconnect, direct review, stale cancellation and reattach after restart passed")

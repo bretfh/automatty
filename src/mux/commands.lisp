@@ -13,7 +13,7 @@
   (drop-watcher (here-server) *client* :detached))
 
 (defcommand (browse-servers :group sessions) ()
-  "open the client’s server directory, leaving this session running"
+  "browse servers and panes, then press q to return here"
   (drop-watcher (here-server) *client* :servers))
 
 (defcommand (server-attention :group agents) ()

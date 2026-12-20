@@ -15,7 +15,7 @@
      :example "atty attach deploy"
      :related ("detach" "save" "restore-command" "restore-programs"))
     (:kind :topic :name "servers" :title "Visit another server"
-     :description "Open the server directory to choose a running pane. Waiting collects questions from connected servers. For short requests, choose an option and check the server name. Enter sends it and Escape cancels. Open a pane for more context and detach to return."
+     :description "Open the server directory to choose a running pane. Waiting collects questions from connected servers. For short requests, choose an option and check the server name. Enter sends it and Escape cancels. Open a pane for more context. Ctrl-b d returns to Servers. Press q to go back to your original pane or exit a standalone directory."
      :example "atty servers --waiting"
      :related ("browse-servers" "server-attention" "persistence"))
     (:kind :topic :name "updates" :title "Check for updates"
@@ -54,7 +54,7 @@
                              '(:title :description :group :key :example)))
                 collect row))))
 
-(defstruct guide entries matches (query "") (index 0) history (scroll 0) (limit 0) (page 1) laid)
+(defstruct guide entries matches (query "") (index 0) (start 0) history (scroll 0) (limit 0) (page 1) laid)
 (atty/mode:define-mode reference-mode ())
 (defmethod mode-of ((g guide)) 'reference-mode)
 (defmethod overlay-name ((g guide)) "User guide")
@@ -83,14 +83,31 @@
             when (member (getf row :name) (getf topic :related) :test #'equal)
               collect (getf topic :name))))
 
-(defun guide-query-set (g query &optional (index 0) (scroll 0))
+(defun guide-query-set (g query &optional (index 0) (scroll 0) (start 0))
   (setf (guide-query g) query
         (guide-matches g) (reference-matches query (guide-entries g))
-        (guide-index g) index (guide-scroll g) scroll (guide-laid g) nil))
+        (guide-index g) index (guide-start g) start (guide-scroll g) scroll (guide-laid g) nil))
+
+(defun guide-index-width (width)
+  "Keep both columns in an 80-column Desk even with its 22-cell rail."
+  (cond ((>= width 70) 29)
+        ((>= width 56) 23)))
+
+(defun guide-select (g index)
+  "Preview another result without changing the search or moving the list."
+  (setf (guide-index g) index (guide-scroll g) 0 (guide-laid g) nil))
 
 (defun guide-open (g name)
-  (push (list (guide-query g) (guide-index g) (guide-scroll g)) (guide-history g))
-  (guide-query-set g name))
+  "Read a result or follow a link. A link outside the search opens in the
+full index. Back restores the original search, selection and scroll positions."
+  (flet ((locate (rows)
+           (position name rows :key (lambda (row) (getf row :name)) :test #'equal)))
+    (let ((index (locate (guide-matches g)))
+          (target (locate (guide-entries g))))
+      (when target
+        (push (list (guide-query g) (guide-index g) (guide-scroll g) (guide-start g))
+              (guide-history g))
+        (if index (guide-select g index) (guide-query-set g "" target))))))
 
 (defun guide-backward (g)
   (when (guide-history g) (apply #'guide-query-set g (pop (guide-history g)))))
@@ -105,7 +122,7 @@
          (row (nth (guide-index g) (guide-matches g)))
          (link (and n (plusp n) row (nth (1- n) (guide-links row)))))
     (cond ((and link (or (guide-history g)
-                         (and (>= (- (watcher-cols watcher) (chrome-left watcher)) 70)
+                         (and (guide-index-width (- (watcher-cols watcher) (chrome-left watcher)))
                               (not (search (format nil "~A " (prefix-string)) (guide-query g)
                                            :test #'char-equal)))))
            (guide-open g link))
@@ -116,7 +133,18 @@
   (setf (guide-laid g) nil)
   (if (guide-history g)
       (setf (guide-scroll g) (max 0 (min (guide-limit g) (+ (guide-scroll g) delta))))
-      (setf (guide-index g) (max 0 (min (1- (length (guide-matches g))) (+ (guide-index g) delta))))))
+      (guide-select g (max 0 (min (1- (length (guide-matches g))) (+ (guide-index g) delta))))))
+
+(defun guide-wheel (delta)
+  (let* ((g (current-guide))
+         (left (chrome-left *client*))
+         (index-width (guide-index-width (- (watcher-cols *client*) left))))
+    (cond ((or (not index-width) (null *mouse-position*)) (guide-step g delta))
+          ((< (car *mouse-position*) (+ left index-width))
+           (setf (guide-history g) nil)
+           (guide-step g delta))
+          (t (setf (guide-scroll g) (max 0 (min (guide-limit g) (+ (guide-scroll g) delta)))
+                   (guide-laid g) nil)))))
 
 (defun guide-lines (text width)
   "Wrap a reference paragraph at word boundaries, splitting long tokens by cell width."
@@ -160,26 +188,29 @@
         (paragraph (getf row :example) :strong))
       (when links
         (gap)
-        (paragraph "RELATED   ·   click or press a number" :quiet)
+        (paragraph (if (< space 38) "RELATED · click or type 1–9" "RELATED   ·   click or press a number") :quiet)
         (loop for name in links for n from 1 do (push (guide-link g name n width) lines))))
     (setf (guide-limit g) (max 0 (- (length lines) height))
           (guide-scroll g) (min (guide-limit g) (guide-scroll g)))
     (apply #'atty/ui:column :align :stretch :expand 1
            (subseq (reverse lines) (guide-scroll g) (min (length lines) (+ height (guide-scroll g)))))))
 
-(defun guide-item (g row i width)
+(defun guide-item (g row i width wide)
   (let* ((selected (= (guide-index g) i))
          (name (getf row :name))
          (key (getf row :key))
          (label (format nil "~A ~A" (if selected "›" " ") (guide-title row)))
          (room (- width (length key) 1)))
-    (bar-button (lambda () (setf (guide-index g) i) (guide-open g name))
+    (bar-button (lambda ()
+                  (setf (guide-history g) nil)
+                  (guide-select g i)
+                  (unless wide (guide-open g name)))
                 (slot (if (and key (> room (length label)))
                           (format nil "~vA~A" room label key) label)
                       width :face (if selected :ws-active :default)
                       :background (bar-face (if selected :accent :bg-dim))))))
 
-(defun guide-index-tree (g width height)
+(defun guide-index-tree (g width height wide)
   "Scroll headings with entries. Keep the selected entry visible after a resize."
   (let ((items nil) (previous nil) (selected 0))
     (loop for row in (guide-matches g) for i from 0
@@ -190,23 +221,27 @@
                (setf previous section))
              (when (= i (guide-index g)) (setf selected (length items)))
              (push (cons i row) items))
-    (let ((start (max 0 (min (- (length items) height) (- selected (floor height 2))))))
+    (let ((start (max 0 (min (max (guide-start g) (1+ (- selected height)))
+                             selected (- (length items) height)))))
+      (setf (guide-start g) start)
       (apply #'atty/ui:column :align :stretch :background-color (bar-face :bg-dim)
              (loop for item in (nthcdr start (nreverse items)) repeat height
                    collect (if (stringp item)
                                (slot (format nil "  ~A" item) width :face :quiet
                                      :background (bar-face :bg-alt))
-                               (guide-item g (cdr item) (car item) width)))))))
+                               (guide-item g (cdr item) (car item) width wide)))))))
 
 (defun guide-body (g width height)
-  (let ((row (nth (guide-index g) (guide-matches g))))
+  (let ((row (nth (guide-index g) (guide-matches g)))
+        (index-width (guide-index-width width)))
     (cond ((not row) (atty/ui:label "  No matches. Press Ctrl+U to clear." :face :quiet))
-          ((guide-history g) (guide-article g row width height))
-          ((< width 70) (guide-index-tree g width height))
+          ((not index-width)
+           (if (guide-history g) (guide-article g row width height)
+               (guide-index-tree g width height nil)))
           (t (atty/ui:row :spacing 0 :align :stretch :expand 1
-                          (guide-index-tree g 29 height)
+                          (guide-index-tree g index-width height t)
                           (atty/ui:rule :upright t :face :card)
-                          (guide-article g row (- width 30) height))))))
+                          (guide-article g row (- width index-width 1) height))))))
 
 (defmethod draw-overlay ((g guide) screen)
   (let* ((rows (tty:screen-height screen))
@@ -221,6 +256,7 @@
            (overlay-tree
             :title "User guide" :keys nil
             :path (atty/ui:label (cond (reading "Reading")
+                                       ((and (equal "" (guide-query g)) (< width 70)) "Type to search")
                                        ((equal "" (guide-query g)) "Type to search commands and settings")
                                        (t (guide-query g))) :face :key-hint)
             :right (when (and (>= width 44) (or (not reading) (plusp (guide-limit g))))
@@ -232,8 +268,10 @@
             :hints (atty/ui:row :spacing 0
                                 (if reading (hint "←" "Back" :runs "guide back")
                                     (hint "↵" "Read" :runs "guide read"))
-                                (hint "↑" "Up" :runs "guide up")
-                                (hint "↓" "Down" :runs "guide down")
+                                (when (or (not reading) (plusp (guide-limit g)))
+                                  (hint "↑" "Up" :runs "guide up"))
+                                (when (or (not reading) (plusp (guide-limit g)))
+                                  (hint "↓" "Down" :runs "guide down"))
                                 (hint "C-u" "Clear" :runs "guide clear")))
            *client* screen))))
 
@@ -241,6 +279,8 @@
 (defcommand (guide-down :unlisted) () (guide-step (current-guide) 1))
 (defcommand (guide-page-up :unlisted) () (guide-step (current-guide) (- (guide-page (current-guide)))))
 (defcommand (guide-page-down :unlisted) () (guide-step (current-guide) (guide-page (current-guide))))
+(defcommand (guide-wheel-up :unlisted) () (guide-wheel -1))
+(defcommand (guide-wheel-down :unlisted) () (guide-wheel 1))
 (defcommand (guide-clear :unlisted) () (guide-search (current-guide) ""))
 (defcommand (guide-back :unlisted) () (guide-backward (current-guide)))
 (defcommand (guide-delete :unlisted) ()
@@ -257,8 +297,8 @@
 (atty/mode:define-key 'reference-mode "Down" #'guide-down)
 (atty/mode:define-key 'reference-mode "PageUp" #'guide-page-up)
 (atty/mode:define-key 'reference-mode "PageDown" #'guide-page-down)
-(atty/mode:define-key 'reference-mode "wheel-up" #'guide-up)
-(atty/mode:define-key 'reference-mode "wheel-down" #'guide-down)
+(atty/mode:define-key 'reference-mode "wheel-up" #'guide-wheel-up)
+(atty/mode:define-key 'reference-mode "wheel-down" #'guide-wheel-down)
 (atty/mode:define-key 'reference-mode "mouse-1" #'guide-click)
 (atty/mode:define-key 'reference-mode "mouse-1-up" #'queue-ignore)
 (atty/mode:define-key 'reference-mode "RET" #'guide-read)

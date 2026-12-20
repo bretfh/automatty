@@ -155,6 +155,13 @@ def test(binary, peer_binary, root, *, real_ssh=False):
                 assert (peer/"answers").read_bytes() == b"2"
                 print("SSH disconnect cleared the choice. Mouse review sent one answer after reconnect.")
             os.write(fd, b"q")
+            see(b"LOCAL")
+            # The top-right Back button follows the same path as q.
+            os.write(fd, b"\x02S")
+            see(b"q Back to twins", b"local")
+            os.write(fd, b"\033[<0;91;1M\033[<0;91;1m")
+            see(b"LOCAL")
+            os.write(fd, b"\x02d")
             assert proc.wait(5) == 0
         assert termios.tcgetattr(slave) == initial
         assert not list((root/"atty").glob(".links-*"))
