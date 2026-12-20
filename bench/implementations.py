@@ -15,14 +15,24 @@ import tempfile
 import time
 
 
-def batch(echo=False):
+WARMUP = 10
+SAMPLES = 200
+
+
+def batch(echo=False, trace=False):
     if echo and not Path("first").exists():
         Path("first").touch()
         tty.setraw(0)
+        received = []
         os.write(1, b"READY-FOR-ECHO")
         while value := os.read(0, 1):
             if value in (b"a", b"b"):
+                if trace:
+                    received.append(time.monotonic())
                 os.write(1, b"\r" + ("λ" if value == b"a" else "Ж").encode())
+                if trace and len(received) == WARMUP + SAMPLES:
+                    Path("received.tmp").write_text(json.dumps(received))
+                    Path("received.tmp").replace("received.json")
         return
     Path(str(os.getpid()) + ".ready").write_text(str(os.get_terminal_size()))
     data = b"".join((b"\033[32m%04d\033[0m  result " + b"x"*52 + b"\n") % i
@@ -58,7 +68,7 @@ def echo_trial(exe, root, env, count, trace_echo):
         samples = []
         trace = []
         origin = previous = time.monotonic()
-        for i in range(210):
+        for i in range(WARMUP + SAMPLES):
             start = time.monotonic()
             os.write(master, (b"a", b"b")[i % 2])
             if trace_echo:
@@ -68,17 +78,31 @@ def echo_trial(exe, root, env, count, trace_echo):
             samples.append((end - start)*1000)
             if trace_echo:
                 # Keep the trace in memory so disk writes cannot delay the next key.
-                trace.append(dict(index=i, warmup=i < 10, start_ms=round((start-origin)*1000, 3),
+                trace.append(dict(index=i, warmup=i < WARMUP, start_ms=round((start-origin)*1000, 3),
                                   gap_ms=round((start-previous)*1000, 3),
                                   write_ms=round((written-start)*1000, 3),
                                   reply_ms=round((end-written)*1000, 3),
                                   echo_ms=round(samples[-1], 3)))
                 previous = end
             time.sleep(.012)
-        latency = sorted(samples[10:])
+        latency = sorted(samples[WARMUP:])
         report = dict(binary=exe.name, panes=count, echo_ms_p50_p95_p99_max=
                       [round(latency[i], 3) for i in (99, 189, 197, 199)])
         if trace_echo:
+            # Both PTYs share the same monotonic clock. Split slow echoes at
+            # the child read, after the timed loop and before closing the PTY.
+            path = root/"received.json"
+            deadline = time.monotonic() + 3
+            while not path.exists():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("missing child echo trace")
+                time.sleep(.01)
+            received = json.loads(path.read_text())
+            assert len(received) == len(trace)
+            for row, at in zip(trace, received):
+                forward = (at - origin)*1000 - row["start_ms"]
+                row["to_child_ms"] = round(forward, 3)
+                row["from_child_ms"] = round(row["echo_ms"] - forward, 3)
             report["echo_trace"] = trace
         print(json.dumps(report), flush=True)
     finally:
@@ -99,7 +123,8 @@ def trial(exe, count, small, echo, trace_echo=False):
         (root/"config/atty").mkdir(parents=True)
         (root/"config/atty/init.lisp").write_text("(configure :desk t :check-for-updates nil)\n")
         job = root/"job"
-        job.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), "echo" if echo else "batch"]) + "\n")
+        mode = "trace" if trace_echo else "echo" if echo else "batch"
+        job.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(Path(__file__).resolve()), mode]) + "\n")
         job.chmod(0o700)
 
         def cli(*args):
@@ -177,8 +202,8 @@ def trial(exe, count, small, echo, trace_echo=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["echo"], ["batch"]):
-        batch(sys.argv[1] == "echo")
+    if sys.argv[1:] in (["echo"], ["trace"], ["batch"]):
+        batch(sys.argv[1] != "batch", sys.argv[1] == "trace")
     else:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("executables", nargs="+", type=Path)
@@ -186,7 +211,7 @@ if __name__ == "__main__":
         parser.add_argument("--repeat", type=int, default=1)
         parser.add_argument("--echo", action="store_true", help="measure attached prompt echo instead of bursts")
         parser.add_argument("--trace-echo", action="store_true",
-                            help="run echo with per-key write, reply and scheduling gap times in milliseconds")
+                            help="trace per-key timing, including delivery to the child and the return trip")
         parser.add_argument("--small-pages", action="store_true")
         args = parser.parse_args()
         for n in args.panes:

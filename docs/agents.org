@@ -273,7 +273,8 @@ can only check text on screen.
 The reader looks for the Action Required title, a hidden cursor,
 a complete question, recognized numbered choices, a selection and
 the confirmation hint. A command needs a visible command line. An edit
-needs a destination and a visible change. Moving the highlight keeps
+needs a destination and a visible change for each file. For multi-file
+edits, check the full patch in Codex before approving. Moving the highlight keeps
 the question ID. Changing the visible diff invalidates it. See
 =agent observe= for the current selection. If the menu is clipped,
 the title is customized or the wording differs, open the pane to check.

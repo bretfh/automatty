@@ -121,7 +121,16 @@ with lab(binary) as (root, env, cli):
         time.sleep(.3)
         assert list(root.glob("*.choice")) == choices
         send(b"q")
-    print("Independent reconnect, direct waiting-list decision and stale stage cancellation passed")
+    # Reopen the directory after the owner restarts. Follow the remaining
+    # question to the original pane and return without answering it.
+    with terminal("servers", "--waiting") as send:
+        send(None, "Enter Review", "Expand checkout" if other == "west" else "Shift gateway")
+        send(b"\r", "Review queue", "Do you want to proceed?")
+        send(b"o", "Zoom")
+        send(b"\x02d", "servers", "Enter Review")
+        send(b"q")
+    assert list(root.glob("*.choice")) == choices
+    print("Reconnect, direct review, stale cancellation and reattach after restart passed")
 
 if "--aws" in sys.argv:
     with lab(binary, cloud=True) as (root, env, cli):

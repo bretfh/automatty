@@ -1,6 +1,64 @@
 #+TITLE: Verifying Automatty
 
-** What the README measures
+** Under load on the v0.1.9 branch
+
+We compared the v0.1.8 tag, the initial Review build and the tuned
+branch on one Linux x86-64 machine with SBCL 2.6.4. Each 40-pane
+trial starts a fresh daemon, launches 40 PTYs and checks the last
+line in every pane after a burst of 80,000 colored lines. The memory
+and CPU figures cover the server alone. The table shows medians of
+three runs per build with the order rotated. Memory is proportional
+set size, measured before the burst and ten seconds after it began.
+
+| 40 panes | v0.1.8 | d738eff | a740a21 |
+|----------+--------+---------+---------|
+| Before output (MiB) | 95.99 | 96.34 | 94.80 |
+| After output (MiB) | 153.91 | 152.68 | 148.25 |
+| Idle CPU (% of one core) | 7.5 | 7.5 | 4.5 |
+| Burst CPU (seconds) | 0.88 | 0.82 | 0.57 |
+| Fresh inventory (ms) | 12.18 | 11.80 | 11.72 |
+
+The tuned build used less CPU in all three trials. Its memory after
+output ranged from 137.35 to 156.18 MiB. Memory and inventory times
+overlapped between builds. The first v0.1.8 trial overlapped with a
+packaged CLI check. None of the builds used =ATTY_SMALL_PAGES=.
+
+For the interactive test, 15 panes streamed logs while a sixteenth
+echoed alternating Unicode replies. We ran all six orderings of the
+three builds. Percentiles below pool 1,200 keys per build, after
+excluding ten warmup keys per run. Timing ends when the client emits
+the reply, before display refresh.
+
+| Client echo (ms) | v0.1.8 | d738eff | a740a21 |
+|------------------+--------+---------+---------|
+| p50 | 0.400 | 0.459 | 0.364 |
+| p95 | 0.888 | 0.869 | 0.763 |
+| p99 | 5.611 | 4.183 | 1.527 |
+| Slowest | 58.358 | 51.286 | 51.806 |
+
+All three builds had three replies over 20 ms. On the tuned build
+each delay occurred before the foreground program read its key.
+The slowest key took 51.391 ms to reach that point and 0.415 ms to
+return. This narrows the search. It doesn't explain the earlier
+949.6 ms outlier, which did not recur.
+
+The Linux process scan now reads two fields from each process record.
+Ten scans on this host allocated 1.79 MB, down from 65.08 MB. Saving
+history now copies stored color runs directly. Socket reads reuse the
+input buffer, and a local inventory needs one connection.
+
+See the [[file:measurements/linux-sbcl-v019-tuning.jsonl][per-run results, individual keys and slow replies]]. For a fresh
+comparison, build each revision with a different executable name
+and run the following commands with this checkout's harness. Rotate
+the executable order between runs to reproduce the tables.
+
+#+begin_src sh
+python3 -B bench/implementations.py ./release ./review ./tuned --panes 40
+python3 -B bench/implementations.py ./release ./review ./tuned --panes 16 --trace-echo
+make -s eval FORM='(time (dotimes (i 10) (pty::scan-groups)))'
+#+end_src
+
+** Earlier SBCL memory tuning
 
 On 2026-12-19 we compared two Linux x86-64 builds using SBCL 2.6.4.
 The baseline used SBCL's default control stack and a 64 MiB collection
@@ -71,8 +129,13 @@ Each JSON record includes =echo_trace=. The first ten keys are marked
 =warmup= and excluded from the summary. =gap_ms= includes the requested
 12 ms pause after the prior reply. =write_ms= measures writing the key
 to the PTY. =reply_ms= runs from that write returning until the client
-emits the expected character. It includes scheduling delays. The harness
-buffers the trace until all 210 keys are complete.
+emits the expected character. It includes scheduling delays.
+
+The current harness also timestamps each key in the foreground program.
+=to_child_ms= runs from the start of the write to the program reading
+that byte. =from_child_ms= runs from there through the echo and display
+update to the harness seeing the reply. Both processes use the same
+monotonic clock. They buffer the trace until all 210 keys are complete.
 
 ** Review queue development build on Linux
 
@@ -259,8 +322,17 @@ For embedders, =term:row-text= returns the text of a row, skipping
 wide-character padding. =term:term-dump-row-string= keeps one character
 per terminal column for callers that index the grid. A cell retains up to
 32 extra code points. This covers selected combining marks, skin tones
-and joined emoji. Full Unicode segmentation, font rendering, search and
-clipboard behavior need separate checks.
+and joined emoji. Full Unicode segmentation and font rendering remain
+separate questions.
+
+On Guix, =make test-clipboard= copies text in Desk, checks the OSC 52
+bytes, then passes that frame through a focused Alacritty window on
+a private X display. It reads back the selection with =xclip= and checks
+the accent, wide character and joined emoji. It leaves the desktop
+clipboard alone. [[file:../tests/clipboard-macos.lisp][The macOS CI check]] uses the native Apple Silicon
+GUI’s copy handler and reads the runner’s pasteboard with =pbpaste=.
+These checks cover specific hosts and settings. A terminal can block
+OSC 52 writes.
 
 ** Host matrix
 
@@ -343,9 +415,24 @@ CLI inside Automatty with a temporary home and a loopback provider.
 The provider asks to run =printf atty-probe=. The test moves the
 selection, tries a stale ID, checks denial by number and by name,
 and checks that a used ID cannot answer twice. It also approves the
-command once and checks the tool result. A separate request proposes
-adding =note.txt=. The test declines the edit and checks that no file
-was written. No API key or external model is involved.
+command once and checks the tool result. Separate requests add one and
+two files. The test verifies the contents on approval and checks that
+declining creates no file. In a 125 × 50 pane both destinations and
+changes are visible. A clipped heading or a folded file with no visible
+change must leave the decision to the user in the pane.
+
+The recovery case uses a fresh Codex home with one conversation and an
+explicit =codex resume --last= policy. The test saves the panes, kills
+its own daemon, starts a replacement and submits another prompt. The
+loopback provider checks the thread ID and both turns. The test also
+checks the rollout filename. This verifies one configured policy.
+=--last= can pick a different thread in a shared project.
+
+With Claude Code and Qwen Code on PATH, =make test-packaged= checks
+their startup screens in separate temporary homes. On Linux the reader
+recognized Claude Code 2.1.346 at the prompt and Qwen Code 0.14.5
+at sign-in. Only Qwen matched its recorded version. These tests need
+no credentials or external model.
 
 The [[file:../tests/operations.py][two-server exercise]] stages a decision while the other
 daemon restarts, sends it to the original pane and checks that a restart
@@ -357,8 +444,7 @@ The [[file:../tests/lifecycle.py][handoff exercise]]
 checks the event cursor gap and the pane’s origin after a restart.
 The [[file:../tests/server/actions.lisp][selection tests]] check the text selected for copying and
 where a search match lands for wide characters, combining accents and
-joined emoji. Testing the host clipboard still requires a terminal
-that accepts clipboard writes.
+joined emoji. The host checks are described in the Unicode section.
 
 ** Build with Miser
 

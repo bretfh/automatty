@@ -64,10 +64,11 @@ Run =atty workspace agents= again to rejoin the same session.
 
 ** Under load
 
-With 15 panes streaming colored logs, 95% of keystrokes in the
-sixteenth echoed back through the client in under 1.6 ms. That held
-across two Linux runs on SBCL. A separate test wrote 200,000 lines
-across 100 panes and checked the final line in every one.
+With 15 panes streaming colored logs, 99% of keystrokes in the
+sixteenth echoed back through the client in under 1.6 ms. We measured
+1,200 keys across six Linux runs on the SBCL development build. The
+slowest took 52 ms. A separate test wrote 200,000 lines across 100
+panes and checked the final line in every one.
 
 We also [[file:tests/lifecycle.py][restart the server halfway through typing a command]] and
 finish it in the same shell. The [[file:docs/verification.org][verification guide]] includes the raw

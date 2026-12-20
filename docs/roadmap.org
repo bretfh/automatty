@@ -18,7 +18,8 @@ has a repeatable test in the development tree.
      in a live CLI. See [[file:verification.org][how to reproduce it]].
    - [X] Approve a harmless command once, verify its output and decline
      a new file in Codex 0.177.1 using a loopback provider.
-   - [ ] Exercise accepted edits, multi-file changes and more packaged CLIs.
+   - [X] Accept one- and two-file edits in a disposable project. Check
+     Claude Code at its prompt and Qwen Code at sign-in.
 2. One workstation across servers
    - [X] Stage and send an answer while a second local daemon restarts.
      Invalidate the choice if the owning daemon restarts.
@@ -27,26 +28,31 @@ has a repeatable test in the development tree.
 3. Performance
    - [X] Capture [[file:verification.org][per-key timing]] and compare with the v0.1.8 tag.
    - [X] Measure SBCL and Miser on [[file:verification.org][the same workloads]].
-   - [ ] Reduce 40-pane memory, fresh inventory time and p99 echo latency
-     under load. Reproduce and explain the long echo delay.
+   - [X] Cut process scan allocations, save history without expanding
+     each row and measure the input and return paths separately.
+   - [ ] Explain the long echo outlier and establish whether the small
+     changes in 40-pane memory and inventory latency hold across hosts.
 4. Terminal fidelity
    - [X] Preserve the [[file:verification.org][tested accents and joined emoji]] through readback,
      scrollback, redraw and recovery.
    - [X] Check search highlights, mouse selection and the text sent for copying.
-   - [ ] Verify what reaches the desktop clipboard on each supported platform.
+   - [X] Read back the X clipboard through Alacritty and the native
+     Apple Silicon pasteboard on a macOS CI runner.
 5. Recovery
    - [X] Distinguish live handoff from disk recovery and surface the
      requested restart action. Check handoff in both runtime directions.
-   - [ ] Verify the conversation the CLI actually resumes after a crash
-     and the history retained under a storage limit.
+   - [X] Verify the Codex thread ID and prior turn after daemon failure
+     with an explicit resume policy. Check saved scrollback caps including zero.
 6. Programmable workflows
    - [X] Guard named actions with the same question ID as numeric answers.
    - [X] Expose a [[file:agents.org][resumable event stream]] with explicit gaps on reconnect.
 7. Everyday use
    - [X] Show waiting panes beside the live preview on wide screens.
      Keep a compact layout and check the Read and Send keys in a PTY.
-   - [ ] Check that new users can find, review and return to a remote
-     question with either keyboard or mouse, then reattach after restart.
+   - [X] Reopen the directory after the owner restarts, open the pending
+     question, enter the pane and detach without submitting an answer.
+   - [ ] Observe first-time users reviewing and returning to a remote
+     question by keyboard or mouse. Record wrong turns and completion time.
 
 ** Included in v0.1.8
 
