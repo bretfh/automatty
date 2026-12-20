@@ -75,9 +75,11 @@ with lab(binary) as (root, env, cli):
         send(b"\r", "nothing needs you")
         send(b"\x1b", "Decision recorded")
         send(b"\x02d", "servers", "Enter Review")
-        send(b"q", "Preflight", "Canary")
+        # Servers also lists both pane names. Wait for the workspace's
+        # Zoom control before sending another key, even on short PTY reads.
+        send(b"q", "Preflight", "Canary", "Zoom")
         send(b"\x02S", "q Back to checkout", "servers")
-        send(b"\x1b", "Preflight", "Canary")
+        send(b"\x1b", "Preflight", "Canary", "Zoom")
         send(b"\x02d")
     choices = list(root.glob("*.choice"))
     assert len(choices) == 1 and choices[0].read_bytes() == b"2", choices
