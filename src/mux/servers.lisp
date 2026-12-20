@@ -274,7 +274,7 @@
     (nreverse lines)))
 
 (defun choose-server (links poll waiting profiles message)
-  (let ((pending "") (selection nil) (pressed nil) (was nil) (changed nil)
+  (let ((pending "") (pasting nil) (selection nil) (pressed nil) (was nil) (changed nil)
         (staged nil) (sending nil) (target nil) (query "") (editing nil))
     (loop until tty:*asked-to-stop* do
       (when (and sending (not (sb-thread:thread-alive-p sending)))
@@ -376,7 +376,10 @@
                                  (setf changed nil staged nil selection action)
                                  (act :enter)))))))
                    (handle (event)
-                     (cond ((and (characterp event) (= 3 (char-code event))) (act :quit))
+                     (cond ((equal event '(:paste-start)) (setf pasting t))
+                           ((equal event '(:paste-end)) (setf pasting nil))
+                           (pasting nil)
+                           ((and (characterp event) (= 3 (char-code event))) (act :quit))
                            (editing
                             (let ((key (if (atom event) event (first event))))
                               (cond ((eq key :enter) (setf editing nil))
@@ -431,6 +434,7 @@
                      do (setf (endpoint-path link) (format nil "~A/~D" dir i)))
              (multiple-value-bind (row mode latest)
                  (tty:with-host (tty:+stdin+ :to tty:+stdout+)
+                   (pty:pty-write-string tty:+stdout+ (format nil "~C[?2004h" #\Escape))
                    (choose-server links poll waiting profiles (shiftf message nil)))
                (unless row (return))
                (setf waiting mode links latest)

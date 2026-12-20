@@ -106,7 +106,11 @@ arrived yet is kept until it has."
                   (tty:escape-sequence-to-key-event said at n nil)
                 (when (zerop took) (hold-input watcher said at n) (return))
                 (incf at took)
-                (when event (chord-event watcher event))))))
+                ;; Never stage or confirm a decision from clipboard text.
+                (cond ((equal event '(:paste-start)) (setf (watcher-ignoring-paste watcher) t))
+                      ((equal event '(:paste-end)) (setf (watcher-ignoring-paste watcher) nil))
+                      ((and event (not (watcher-ignoring-paste watcher)))
+                       (chord-event watcher event)))))))
 
 (defparameter +menu-delay+ 300
   "How long a prefix has to hang, in milliseconds, before the menu is drawn.")
@@ -148,17 +152,18 @@ arrived yet is kept until it has."
           (setf (watcher-partial-chord watcher) atty/mode:*pending*))
         (setf (watcher-behind watcher) t)))))
 
-(defun type-into-pane (watcher text)
-  "TEXT typed into the pane with WATCHER's focus."
-  (let ((pane (watcher-focus watcher)))
+(defun type-into-pane (watcher text &optional (pane (watcher-focus watcher)))
+  "Deliver typed text. A paste stays with the pane that received its opener."
+  (let ((focused (eq pane (watcher-focus watcher))))
     (when pane
       (let ((now (now-ms))
             (actor (actor-of watcher)))
         (setf (watcher-typed-at watcher) now
               (watcher-keyed-at watcher) (monotonic-ns))
         (when (watcher-following watcher) (stop-following (watcher-server watcher) watcher))
-        (scroll-to watcher pane 0)
-        (unmark watcher)
+        (when focused
+          (scroll-to watcher pane 0)
+          (unmark watcher))
         (on-pane pane (lambda ()
                         (pane-note-log pane now actor :keys (length text) t)
                         (when (and (pane-running pane) (pane-started pane))
@@ -196,17 +201,18 @@ arrived yet is kept until it has."
       (setf (watcher-reading watcher) nil)
       (tty:free-waiting w))))
 
-(defun handle-input (watcher said)
+(defun handle-unquoted-input (watcher said)
   "Pass what was typed to the pane, byte for byte, until the one byte that says
 a chord is starting. Once a chord has started, or while something on top takes
 the keys, bytes are read as keys and the pane does not see them. A mouse report
 this build has a name for goes to the mode. Motion without a button belongs
 only to a program that explicitly requested it."
   (when (watcher-reading watcher)
-    (return-from handle-input (keys-into watcher said)))
-  (when (and (watcher-overlays watcher)
-             (not (overlay-passes-keys-p (first (watcher-overlays watcher)))))
-    (return-from handle-input (handle-key watcher said)))
+    (return-from handle-unquoted-input (keys-into watcher said)))
+  (when (or (watcher-ignoring-paste watcher)
+            (and (watcher-overlays watcher)
+                 (not (overlay-passes-keys-p (first (watcher-overlays watcher))))))
+    (return-from handle-unquoted-input (handle-key watcher said)))
   (let* ((said (pending-input watcher said))
          (out (make-array (length said) :element-type 'character :fill-pointer 0))
          (at 0)
@@ -260,3 +266,44 @@ only to a program that explicitly requested it."
                                (t (vector-push ch out) (incf at))))))
                         (t (incf at) (vector-push ch out))))))
       (send))))
+
+(defparameter +paste-open+ (concatenate 'string (string #\Escape) "[200~"))
+(defparameter +paste-close+ (concatenate 'string (string #\Escape) "[201~"))
+
+(defun paste-boundary (watcher marker text start)
+  "Return the offset after MARKER. Remember only the length of a split
+delimiter. Its bytes have already gone to the pane, so Escape never waits."
+  (let ((matched (watcher-paste-matched watcher)))
+    (loop :for i :from start :below (length text)
+          :for ch := (char text i)
+          :do (cond ((char= ch (char marker matched))
+                     (when (= (incf matched) (length marker))
+                       (setf (watcher-paste-matched watcher) 0)
+                       (return (1+ i))))
+                    ;; Escape occurs only at the start of either marker.
+                    (t (setf matched (if (char= ch #\Escape) 1 0))))
+          :finally (setf (watcher-paste-matched watcher) matched))))
+
+(defun handle-input (watcher said)
+  "Keep bracketed payloads out of mouse and command decoding, even when
+the wire splits either delimiter or delivers the next shortcut with the paste."
+  (loop :with at := 0
+        :for target := (watcher-paste-target watcher)
+        :while (< at (length said))
+        :do (cond
+              (target
+               (let ((end (paste-boundary watcher +paste-close+ said at)))
+                 (type-into-pane watcher (subseq said at end) target)
+                 (unless end (return))
+                 (setf (watcher-paste-target watcher) nil at end)))
+              ((and (watcher-bracketed-sent watcher) (watcher-focus watcher)
+                    (not (watcher-reading watcher)) (not (watcher-ignoring-paste watcher))
+                    (not (watcher-overlays watcher))
+                    (not (watcher-partial-chord watcher)))
+               (let ((end (paste-boundary watcher +paste-open+ said at)))
+                 (handle-unquoted-input watcher (if (or end (plusp at)) (subseq said at end) said))
+                 (unless end (return))
+                 (setf (watcher-paste-target watcher) (watcher-focus watcher) at end)))
+              (t
+               (setf (watcher-paste-matched watcher) 0)
+               (return (handle-unquoted-input watcher (if (zerop at) said (subseq said at))))))))

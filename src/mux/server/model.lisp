@@ -91,6 +91,10 @@ command line."
   (answered 0 :type integer)
   (following nil)                       ; the id of the watcher this one goes where
   (bracketed-sent nil)
+  (focus-reporting-sent nil)
+  (ignoring-paste nil)
+  (paste-target nil)
+  (paste-matched 0 :type fixnum)
   (mode 'pane-mode)
   (partial-chord nil :type list)
   (pending-since nil)

@@ -198,6 +198,7 @@ are twelve, and clearing a line is two fills."
   (insert-mode nil :type boolean)
   (keypad-mode nil :type boolean)
   (keypad-application-mode nil :type boolean)
+  (focus-reporting nil :type boolean)
   (bracketed-paste nil :type boolean)
   (cursor-visible t :type boolean)
   (cursor-style :block)
@@ -469,7 +470,7 @@ encoded, on SELECTION.")
   '(cursor-x cursor-y saved-cursor-x saved-cursor-y alt-saved-cursor-x alt-saved-cursor-y
     attrs saved-attrs alt-saved-attrs scroll-top scroll-bottom
     auto-margin wrap-pending insert-mode keypad-mode keypad-application-mode
-    bracketed-paste cursor-visible cursor-style origin-mode newline-mode
+    focus-reporting bracketed-paste cursor-visible cursor-style origin-mode newline-mode
     reverse-video reverse-wraparound synchronized-output
     mouse-mode mouse-utf8 mouse-sgr mouse-urxvt mouse-sgr-pixels
     g0 g1 g2 g3 active-charset title cwd))

@@ -387,7 +387,7 @@ made now takes the next."
        (on-pane ,it (lambda () (let ((,term (pane-term ,it))) ,@body))))))
 
 (defstruct (shown (:constructor %make-shown))
-  screen (history 0 :type fixnum) (pushed 0 :type fixnum) (paste nil) (at 0 :type integer)
+  screen (history 0 :type fixnum) (pushed 0 :type fixnum) (paste nil) (focus-reporting nil) (at 0 :type integer)
   (echoed 0 :type integer))
 
 (defun pane-drew-over-p (pane)
@@ -414,6 +414,7 @@ made now takes the next."
                                     0
                                     (term:term-scrollback-size term))
                        :pushed (term:term-scrollback-pushed (pane-term pane))
+                       :focus-reporting (term:term-focus-reporting term)
                        :paste (and (term:term-bracketed-paste term) t)))))
 
 (defun pane-show-history (pane)
@@ -421,12 +422,19 @@ made now takes the next."
          (had (pane-shown pane))
          (history (if (term:term-in-alt-screen term) 0 (term:term-scrollback-size term)))
          (pushed (term:term-scrollback-pushed term))
+         (focus-reporting (term:term-focus-reporting term))
          (paste (and (term:term-bracketed-paste term) t)))
     (unless (and (= history (shown-history had)) (= pushed (shown-pushed had))
+                 (eq focus-reporting (shown-focus-reporting had))
                  (eq paste (shown-paste had)))
       (setf (pane-shown pane) (%make-shown :screen (shown-screen had) :history history
+                                           :focus-reporting focus-reporting
                                            :pushed pushed :paste paste :at (shown-at had)
                                            :echoed (shown-echoed had))))))
+
+(defun pane-reports-focus-p (pane)
+  (let ((shown (pane-shown-now pane)))
+    (if shown (shown-focus-reporting shown) (term:term-focus-reporting (pane-term pane)))))
 
 (defun pane-pastes-p (pane)
   (let ((shown (pane-shown-now pane)))

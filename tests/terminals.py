@@ -39,8 +39,10 @@ HOSTS = {
     "qterminal": ["qterminal", "-e"],
 }
 HEADLESS = {"tmux", "screen", "foot"}
-INPUT = {"modified_arrow": b"\033[1;5C",
-         "composed_paste": "\033[200~é e\u0301 中\033[201~".encode()}
+INPUT = {"focus": b"\033[O\033[I",
+         "modified_arrow": b"\033[1;5C",
+         "composed_paste": "\033[200~é e\u0301 中\033[201~".encode(),
+         "literal_paste": b"\033[200~a\002d\033[<0;4;2Mb\033[201~"}
 CASES = {
     "osc8_text": ("\033[4;1H\033]8;;https://example.org\033\\link\033]8;;\033\\", [4, 5]),
     "absolute": ("\033[3;4H", [3, 4]),
@@ -96,16 +98,25 @@ def pane(root):
     result = probe()
     size = termios.tcgetwinsize(0)
     (root / "pane").write_text(json.dumps(result))
-    os.write(1, b"\033[?2004h\033[2J\033[1;1HATTYBEG")
+    os.write(1, b"\033[?1004h\033[?2004h\033[2J\033[1;1HATTYBEG")
     # Exercise client decoding in each host session with identical input bytes.
     observed = {}
-    for key, expected in INPUT.items():
+    def read_exact(expected):
         data = b""
         while len(data) < len(expected) and select.select([0], [], [], 2)[0]:
             part = os.read(0, len(expected)-len(data))
             if not part:
                 break
             data += part
+        return data
+
+    for key, expected in INPUT.items():
+        data = read_exact(expected)
+        # VTE and foot immediately announce the current focus when 1004
+        # is enabled. Preserve that report separately from the injected pair.
+        if key == "focus" and data in (b"\033[I\033[O", b"\033[O\033[O"):
+            (root / "initial-focus").write_text(data[:3].hex())
+            data = data[3:] + read_exact(expected[3:])
         observed[key] = data.hex()
     (root / "input").write_text(json.dumps(observed))
     for _ in range(100):
@@ -155,7 +166,16 @@ def relay(root, binary):
                     start = cursor()
                     if not start:
                         raise TimeoutError("no host cursor report")
-                    os.write(master, b"".join(INPUT.values()))
+                    # Delimiters may span several client reads. The payload
+                    # contains both a detach key and a mouse press.
+                    assert b"\033[?1004h" in frame and b"\033[?2004h" in frame
+                    for key, payload in INPUT.items():
+                        if key == "literal_paste":
+                            for part in (payload[:3], payload[3:-3], payload[-3:]):
+                                os.write(master, part)
+                                time.sleep(.04)
+                        else:
+                            os.write(master, payload)
                     (root / "next").touch()
                 elif start and not end and b"ATTYEND" in frame:
                     end = cursor()
@@ -189,6 +209,8 @@ def host(root, binary):
         result["native"] = probe()
         result["frame"], result["cursor_restored"] = relay(root, binary)
         result["input"] = json.loads((root / "input").read_text())
+        if (root / "initial-focus").exists():
+            result["initial_focus"] = (root / "initial-focus").read_text()
         result["resize"] = json.loads((root / "sizes").read_text())
         result["nested"] = json.loads((root / "pane").read_text())
     except Exception:

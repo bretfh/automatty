@@ -544,6 +544,7 @@ start, without touching what is on the screen or in the scrollback."
         (term-auto-margin term) t
         (term-insert-mode term) nil
         (term-keypad-mode term) nil
+        (term-focus-reporting term) nil
         (term-bracketed-paste term) nil
         (term-cursor-visible term) t
         (term-cursor-style term) :block

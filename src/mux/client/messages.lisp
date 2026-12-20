@@ -24,6 +24,8 @@
                (tty:screen-cursor-style screen) style))
        (setf (client-dirty client) t)))
     (:bell (host-write client (string (code-char 7))))
+    (:focus-reporting
+     (host-write client (format nil "~C[?1004~C" (code-char 27) (if (second form) #\h #\l))))
     (:bracketed-paste
      (host-write client (format nil "~C[?2004~C" (code-char 27) (if (second form) #\h #\l))))
     (:copied

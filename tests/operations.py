@@ -63,7 +63,12 @@ with lab(binary) as (root, env, cli):
         send(b"\x02S", "servers", "Traffic bot", "Release bot")
         send(b"w", "Enter Review", "Expand checkout", "Shift gateway")
         send(b"\r", "Review queue", "oldest first", "Do you want to proceed?")
-        send(b"r", "Do you want to proceed?")
+        # A paste containing a choice and Return cannot approve anything.
+        # Read and the deliberate choice after it still have to work.
+        send(b"\033[20")
+        time.sleep(.02)
+        send(b"0~1\r\033[201~r", "Do you want to proceed?")
+        assert not list(root.glob("*.choice"))
         send(b" ")  # Dismiss Read. The unchanged queue title need not repaint.
         send(b"2", "Send 2")
         assert not list(root.glob("*.choice"))
@@ -97,7 +102,8 @@ with lab(binary) as (root, env, cli):
 with lab(binary) as (root, env, cli):
     with terminal("servers", "--waiting") as send:
         send(None, "Expand checkout", "Shift gateway", "Stage")
-        staged = send(b"2", "Enter Send 2", "Staged on")
+        staged = send(b"\033[200~1\r\033[201~2", "Enter Send 2", "Staged on")
+        assert not list(root.glob("*.choice"))
         owner = "west" if b"Staged on west" in staged else "east"
         assert ("Staged on " + owner).encode() in staged
         other = "east" if owner == "west" else "west"

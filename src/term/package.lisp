@@ -51,6 +51,7 @@
    #:term-cursor-style
    #:term-title
    #:term-cwd
+   #:term-focus-reporting
    #:term-bracketed-paste
    #:term-insert-mode
    #:term-keypad-mode
