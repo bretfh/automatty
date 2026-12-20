@@ -4,16 +4,16 @@
 
 ** Installing atty
 
-The [[file:releases/v0.1.9.md][v0.1.9 candidate]] can be built from the development branch with
-=make atty=. Run =./atty version= to check the build. Save your work and
-keep the old executable before switching. Use the new client to run
-=./atty restart-server= for each server you manage. A failed checkpoint
-leaves it running. Check the server log and available disk space before
-retrying. The commands below install the published release.
+Download [[https://github.com/bretfh/automatty/releases/tag/v0.1.9][Automatty v0.1.9]] for your machine. See the [[file:releases/v0.1.9.md][release notes]] for
+changes to Desk Review, SSH reconnection and session recovery.
 
-Download the archive for your machine from [[https://github.com/bretfh/automatty/releases/tag/v0.1.8][GitHub releases]].
-[[file:releases/v0.1.8.md][v0.1.8]] adds Desk, guided setup and review across servers. If you’re
-upgrading from v0.1.6, read the [[file:releases/v0.1.7.md][v0.1.7 configuration changes]] first.
+When upgrading, save your work and keep the old executable. Run
+=./atty version= to check the new client, then use it to run
+=./atty restart-server= for each server you manage. If a checkpoint
+fails, the server stays running. Check its log and available disk
+space before retrying. Upgrade both ends of an SSH connection before
+using named agent decisions. If you’re upgrading from v0.1.6, read
+the [[file:releases/v0.1.7.md][v0.1.7 configuration changes]] first.
 
 | Platform | Archive suffix |
 |----------+----------------|
@@ -28,7 +28,7 @@ In an empty directory, set =platform= to the matching CLI suffix without
 
 #+begin_src sh
 set -eu
-tag=v0.1.8
+tag=v0.1.9
 platform=linux-x86_64
 asset="atty-$tag-$platform.tar.gz"
 base="https://github.com/bretfh/automatty/releases/download/$tag"

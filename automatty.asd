@@ -2,7 +2,7 @@
                 :description "The language a config is written in"
                 :author "Bret Horne"
                 :license "GPL-3.0-or-later"
-                :version "0.1.8"
+                :version "0.1.9"
                 :depends-on (#:atty)
                 :serial t
                 :pathname "src/automatty/"

@@ -33,7 +33,7 @@ it in full. Press Return to send a staged answer. If the question changes
 or a teammate answers first, Automatty drops your choice. Scripts can
 use the same [[file:docs/agents.org][question ID]] to guard an answer.
 
-The v0.1.9 development build adds Codex command and file edit review,
+[[file:docs/releases/v0.1.9.md][Automatty v0.1.9]] adds Codex command and file edit review,
 a live pane preview beside the queue and direct answers for short
 requests in the server list. When Gemini, OpenCode or Qwen asks to
 run a shell command, you can jump to its pane to answer. See the
