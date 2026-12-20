@@ -69,6 +69,7 @@ alone is looked for in the caller's session first."
                                              (list :subject (getf asks :subject)
                                                    :question (getf asks :question)
                                                    :detail (getf asks :detail)
+                                                   :inspect-pane (if (getf asks :inspect-pane) t :json-false)
                                                    :chosen (getf asks :chosen)
                                                    :options (mapcar (lambda (o)
                                                                       (list :n (first o)

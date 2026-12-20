@@ -101,7 +101,8 @@
   (let* ((asks (getf row :asks))
          (lines (review-details row))
          (choices (getf asks :options))
-         (options (and (<= (+ 5 (length choices) (length lines)) height)
+         (options (and (not (getf asks :inspect-pane))
+                       (<= (+ 5 (length choices) (length lines)) height)
                        (review-line-fits-p (row-path row) (- width 2))
                        (every (lambda (line) (review-line-fits-p line (- width 2))) lines)
                        (loop for (n label) in choices
@@ -120,7 +121,9 @@
             (list (atty/ui:label " "))
             (if options
                 (loop for option in options collect (review-option q row option width))
-                (list (bar-button "review open" (slot (if choices "  o Open pane · request clipped" "  o Open pane to respond")
+                (list (bar-button "review open" (slot (cond ((getf asks :inspect-pane) "  o Open pane to inspect edit")
+                                                             (choices "  o Open pane · request clipped")
+                                                             (t "  o Open pane to respond"))
                                                        width :face :key-hint))))
             (list (atty/ui:label " ")
                   (cond (choice

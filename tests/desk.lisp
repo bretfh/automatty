@@ -98,6 +98,19 @@
         (mux::review-stage q row 2)
         (is (null (mux::review-staged q)))))))
 
+(test review-requires-the-edit-body-even-on-a-wide-screen
+  (let ((mux::+desk+ t))
+    (with-world (client server '((:session "todo" :id 1 :state :blocked :turn 7 :for 12000
+                                  :asks (:subject "Create a.txt?" :inspect-pane t
+                                         :options ((1 "Yes") (2 "No"))))))
+      (let* ((mux:*client* client) (q (mux::open-review client))
+             (row (first (mux::queue-rows q client)))
+             (screen (tty:make-screen :width 200 :height 35)))
+        (mux::draw-overlay q screen)
+        (is (search "inspect edit" (screen-text screen)))
+        (mux::review-stage q row 1)
+        (is-false (mux::review-staged q))))))
+
 (test review-never-stages-a-clipped-request
   (let ((mux::+desk+ t))
     (with-world (client server '((:session "todo" :id 1 :state :blocked :turn 7 :for 12000

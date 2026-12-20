@@ -266,6 +266,8 @@
                                        :collect line))))
       (list :subject (or (first before) question)
             :detail (or (getf seen :context) (rest before))
+            ;; Generic file prompts identify a path but not the proposed change.
+            :inspect-pane (and (eq (getf seen :screen) :edit) (null (getf seen :context)))
             :question question
             :options (loop :for option :in (getf seen :options)
                            :for n :from 1

@@ -213,7 +213,10 @@ exports remain until you remove them.
 Read =agent list --blocked --json=. Show the person deciding the subject,
 details and available options. Keep the server, generation, pane ID and
 =question_id= from that same row. For an approved choice, pass the
-original question ID back with the pane ID.
+original question ID back with the pane ID. If =asks.inspect_pane= is
+true, the reader identified an edit prompt without the change itself.
+Inspect the pane before deciding. Desk and Servers require you to open it.
+Direct CLI commands still allow a decision after that inspection.
 
 #+begin_src sh
 atty -L "$server" agent answer ":$pane_id" "$choice" --question "$question_id"

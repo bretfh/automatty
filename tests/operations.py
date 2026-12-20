@@ -140,7 +140,16 @@ if "--aws" in sys.argv:
             send(b"1", "Send 1")
             assert not (root/"fixed.json").exists()
             send(b"\r", "nothing needs you")
-            send(b"\x1b", "Verified", "1042.json")
+            send(b"\x1b", "Verified")
+            # A diff can reuse the first digit of an old delivery ID and
+            # send only "042.json". Inspect the complete pane for all keys.
+            for _ in range(100):
+                receipts = cli("-L", "west", "read-pane", "receipts:1.2")
+                if all(key in receipts for key in (b"1041.json", b"1042.json", b"1043.json")):
+                    break
+                time.sleep(.05)
+            else:
+                raise AssertionError(receipts[-800:])
             send(b"\x02d")
         with terminal("servers", "--waiting") as send:
             send(None, "Replay the batch")

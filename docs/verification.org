@@ -487,9 +487,12 @@ is needed. The test requires visible foreground process descriptors in
 With Claude Code and Qwen Code on PATH, =make test-packaged= checks
 their startup screens in separate temporary homes. On Linux the reader
 recognized Claude Code 2.1.346 at the prompt and Qwen Code 0.14.5
-at sign-in. The test types an unsent draft in Claude and moves the
-selection in Qwen. Only Qwen matched its recorded version. These tests need
-no credentials or external model.
+at sign-in. A loopback provider asks Claude to write a file in a temporary
+home with default permission prompts enabled. The test checks working
+and blocked states, an invalid question ID, denial, the absence of the
+file and return to idle. Qwen moves the sign-in selection without logging
+in. Only Qwen matched its recorded version. These tests need no credentials
+or external model.
 
 The [[file:../tests/operations.py][two-server exercise]] stages a decision while the other
 daemon restarts, sends it to the original pane and checks that a restart
