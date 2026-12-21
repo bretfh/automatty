@@ -2,7 +2,7 @@
                 :description "An extended VT100 terminal emulator"
                 :author "Bret Horne"
                 :license "GPL-3.0-or-later"
-                :version "0.1.9"
+                :version "0.2.1"
                 :depends-on ()
                 :serial t
                 :pathname "src/term/"

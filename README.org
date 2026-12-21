@@ -10,6 +10,10 @@ attention across machines and jump straight into the right pane.
 
 [[file:docs/install.org][Install]] · [[file:docs/guide.org][User guide]] · [[file:docs/agents.org][Scripting and SSH]] · [[file:examples/init.lisp][Example config]] · [[file:docs/verification.org][Benchmarks]]
 
+In [[file:docs/releases/v0.2.1.md][v0.2.1]], Desk puts sessions, windows and agents in one scrollable sidebar.
+Click =Preview= or press =Ctrl-b= then =W= to check a pane without leaving
+your current one. Press Return to open it or Escape to go back.
+
 ** A terminal you can share with your agents
 
 Your agent can read the output of tests you ran by hand. You can use
@@ -33,9 +37,9 @@ it in full. Press Return to send a staged answer. If the question changes
 or a teammate answers first, Automatty drops your choice. Scripts can
 use the same [[file:docs/agents.org][question ID]] to guard an answer.
 
-[[file:docs/releases/v0.1.9.md][Automatty v0.1.9]] adds Codex command and file edit review,
-a live pane preview beside the queue and direct answers for short
-requests in the server list. When Gemini, OpenCode or Qwen asks to
+You can review Codex commands and file edits beside a live pane preview
+and answer short requests directly in the server list. When Gemini,
+OpenCode or Qwen asks to
 run a shell command, you can jump to its pane to answer. See the
 [[file:docs/verification.org][tested CLI versions and recordings]].
 

@@ -17,7 +17,7 @@ def wait(predicate):
     raise TimeoutError(predicate)
 
 
-def trial(home, old, new, case):
+def trial(home, old, new, case, version="v0.1.8"):
     env = dict(PATH=os.environ["PATH"], LANG="C.UTF-8", SHELL="/bin/sh", TERM="xterm-256color",
                HOME=str(home), XDG_RUNTIME_DIR=str(home), XDG_CONFIG_HOME=str(home/"config"),
                XDG_STATE_HOME=str(home/"state"))
@@ -30,7 +30,7 @@ def trial(home, old, new, case):
                                 timeout=25, capture_output=True, check=success)
         return result.stdout if success else result
 
-    assert b"v0.1.8 (" in run(old, "version").splitlines()[0]
+    assert (version + " (").encode() in run(old, "version").splitlines()[0]
     client, daemon = (old, new) if case in ("old-client", "rollback") else (new, old)
     try:
         if case in ("old-client", "old-daemon"):
@@ -70,13 +70,19 @@ def trial(home, old, new, case):
             if case != "rollback":
                 row, = json.loads(run(new, "agent", "list", "--json"))
                 assert row["origin"] == ("disk" if case == "disk" else "live-handoff"), row
-        print("v0.1.8", case, "passed", flush=True)
+        print(version, case, "passed", flush=True)
     finally:
         if (home/"atty/lab").is_socket():
             run(new, "stop-server")
 
 
 if __name__ == "__main__":
-    for case in ("old-client", "old-daemon", "upgrade", "disk", "rollback"):
+    version = sys.argv[3] if len(sys.argv) > 3 else "v0.1.8"
+    assert version in ("v0.1.8", "v0.1.9")
+    # The named decision and snapshot protocol changed after v0.1.8.
+    cases = ["upgrade", "disk", "rollback"]
+    if version == "v0.1.8":
+        cases += ["old-client", "old-daemon"]
+    for case in cases:
         with tempfile.TemporaryDirectory(prefix="atty-upgrade-", dir="/tmp") as temp:
-            trial(Path(temp), Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), case)
+            trial(Path(temp), Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), case, version)

@@ -4,8 +4,8 @@
 
 ** Installing atty
 
-Download [[https://github.com/bretfh/automatty/releases/tag/v0.1.9][Automatty v0.1.9]] for your machine. See the [[file:releases/v0.1.9.md][release notes]] for
-changes to Desk Review, SSH reconnection and session recovery.
+Download [[https://github.com/bretfh/automatty/releases/tag/v0.2.1][Automatty v0.2.1]] for your machine. See the [[file:releases/v0.2.1.md][release notes]] for
+the new sidebar controls and live pane preview.
 
 When upgrading, save your work and keep the old executable. Run
 =./atty version= to check the new client, then use it to run
@@ -28,7 +28,7 @@ In an empty directory, set =platform= to the matching CLI suffix without
 
 #+begin_src sh
 set -eu
-tag=v0.1.9
+tag=v0.2.1
 platform=linux-x86_64
 asset="atty-$tag-$platform.tar.gz"
 base="https://github.com/bretfh/automatty/releases/download/$tag"
@@ -199,7 +199,7 @@ make release                  # local platform only, writes dist/release/
 
 [[file:../.github/workflows/ci.yml][CI]] tests Linux and macOS on pushes and pull requests. Successful
 =main= builds have downloadable CLI archives in the workflow run.
-Pushes to =v0.1.9-dev= also build all four archives for testing. Only
+Pushes to =v0.2.1-dev= also build all four archives for testing. Only
 a =v*= tag runs the publishing step of [[file:../.github/workflows/release.yml][Release]] for the archives,
 Apple silicon app and =SHA256SUMS=. The Linux Miser preview builds separately from source. See [[file:verification.org][verification]] for test
 requirements and the exact host coverage.

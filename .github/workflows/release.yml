@@ -6,7 +6,7 @@ name: Release
 
 on:
   push:
-    branches: ['v0.1.9-dev']  # Rehearse packaging without publishing.
+    branches: ['v0.2.1-dev']  # Rehearse packaging without publishing.
     tags:
       - 'v*'
 
@@ -71,6 +71,15 @@ jobs:
           echo 'f6f9a9fff7dd3b4d6ec9ef54e2a09e602514ab818809b6505bdd95d433dd61b2  previous/release.tar.gz' | sha256sum -c -
           tar xzf previous/release.tar.gz -C previous
           python3 -B tests/upgrade.py previous/atty dist/atty
+
+      - name: Check live handoff, disk recovery and rollback against v0.1.9
+        if: matrix.arch == 'x86_64'
+        run: |
+          mkdir v019
+          curl -fsSL --retry 3 https://github.com/bretfh/automatty/releases/download/v0.1.9/atty-v0.1.9-linux-x86_64.tar.gz -o v019/release.tar.gz
+          echo 'da7aaa657c0ba53cdd140addad58d304059a8f420e820ce035a50306765cfb90  v019/release.tar.gz' | sha256sum -c -
+          tar xzf v019/release.tar.gz -C v019
+          python3 -B tests/upgrade.py v019/atty dist/atty v0.1.9
 
       - name: Exercise the unpacked release on Amazon Linux 2023
         run: make FOREIGN=1 test-amazon-linux ATTY_OUT=dist/atty
