@@ -4,7 +4,10 @@
 
 
 (defclass screen-view (atty/ui:widget)
-  ((screen :initarg :screen :reader view-screen)))
+  ((screen :initarg :screen :reader view-screen)
+   ;; An explicit origin shows a top-aligned viewport. Queue cards keep
+   ;; their bottom-aligned tail of the latest output.
+   (origin :initarg :origin :initform nil :reader screen-origin)))
 
 (defun screen-view (screen &rest props)
   (apply #'make-instance 'screen-view :screen screen :expand 1 props))
@@ -14,19 +17,24 @@
            (values 0 0))
 
 (defmethod atty/ui:paint ((w screen-view) (m atty/cells:cells))
-           (let* ((screen (view-screen w))
-                  (grid (atty/cells:cells-grid m))
-                  (rows (min (atty/ui:height w) (tty:screen-height screen)))
-                  (from (- (tty:screen-height screen) rows))
-                  (into (+ (atty/ui:top w) (- (atty/ui:height w) rows)))
-                  (cols (min (atty/ui:width w) (tty:screen-width screen)
-                             (max 0 (- (atty/cells:cells-cols m) (atty/ui:left w))))))
-             (dotimes (i rows)
-               (let ((y (+ into i)))
-                 (when (and (<= 0 y) (< y (atty/cells:cells-rows m)) (plusp cols))
-                   (let ((row (svref grid y))
-                         (said (tty:screen-row screen (+ from i))))
-                     (term:copy-span row said (atty/ui:left w) 0 cols)))))))
+  (let* ((screen (view-screen w))
+         (origin (screen-origin w))
+         (x (or (car origin) 0))
+         (y (or (cdr origin) (max 0 (- (tty:screen-height screen) (atty/ui:height w)))))
+         (rows (min (atty/ui:height w) (- (tty:screen-height screen) y)))
+         (into (+ (atty/ui:top w) (if origin 0 (- (atty/ui:height w) rows))))
+         (cols (min (atty/ui:width w) (- (tty:screen-width screen) x)
+                    (- (atty/cells:cells-cols m) (atty/ui:left w)))))
+    (dotimes (i rows)
+      (when (and (<= 0 (+ into i)) (< (+ into i) (atty/cells:cells-rows m)) (plusp cols))
+        (let* ((src (tty:screen-row screen (+ y i)))
+               (dst (svref (atty/cells:cells-grid m) (+ into i)))
+               ;; A wide glyph in the last column would overwrite the edge.
+               (n (if (= 2 (term:char-display-width (term:row-char src (+ x cols -1))))
+                      (1- cols) cols)))
+          (term:copy-span dst src (atty/ui:left w) x n))))
+    (when origin
+      (ground-blanks m (atty/ui:left w) into cols rows (pane-ground nil)))))
 
 ;;; What the queue reads about the panes.
 

@@ -7,7 +7,7 @@
      :example "atty agent list --blocked --json"
      :related ("show-queue" "explain-pane" "server-attention"))
     (:kind :topic :name "workspace" :title "Organize your work"
-     :description "A session holds windows. Split a window to see two panes at once. Switch pane previews one job, while All windows shows the layout of the whole server. Reopening a named workspace returns to the existing session."
+     :description "A session holds windows. Split a window to see two panes at once. Sidebar jumps directly to a session or window. Preview lets you look at a pane before opening it. All windows shows the layout of the whole server. Reopening a named workspace returns to the existing session."
      :example "atty workspace ops deploy"
      :related ("split-right" "pane-navigator" "switchboard"))
     (:kind :topic :name "persistence" :title "Leave and come back"

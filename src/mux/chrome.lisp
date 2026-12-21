@@ -23,7 +23,11 @@
 
 (declaim (ftype (function (t) fixnum) chrome-left))
 (defun chrome-left (watcher)
-  (if (and watcher (watcher-session watcher) (rail-shown-p (watcher-view watcher))) (rail-columns) 0))
+  ;; A picker covers the sidebar, including under a nested Review or Help.
+  ;; Use the same boundary for drawing, wheel events and hit testing.
+  (if (and watcher (watcher-session watcher) (rail-shown-p (watcher-view watcher))
+           (not (and +desk+ (find 'navigator-mode (watcher-overlays watcher) :key #'mode-of))))
+      (rail-columns) 0))
 
 (declaim (ftype (function (t) fixnum) chrome-bottom))
 (defun chrome-bottom (watcher)
@@ -363,7 +367,9 @@ for a thumb to be anywhere.")
   "Where the thumb is on a track TRACK cells long for a view EXTENT long of
 TOTAL that is AT from the start: how far along the track it starts, and how
 long it is."
-  (let* ((long (max 1 (min track (round (* track extent) (max 1 total)))))
+  ;; Even a single hidden row needs a cell of travel.
+  (let* ((long (max 1 (min (if (> total extent) (1- track) track)
+                           (round (* track extent) (max 1 total)))))
          (room (- track long))
          (behind (max 0 (- total extent))))
     (values (if (plusp behind) (round (* room (min at behind)) behind) 0)
@@ -409,6 +415,24 @@ it GRABBED cells from its head is at POS."
              (head (max 0 (min room (- pos from grabbed))))
              (behind (max 0 (- (rail-total-of r) (rail-extent-of r)))))
         (if (plusp room) (round (* behind head) room) 0)))))
+
+(defun rail-clicked (r pos &key (step 3))
+  "Where a rail R is after a click at POS along it: an arrow steps, the track
+pages, the thumb stays where it is to be dragged; never past either end."
+  (let ((most (max 0 (- (rail-total-of r) (rail-extent-of r)))))
+    (min most
+         (case (rail-part r pos)
+           (:up (max 0 (- (rail-at-of r) step)))
+           (:down (+ (rail-at-of r) step))
+           (:above (max 0 (- (rail-at-of r) (rail-extent-of r))))
+           (:below (+ (rail-at-of r) (rail-extent-of r)))
+           (t (rail-at-of r))))))
+
+(defun rail-grabbed (r pos)
+  "How far along the thumb of R the cell at POS is."
+  (multiple-value-bind (from track) (rail-track r)
+    (let ((top (rail-thumb track (rail-extent-of r) (rail-total-of r) (rail-at-of r))))
+      (max 0 (- pos from top)))))
 
 (defmethod atty/ui:paint ((w rail) (m atty/cells:cells))
   (let* ((at (rail-at-of w)) (extent (rail-extent-of w)) (total (rail-total-of w))

@@ -77,6 +77,52 @@ know."
       (pane-write pane said)
       t)))
 
+(defun sidebar-bar-at (watcher y)
+  (let* ((edge (chrome-left watcher))
+         (bar (and (plusp edge) (region-at watcher (1- edge) y))))
+    (and (typep bar 'rail) (eq :sidebar (rail-runs bar)) bar)))
+
+(defun scroll-sidebar-to (watcher bar offset)
+  ;; Several reports can arrive before the next paint.
+  (let ((next (max 0 (min (- (rail-total-of bar) (rail-extent-of bar)) offset))))
+    (setf (view-sidebar-offset (watcher-view watcher)) next
+          (rail-at-slot bar) next
+          (watcher-behind watcher) t)))
+
+(defun desk-sidebar-wheel (watcher way x y)
+  "The sidebar owns wheel events even at an end or when all rows fit."
+  (when (and +desk+ x y (<= 0 x) (< x (chrome-left watcher))
+             (<= (chrome-top watcher (watcher-rows watcher)) y)
+             (< y (1- (watcher-rows watcher))))
+    (let ((bar (sidebar-bar-at watcher y)))
+      (when (and bar (member way '(:up :down)))
+        (scroll-sidebar-to watcher bar (+ (rail-at-of bar)
+                                          (if (eq way :down) +wheel-rows+ (- +wheel-rows+))))))
+    t))
+
+(defun desk-sidebar-pointer (watcher what button x y)
+  "Capture a thumb drag until release, even if the pointer leaves the sidebar."
+  (let ((held (watcher-held watcher)))
+    (cond
+      ((and (eq :sidebar (first held)) (member what '(:drag :release)))
+       (destructuring-bind (kind view bar grabbed) held
+         (declare (ignore kind))
+         (let ((live (sidebar-bar-at watcher (rail-start bar))))
+           (cond ((or (eq what :release) (not (eq view (watcher-view watcher)))
+                      (not live) (/= (rail-length live) (rail-length bar)))
+                  (setf (watcher-held watcher) nil))
+                 (t (scroll-sidebar-to watcher live (rail-at live y grabbed))))))
+       t)
+      ((and (eq what :press) (eq button :left) +desk+ (= x (1- (chrome-left watcher))))
+       (let ((bar (sidebar-bar-at watcher y)))
+         (when bar
+           (setf (watcher-held watcher) nil)
+           (if (eq :thumb (rail-part bar y))
+               (setf (watcher-held watcher)
+                     (list :sidebar (watcher-view watcher) bar (rail-grabbed bar y)))
+               (scroll-sidebar-to watcher bar (rail-clicked bar y :step 1)))
+           t))))))
+
 (defun handle-wheel (watcher way x y mods)
   "A notch of the wheel, WAY being :up or :down, over whatever is at (X, Y), or
 over the pane with the focus when nobody said where.
@@ -85,6 +131,7 @@ A program that asked for the mouse is told. One that has the whole screen and
 did not is sent the arrow keys, which is what it scrolls by. Anything else has
 its pane read back. With shift held it is always the pane that is read back,
 and so it is over the scrollbar, which is nobody's but the multiplexer's."
+  (when (desk-sidebar-wheel watcher way x y) (return-from handle-wheel t))
   (multiple-value-bind (pane hit) (pane-at watcher x y)
     (let* ((pane (or pane (watcher-focus watcher)))
            (sideways (member way '(:left :right)))
@@ -154,6 +201,7 @@ button it was, a program that asked for the mouse is told, from the press to
 the release, wherever the pointer went in between. Over a pane whose program
 did not ask, or with shift held, the left button dragged marks text, and what
 is marked when it comes up is copied."
+  (when (desk-sidebar-pointer watcher what button x y) (return-from handle-pointer t))
   (let ((held (watcher-held watcher)))
     (ecase what
       (:press

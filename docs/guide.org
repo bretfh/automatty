@@ -258,12 +258,18 @@ working. Opening it does not resize the panes.
 
 A session contains windows. Each window contains one or more terminal
 panes. At 130 columns and 14 rows or more, the sidebar lists sessions,
-windows and agents. Click a waiting agent to review its question or
-a working agent to visit its pane. =C-b T= toggles the sidebar when
-there is room. On a compact screen use the session and window names
-in the header.
+windows and agents. Click a session or window to go there immediately.
+Click a waiting agent to review its question or a working agent to visit
+its pane. Sessions, windows and agents share one scrollable list. Use the wheel or
+drag the scrollbar. Click the track to move a page or an arrow to move
+one row. New session and All windows stay at the bottom.
 
-The bottom row offers Switch, Find, split and swap actions as space
+Click =Sidebar= beside =Menu= or press =C-b T= to hide or reopen it.
+With the default width you can show it manually from 70 columns and
+14 rows. In smaller terminals use the session and window names in the
+header.
+
+The bottom row offers Preview, Find, split and swap actions as space
 allows. =Keys= shows shortcuts for the current view. Escape goes back
 one step. Click =‹ Terminal= to go straight to the live terminals.
 
@@ -272,9 +278,12 @@ one step. Click =‹ Terminal= to go straight to the live terminals.
   in this window. Sizes belong to the view and reset when the split
   layout changes. =Swap= exchanges the focused pane with the next one
   for everyone in the window. Pane numbers change, stable IDs stay put.
-- *Switch* (=C-b W=) previews one pane at a time. Click a row or use the arrows or
-  wheel to preview. Click a session heading to fold it. =Open= or
-  Return moves focus. Escape leaves it where it was.
+- *Preview* (=C-b W=) lets you look through panes without switching focus.
+  Click a row or use Up, Down or the wheel. Click a session heading to fold
+  it. Use Left, Right, Page Up and Page Down to see more of a large pane.
+  The preview keeps programs at their original size. In a small terminal
+  you get a picker alone. Click =Open= or press Return to go to a pane.
+  Escape returns to your original layout.
 - *All windows* (=C-b w=) groups windows by session. Press =l= to toggle live previews. Click a card
   to select it, then =Open= or click the selected card again to enter it.
   Click =-= or =+= to change the level of detail. The =filter= control

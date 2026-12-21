@@ -51,9 +51,29 @@ least this.")
 (defparameter +needs-width+ 17 "What needs you anywhere, or nothing.")
 (defparameter +session-width+ 8 "One other session: its name and its worst pane's glyph.")
 
+(defun fit-columns (text width &key pad)
+  "Fit whole display glyphs in WIDTH terminal cells, optionally filling the remainder."
+  (when (<= width 0) (return-from fit-columns ""))
+  (let ((used 0) (last 0))
+    (loop for i = 0 then (term:glyph-end text i) while (< i (length text))
+          for cells = (term:char-display-width (char text i))
+          do (when (> (+ used cells) width)
+               ;; Leave one cell for the ellipsis, even at a wide glyph.
+               (when (= used width)
+                 (setf i last)
+                 (decf used (term:char-display-width (char text last))))
+               (setf text (concatenate 'string (subseq text 0 i) "…"))
+               (incf used)
+               (return))
+             (when (plusp cells) (setf last i))
+             (incf used cells))
+    (if (and pad (< used width))
+        (concatenate 'string text (make-string (- width used) :initial-element #\Space))
+        text)))
+
 (defun slot (text width &key (face :default) background)
   "TEXT in a slot exactly WIDTH wide: cut when longer, padded when shorter."
-  (apply #'atty/ui:label (format nil "~vA" width (truncate-string (or text "") width))
+  (apply #'atty/ui:label (fit-columns (or text "") width :pad t)
          :face face
          (and background (list :background-color background))))
 
@@ -168,12 +188,16 @@ NARROW keeps three letters of each name."
        (list (bar-button "switch session"
                          (slot (format nil " +~D" rest) (if narrow 3 5) :face :quiet)))))))
 
+(defun desk-sidebar-fits-p (view)
+  (and (>= (view-rows view) 14) (>= (view-cols view) (+ (rail-columns) 48))))
+
 (declaim (ftype (function (view) boolean) rail-shown-p))
 (defun rail-shown-p (view)
   (and (view-rail-p view)
        (if +desk+
-           (and (>= (view-rows view) 14)
-                (>= (view-cols view) (+ (rail-columns) (if (eq :auto (view-rail-p view)) 108 48))))
+           (and (desk-sidebar-fits-p view)
+                (or (not (eq :auto (view-rail-p view)))
+                    (>= (view-cols view) (+ (rail-columns) 108))))
            (>= (view-cols view) +narrow-bar+))))
 
 (defun session-state (session)

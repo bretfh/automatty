@@ -4,7 +4,7 @@
 
 ;;; Previewing never changes the underlying session, focus or PTY size.
 ;;; A cursor is a pane key, or the name of a folded/session heading.
-(defstruct navigator cursor folded laid)
+(defstruct navigator cursor folded laid start (x 0) y (max-x 0) (max-y 0) (page 1))
 
 (atty/mode:define-mode navigator-mode ())
 (defmethod mode-of ((nav navigator)) 'navigator-mode)
@@ -25,9 +25,13 @@
   (let ((key (navigator-cursor nav)))
     (when (consp key) (pane-row-of watcher (car key) (cdr key)))))
 
+(defun navigator-select (nav key)
+  (unless (equal key (navigator-cursor nav))
+    (setf (navigator-cursor nav) key (navigator-x nav) 0 (navigator-y nav) nil)))
+
 (defun navigator-toggle (nav name)
-  (setf (navigator-cursor nav) name
-        (navigator-folded nav)
+  (navigator-select nav name)
+  (setf (navigator-folded nav)
         (if (member name (navigator-folded nav) :test #'equal)
             (remove name (navigator-folded nav) :test #'equal)
             (cons name (navigator-folded nav)))))
@@ -40,40 +44,73 @@
                     :selected selected :runs (lambda () (navigator-toggle nav key)))
         (let* ((row (pane-row-of watcher (car key) (cdr key)))
                (state (and (getf row :known) (getf row :state)))
+               (status (when (and state (>= width 28))
+                         (format nil " ~(~A~)" state)))
                (title (format nil "~A.~D ~A" (or (getf row :window) 1)
                               (1+ (or (getf row :at) 0)) (row-name row))))
           (gutter-row (if selected "▶" "")
                       (squeezed
                        (atty/ui:row :spacing 0
-                                    (atty/ui:label (format nil "~A " (state-glyph state)) :face (state-face state))
-                                    (slot title (- width (if (>= width 30) 15 6))
-                                          :face (if selected :strong :default))
-                                    (if (>= width 30)
-                                        (spark (last (pane-cells watcher (car key) (cdr key)) 8))
-                                        (atty/ui:label ""))))
-                      :selected selected :runs (lambda () (setf (navigator-cursor nav) key)))))))
+                         (slot title (- width 4 (length status)) :face (if selected :strong :default))
+                         (when status (atty/ui:label status :face (state-face state)))))
+                      :selected selected :runs (lambda () (navigator-select nav key)))))))
 
-(defun navigator-preview (nav watcher row)
+(defun navigator-pan (nav dx dy)
+  (setf (navigator-x nav) (max 0 (min (navigator-max-x nav) (+ (navigator-x nav) dx))))
+  (unless (zerop dy)
+    (setf (navigator-y nav)
+          (let ((next (+ (or (navigator-y nav) (navigator-max-y nav)) (* dy (navigator-page nav)))))
+            (when (< next (navigator-max-y nav)) (max 0 next))))))
+
+(defun navigator-preview (nav watcher row width height)
+  ;; Use the published screen at its original cell size. Never send a resize
+  ;; to a running program just to fit a preview beside the picker.
   (let* ((pane (and row (row-pane watcher row)))
-         (+pane-screen-rows+ (max 1 (- (watcher-rows watcher) (chrome-bottom watcher)
-                                       (chrome-top watcher (watcher-rows watcher)) 4)))
-         (screen (and pane (pane-screen-of watcher (row-key row)))))
-    (atty/ui:column
-     :align :stretch :expand 1
-     (band (squeezed
-            (atty/ui:label (if row (format nil " ~A  ~A" (row-address row) (row-name row))
-                               (format nil " ~A" (or (navigator-cursor nav) ""))) :face :strong))
-           (when row (keycap "↵" "Open" :runs "navigator open")))
-     (if screen (screen-view screen) (atty/ui:gap))
-     (band (squeezed (atty/ui:label
-                      (cond ((not row) " Enter to fold or expand")
-                            ((getf row :known)
-                             (format nil " ~A · ~(~A~)  ~A" (getf row :kind) (getf row :state)
-                                     (or (getf row :doing) "")))
-                            (t (format nil " ~A" (getf row :command))))
-                      :face (if (getf row :known) (state-face (getf row :state)) :quiet)))
-           (when (eq :blocked (getf row :state))
-             (keycap "N" "Review" :runs "navigator review" :face :chip-blocked))))))
+         (shown (and pane (pane-shown-now pane)))
+         (screen (cond (shown (shown-screen shown))
+                       (pane (with-term (term pane) (tty:snapshot-screen term nil)))))
+         (w (if screen (tty:screen-width screen) 0))
+         (h (if screen (tty:screen-height screen) 0))
+         (lines (max 1 (- height 2)))
+         ;; Follow the latest output, but keep a short shell at the top.
+         (end (or (loop for y downfrom (1- h) to lines
+                        unless (every (lambda (c) (char= c #\Space))
+                                      (term:row-chars (tty:screen-row screen y)))
+                          return (1+ y))
+                  lines))
+         (max-x (max 0 (- w width)))
+         (max-y (- end lines))
+         (x (min (navigator-x nav) max-x))
+         (y (min (or (navigator-y nav) max-y) max-y)))
+    (setf (navigator-max-x nav) max-x (navigator-max-y nav) max-y
+          (navigator-page nav) lines (navigator-x nav) x)
+    (when (navigator-y nav) (setf (navigator-y nav) y))
+    (flet ((pan (label dx dy enabled)
+             (if enabled
+                 (bar-button (lambda () (navigator-pan nav dx dy))
+                             (atty/ui:label label :face :key))
+                 (atty/ui:label label :face :quiet))))
+      (atty/ui:column :align :stretch :expand 1 :background-color (bar-face :bg-well)
+        (band (squeezed (atty/ui:label
+                         (if screen (format nil " Live preview   ~D×~D" w h) " Session")
+                         :face :strong))
+              (when row (keycap "↵" "Open" :runs "navigator open")))
+        (if screen (screen-view screen :origin (cons x y))
+            (atty/ui:column :expand 1
+              (atty/ui:label " Select a pane to preview it." :face :quiet)))
+        (band (squeezed (atty/ui:label
+                         (cond ((not row) " Enter to fold or expand")
+                               ((getf row :known)
+                                (format nil " ~A · ~(~A~)  ~A" (getf row :kind) (getf row :state)
+                                        (or (getf row :doing) "")))
+                               (t (format nil " ~A" (getf row :command))))
+                         :face (if (getf row :known) (state-face (getf row :state)) :quiet)))
+              (list (when (plusp max-x) (pan " ← " -12 0 (plusp x)))
+                    (when (plusp max-x) (pan " → " 12 0 (< x max-x)))
+                    (when (plusp max-y) (pan " PgUp " 0 -1 (plusp y)))
+                    (when (plusp max-y) (pan " PgDn " 0 1 (< y max-y)))
+                    (when (eq :blocked (getf row :state))
+                      (keycap "N" "Review" :runs "navigator review" :face :chip-blocked))))))))
 
 (defmethod draw-overlay ((nav navigator) screen)
   (let* ((watcher *client*)
@@ -81,23 +118,28 @@
          (at (or (position (navigator-cursor nav) entries :test #'equal) 0))
          (rows (tty:screen-height screen))
          (cols (- (tty:screen-width screen) (chrome-left watcher)))
-         (width (min 36 (max 16 (floor cols 3))))
          (count (max 1 (- rows (chrome-top watcher rows) (chrome-bottom watcher) 2)))
-         (start (max 0 (min (- (length entries) count) (- at (floor count 2))))))
-    (setf (navigator-cursor nav) (nth at entries))
+         (preview (and (>= cols 58) (>= count 5)))
+         (width (if preview (min 34 (floor cols 3)) cols))
+         ;; Don't recenter on a click. Keep the pointer on the same row.
+         (prior (or (navigator-start nav) (- at (floor count 2))))
+         (start (max 0 (min (- (length entries) count) at (max prior (- (1+ at) count))))))
+    (setf (navigator-start nav) start)
+    (navigator-select nav (nth at entries))
     (let* ((row (navigator-row nav watcher))
            (rail (apply #'atty/ui:column :align :stretch :min-width width
                         :background-color (bar-face :bg-dim)
-                        (loop :for key :in (nthcdr start entries) :repeat count
-                              :collect (navigator-item nav watcher key width)))))
+                        (loop for key in (nthcdr start entries) repeat count
+                              collect (navigator-item nav watcher key width)))))
       (setf (navigator-laid nav)
             (draw-overlay-tree
              (overlay-tree
-              :title "Switch pane" :path (atty/ui:label (if row (row-path row) "Sessions") :face :quiet)
-              :right (keycap "w" "All windows" :runs "navigator board")
+              :title "Preview panes" :path (atty/ui:label (if row (row-path row) "Sessions") :face :quiet)
+              :right (cond ((and (not preview) row) (keycap "↵" "Open" :runs "navigator open"))
+                           ((>= cols 40) (keycap "w" "All windows" :runs "navigator board")))
               :body (atty/ui:row :align :stretch :expand 1 :spacing 0
-                                 rail (atty/ui:rule :upright t :face :card)
-                                 (navigator-preview nav watcher row))
+                                 rail (when preview (atty/ui:rule :upright t :face :card))
+                                 (when preview (navigator-preview nav watcher row (- cols width 1) count)))
               :keys (not +desk+)
               :hints (atty/ui:row :spacing 0
                                   (hint "↑" "Previous" :runs "navigator previous")
@@ -114,7 +156,12 @@
   (let* ((nav (current-navigator))
          (entries (navigator-entries nav *client*))
          (at (or (position (navigator-cursor nav) entries :test #'equal) 0)))
-    (setf (navigator-cursor nav) (nth (max 0 (min (1- (length entries)) (+ at delta))) entries))))
+    ;; The wheel browses panes. Arrow keys can also select a fold button.
+    (loop for i = (+ at delta) then (+ i delta)
+          while (<= 0 i (1- (length entries)))
+          for key = (nth i entries)
+          when (or (not (getf *mouse-event* :wheel)) (consp key))
+            return (navigator-select nav key))))
 
 (defcommand (navigator-next :unlisted) () (navigator-step 1))
 (defcommand (navigator-previous :unlisted) () (navigator-step -1))
@@ -154,6 +201,15 @@ forward a click in a preview to the terminal underneath."
   (navigator-close)
   (open-board *client*))
 
+(defcommand (navigator-left :unlisted) () (navigator-pan (current-navigator) -12 0))
+(defcommand (navigator-right :unlisted) () (navigator-pan (current-navigator) 12 0))
+(defcommand (navigator-up-page :unlisted) () (navigator-pan (current-navigator) 0 -1))
+(defcommand (navigator-down-page :unlisted) () (navigator-pan (current-navigator) 0 1))
+
+(atty/mode:define-key 'navigator-mode "Left" #'navigator-left)
+(atty/mode:define-key 'navigator-mode "Right" #'navigator-right)
+(atty/mode:define-key 'navigator-mode "PageUp" #'navigator-up-page)
+(atty/mode:define-key 'navigator-mode "PageDown" #'navigator-down-page)
 (atty/mode:define-key 'navigator-mode "Down" #'navigator-next)
 (atty/mode:define-key 'navigator-mode "Up" #'navigator-previous)
 (atty/mode:define-key 'navigator-mode "wheel-up" #'navigator-previous)

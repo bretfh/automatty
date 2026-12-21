@@ -76,7 +76,7 @@
 (defun setup-preview (setup)
   (let ((values (setup-values setup)))
     (atty/ui:column :align :stretch :spacing 0
-                    (band (atty/ui:label (if (first values) " Desk   Switch   Find   Split" " ◆ Classic   Session rail")
+                    (band (atty/ui:label (if (first values) " Desk   Preview  Find   Split" " ◆ Classic   Session rail")
                                          :face :here)
                           (atty/ui:label (format nil " ~A ?  Keys " (third values)) :face :key-hint))
                     (band (list (atty/ui:label "   ● idle   " :face :state-idle)

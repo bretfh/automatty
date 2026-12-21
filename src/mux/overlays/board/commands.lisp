@@ -267,18 +267,6 @@ follows it when it is drawn."
             (setf (board-composing b) (less (board-composing b)))
             (setf (board-query b) (less (board-query b))))))))
 
-(defun rail-clicked (r pos &key (step 3))
-  "Where a rail R is after a click at POS along it: an arrow steps, the track
-pages, the thumb stays where it is to be dragged; never past either end."
-  (let ((most (max 0 (- (rail-total-of r) (rail-extent-of r)))))
-    (min most
-         (case (rail-part r pos)
-           (:up (max 0 (- (rail-at-of r) step)))
-           (:down (+ (rail-at-of r) step))
-           (:above (max 0 (- (rail-at-of r) (rail-extent-of r))))
-           (:below (+ (rail-at-of r) (rail-extent-of r)))
-           (t (rail-at-of r))))))
-
 (defun board-hit (b col line)
   "What is under a click at COL, LINE: (:runs form) for a button, (:rail-h
 session at) or (:rail-v at) for a rail, with the rail and how far along its
@@ -304,12 +292,6 @@ thumb was taken hold of when it was the thumb, else nil."
          (when (and (= col col-at) (<= top line) (< line (+ top height)))
            (return (list :rail-v (rail-clicked r line)
                          (and (eq :thumb (rail-part r line)) (list r (rail-grabbed r line)))))))))))
-
-(defun rail-grabbed (r pos)
-  "How far along the thumb of R the cell at POS is."
-  (multiple-value-bind (from track) (rail-track r)
-    (let ((top (rail-thumb track (rail-extent-of r) (rail-total-of r) (rail-at-of r))))
-      (max 0 (- pos from top)))))
 
 (defun board-handle-button (b runs watcher)
   "What a button on the board means."

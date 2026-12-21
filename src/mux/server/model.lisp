@@ -56,6 +56,8 @@ command line."
   (spots nil :type list)
   (bar-p +bar-by-default+)
   (rail-p (and +rail-by-default+ (if +desk+ :auto t)))
+  ;; Sidebar browsing belongs to this attachment, like pane scrollback.
+  (sidebar-offset nil :type (or null fixnum (member :window)))
   (shares nil :type list)
   (scrollbars-p +scrollbars-by-default+)
   (field-kind 0 :type fixnum)
@@ -229,6 +231,8 @@ command line."
       (and spot (cdr spot) (find (cdr spot) (window-panes window))))))
 
 (defun view-place (session view window focus zoomed)
+  (when (and (>= (view-window view) 0) (/= (view-window view) (window-id window)))
+    (setf (view-sidebar-offset view) :window))
   (setf (view-window view) (window-id window)
         (view-at view) (or (position (window-id window) (session-windows session) :key #'window-id) 0)
         (view-spots view) (acons (window-id window) (cons focus zoomed)

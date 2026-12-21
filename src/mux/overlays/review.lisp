@@ -48,7 +48,7 @@
             (getf asks :detail))))
 
 (defun review-line-fits-p (text space)
-  ;; SLOT truncates by character count and the renderer clips by cell width.
+  ;; Keep the conservative source-length check as well as the rendered width.
   (and (<= (length text) space) (<= (atty/cells:columns-of text) space)
        (equal text (endpoint-text text))))
 

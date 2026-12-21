@@ -90,6 +90,16 @@ A click is a key a mode can bind, and says where it landed as *MOUSE-POSITION*."
             (cond ((watcher-menu watcher)
                    (when (string= "mouse-1" (atty/mode:spelled key))
                      (let ((*client* watcher)) (handle-menu-click watcher))))
+                  ((and (member (watcher-mode watcher) '(reference-mode review-mode switchboard-mode))
+                        (let ((way (getf *mouse-event* :wheel))
+                              (x (car *mouse-position*)) (y (cdr *mouse-position*)))
+                          (if way
+                              (desk-sidebar-wheel watcher way x y)
+                              (desk-sidebar-pointer watcher
+                                (cond ((getf *mouse-event* :release) :release)
+                                      ((getf *mouse-event* :drag) :drag)
+                                      (t :press))
+                                (getf *mouse-event* :button) x y)))))
                   ((and (watcher-partial-chord watcher) (getf (rest event) :release)))
                   (t (press-chord watcher key))))))
       (press-chord watcher (event-key event))))
