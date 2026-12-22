@@ -21,6 +21,37 @@ extra = {k:v for k,v in os.environ.items()
          if k.startswith(("GUIX_", "VK_", "XDG_DATA", "FONTCONFIG_", "MESA_"))}
 
 
+def incompatible_server(root, env):
+    """An older daemon can answer health probes without supporting desktop."""
+    path = str(root/"legacy.sock")
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(path)
+        listener.listen()
+        listener.settimeout(5)
+        with sp.Popen([binary,"desktop","unwanted"], env=dict(env,ATTY_SOCKET=path),
+                      cwd=root, stdout=sp.PIPE, stderr=sp.PIPE) as client:
+            try:
+                while True:
+                    connection,_=listener.accept()
+                    with connection:
+                        connection.settimeout(4)
+                        with connection.makefile("rb") as stream:
+                            request=stream.read(int(stream.readline()))
+                            if request==b"(:KNOCK)":
+                                response=b'(:HERE "legacy" :ONE-SERVER "old")'
+                                connection.sendall(str(len(response)).encode()+b"\n"+response)
+                                continue
+                            assert request==b"(:DESKTOP)",request
+                            connection.shutdown(socket.SHUT_WR)
+                            assert stream.read()==b"", "client sent :open without desktop support"
+                            break
+                _,errors=client.communicate(timeout=4)
+                assert client.returncode and b"did not confirm desktop support" in errors,errors
+            finally:
+                if client.poll() is None:
+                    client.kill()
+
+
 @contextmanager
 def display(root, env):
     keep_pointer = runpy.run_path(str(Path(os.environ["LGE_ROOT"])/"test/native-wayland.py"))["keep_pointer"]
@@ -56,6 +87,7 @@ def display(root, env):
 
 
 with lab.lab(binary, extra) as (root, env, cli), display(root, env):
+    incompatible_server(root, env)
     log = out / "workspace.jsonl"
     def command(*args):
         return sp.check_output(args,env=env,cwd=root,timeout=10).decode().strip()

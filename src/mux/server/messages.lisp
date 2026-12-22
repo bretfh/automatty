@@ -29,7 +29,9 @@ here handles, or one that needs a session the watcher has not joined."
       t)))
 
 (define-message-handler :desktop ()
-  (unless (watcher-session watcher) (setf (watcher-desktop watcher) t)))
+  (unless (watcher-session watcher)
+    (setf (watcher-desktop watcher) t)
+    (send-message watcher '(:desktop-ready 2))))
 
 (defun desktop-ready-p (watcher)
   (and (watcher-desktop watcher) (eq (watcher-mode watcher) 'pane-mode)

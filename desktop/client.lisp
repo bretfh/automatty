@@ -160,7 +160,6 @@
 
 (defun attach (app name)
   (let ((wire (desk-wire *desk*)))
-    (send '(:desktop))
     (send (list :open name (atty::default-shell) (atty::cwd) 32 120 t nil))
     (sdl:ime (a:app-window app) 0 0 1 20)
     (loop while (atty::wire-open wire) do
@@ -179,14 +178,22 @@
       (when (desk-dirty *desk*) (setf (desk-dirty *desk*) nil) (a:frame app)))))
 
 (defun run (path name)
-  (a:with-app (app (a:make-app :title "Automatty" :width 1360 :height 800 :minimum '(540 320)
-                     :view (lambda (app)
-                             (declare (ignore app))
-                             (a:control :id "workspace" :role :viewport :w :grow :h :grow :painter #'draw))))
-    (let* ((wire (atty::connect-to path))
-           (*desk* (make-desk :wire wire :trace (equal (uiop:getenv "ATTY_DESKTOP_TRACE") "1"))))
-      (unwind-protect (attach app name)
-        (ignore-errors (send '(:detach)) (atty::wire-flush wire))
-        (atty::wire-close wire)))))
+  (atty::call-with-wire
+   path
+   (lambda (wire)
+     ;; Negotiate on this connection before sending :open. A terminal-only
+     ;; server must never acquire a new shell from a failed GUI launch.
+     (unless (member '(:desktop-ready 2)
+                     (atty::wire-request wire '((:desktop)) #'identity 2) :test #'equal)
+       (error "Server ~A did not confirm desktop support. Use a new server name, e.g. atty -L desktop-v2 desktop work."
+              (atty::server-name)))
+     (let ((*desk* (make-desk :wire wire :trace (equal (uiop:getenv "ATTY_DESKTOP_TRACE") "1"))))
+       (a:with-app (app (a:make-app :title "Automatty" :width 1360 :height 800 :minimum '(540 320)
+                          :view (lambda (app)
+                                  (declare (ignore app))
+                                  (a:control :id "workspace" :role :viewport :w :grow :h :grow
+                                             :painter #'draw))))
+         (unwind-protect (attach app name)
+           (ignore-errors (send '(:detach)) (atty::wire-flush wire))))))))
 
 (setf atty::*desktop-driver* #'run)

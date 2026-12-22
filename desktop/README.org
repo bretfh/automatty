@@ -20,10 +20,11 @@ API (tested with commit =2900f5a=). SBCL saves the Common Lisp client
 and the normal server into one executable. SDL3, Cairo and Pango are
 loaded from the Guix store when you open a window. Keep the build
 environment available on this machine. The regular terminal build
-doesn't depend on LGE. Use a named server started by
-this build so it understands the graphical workspace messages. The
-example starts a separate server called =desktop-v2= the first time you
-run it. Use that name again to return to its sessions.
+doesn't depend on LGE.
+
+The client checks for desktop support before it opens a shell. The
+example starts a separate server called =desktop-v2= the first time
+you run it. Use that name again to return to its sessions.
 
 Click a pane header to focus it. Use *+* for a shell in a new window or
 *Split* for a shell alongside the current one. Click a waiting agent to

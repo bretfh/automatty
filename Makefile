@@ -256,9 +256,9 @@ miser-atty: $(MISER_DIR)/miser-vm
 
 test-miser-atty: miser-atty
 	"$(MISER_OUT)" readers verify
-	python3 tests/agents.py "$(MISER_OUT)"
-	python3 tests/servers.py "$(MISER_OUT)"
-	python3 tests/lifecycle.py "$(MISER_OUT)"
+	python3 -B tests/agents.py "$(MISER_OUT)"
+	python3 -B tests/servers.py "$(MISER_OUT)"
+	python3 -B tests/lifecycle.py "$(MISER_OUT)"
 
 .PHONY: demo demo-aws
 demo-aws: $(ATTY_OUT)
