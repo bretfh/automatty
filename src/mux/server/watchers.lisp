@@ -275,6 +275,8 @@
     (setf (watcher-session watcher) session
           (watcher-fits watcher) nil)
     (adopt-view watcher seed)
+    (when (watcher-desktop watcher)
+      (setf (watcher-desktop-sent watcher) nil (watcher-desktop-layer watcher) nil))
     (when old (redraw-others old watcher)))
   (setf (watcher-rung watcher) (loop :for pane :in (session-panes session) :sum (pane-rang pane))
         (watcher-shadow watcher) (tty:make-screen :width (watcher-cols watcher)

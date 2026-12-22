@@ -1,0 +1,242 @@
+;;;; Presentation data for the graphical attachment. The same guide, prompt,
+;;;; review and scroll objects handle terminal keys and desktop clicks.
+(in-package #:atty)
+
+(defun desktop-overlay-screen (watcher)
+  (let ((top (first (watcher-overlays watcher))))
+    (cond ((menu-due-p watcher) (overlaid-screen watcher))
+          ((typep top '(or null guide prompt board scroll-view note confirm entry dropdown))
+           (setf (watcher-menu watcher) nil (watcher-field watcher) nil))
+          ;; Review uses the complete-question visibility check in draw-overlay.
+          (t (overlaid-screen watcher)))))
+
+(defun desktop-layer-frame (watcher layer model)
+  "Keep the legacy tools on a separate, blank backing store. Their clicks
+still refer to the widget tree which drew them."
+  (if (and layer (eq :layer (getf (getf model :panel) :kind)))
+      (let ((fresh (null (watcher-desktop-layer watcher))))
+        (when fresh
+          (setf (watcher-desktop-layer watcher)
+                (tty:make-screen :width (tty:screen-width layer) :height (tty:screen-height layer))))
+        (let ((runs (tty:screen-diff (watcher-desktop-layer watcher) layer)))
+          (when (or fresh runs)
+            (multiple-value-bind (said faces) (encode-runs layer runs)
+              (send-message watcher (list :layer said faces fresh))))))
+      (setf (watcher-desktop-layer watcher) nil)))
+
+(defun desktop-guide (g)
+  (let* ((matches (guide-matches g)) (row (nth (guide-index g) matches)))
+    (list :kind :help :title "Help" :query (guide-query g) :selected (guide-index g)
+          :back (and (guide-history g) t)
+          :items (loop for r in matches collect (list :name (guide-title r) :key (getf r :key)))
+          :detail (when row
+                    (list :title (guide-title row) :text (getf row :description)
+                          :example (getf row :example) :key (getf row :key)
+                          :current (guide-value row :current) :default (guide-value row :default)
+                          :links (guide-links row))))))
+
+(defun desktop-prompt (p)
+  (let* ((kind (prompt-kind p))
+         (items (prompt-showing p))
+         (index (prompt-index p)))
+    (if (eql kind #\/)
+        (let ((found (watcher-found *client*)))
+          (list :kind :find :query (prompt-query p) :total (getf found :n 0)
+                :from (getf found :from 0) :selected (+ (getf found :from 0) index)
+                :items (loop for (row start end text) in items for i from 0
+                             collect (list :id i :line (1+ row) :name text :start start :end end))))
+        (list :kind (if (eql kind #\:) :commands :picker)
+              :title (string-capitalize (prompt-title p)) :query (prompt-query p)
+              :selected index :free (and (prompt-free p) t)
+              :alternate (and (prompt-alt p) t)
+              :items (loop for it in items
+                           collect (if (eql kind #\:)
+                                       (list :name it :key (command-key (find-symbol
+                                                (string-upcase (substitute #\- #\Space it)) :atty)))
+                                       (list :name (item-text (funcall (prompt-text p) it)))))
+              :detail (when (and (eql kind #\:) (nth index items))
+                        (let ((name (nth index items)))
+                          (list :title name :text (command-doc name))))))))
+
+(defun desktop-board (b watcher)
+  "Project the switchboard cursor and filtered rows into a flat pane list."
+  (let* ((typing (board-composing b))
+         (rows (if typing (board-targets b watcher) (board-rows b watcher)))
+         (sessions (board-sessions b watcher))
+         (ordered (stable-sort (copy-list rows) #'<
+                               :key (lambda (r) (or (position (getf r :session) sessions :test #'equal)
+                                                    (length sessions)))))
+         (selected (position (cursor-key b watcher) ordered :test #'equal :key #'row-key)))
+    (list :kind :board :title (if typing "Prompt panes" "Switchboard")
+          :query (or typing (board-query b)) :selected (or selected (and ordered 0) -1)
+          :filtering (board-filtering b) :composing (and typing t)
+          :sort (board-sort b)
+          :items (loop for row in ordered
+                       collect (list :session (getf row :session) :window (getf row :window)
+                                     :group (or (getf row :window-name) (getf row :window))
+                                     :name (row-name row) :id (getf row :id)
+                                     :state (row-state row)
+                                     :picked (and (member (row-key row) (board-picked b) :test #'equal) t))))))
+
+(defun desktop-board-action (b watcher action item)
+  (cond
+    ((eq action :clear) (switchboard-cancel-typing))
+    ((board-composing b)
+     (when (eq action :accept) (switchboard-typed)))
+    ((eq action :filter) (switchboard-filter))
+    ((eq action :sort) (switchboard-sort))
+    ((and item (member action '(:choose :open :pick :review :compose)))
+     (when (board-filtering b) (switchboard-typed))
+     (board-goto b watcher (getf item :session) (getf item :window) (getf item :id))
+     (case action
+       (:open (switchboard-goto))
+       (:pick (switchboard-select))
+       (:review (when (eq (getf item :state) :blocked) (open-review watcher (row-key item))))
+       (:compose (switchboard-prompt))))))
+
+(defun desktop-inbox (q watcher)
+  ;; Keep the ticket identities separate from preview output and elapsed
+  ;; time. A redraw within a pane must not invalidate a click on its ticket.
+  (let* ((rows (queue-rows q watcher))
+         (current (review-sync q rows)))
+    (list :kind :review :title "Review queue" :selected (queue-index q)
+          :query (queue-query q) :filtering (queue-filtering q)
+          :sort (queue-order q) :every (queue-every q)
+          :path (and current (row-path current))
+          :items (loop for row in rows
+                       collect (list :name (row-name row) :session (getf row :session)
+                                     :id (getf row :id) :turn (getf row :turn)
+                                     :window (or (getf row :window-name) (getf row :window))
+                                     :kind (getf row :kind)
+                                     :subject (or (first (review-details row)) "Inspect this pane"))))))
+
+(defun desktop-request-context (watcher)
+  "The requesting pane may be in a different session from the attached shell."
+  (let ((q (current-queue)))
+    (when (typep q 'review)
+      (let* ((rows (queue-rows q watcher))
+             (row (review-sync q rows))
+             (screen (and row (pane-screen-of watcher (row-key row)))))
+        (list :ages (loop for r in rows collect (format-duration (row-duration r (now-ms))))
+              :lines (when screen
+                       (loop for y below (tty:screen-height screen)
+                             collect (string-right-trim " " (term:row-text (tty:screen-row screen y))))))))))
+
+(defun desktop-inbox-action (q watcher action item)
+  (case action
+    (:sort (queue-sort))
+    (:scope (queue-all-sessions))
+    (:filter (review-filter))
+    (:clear (queue-clear-filter))
+    (:accept (when (queue-filtering q) (queue-accept-filter)))
+    (:open (review-open))
+    (:choose
+     (when item
+       (let ((row (find (row-key item) (queue-rows q watcher) :test #'equal :key #'row-key)))
+         (when row
+           (when (queue-filtering q) (queue-accept-filter))
+           (review-pick q row)))))))
+
+(defun desktop-panel-data (watcher top)
+  (cond
+    ((watcher-menu watcher)
+     (list :kind :shortcuts :title "Shortcuts"
+           :items (loop for group in (menu-groups watcher)
+                        append (loop for (key name) in (rest group)
+                                     collect (list :name name :key key)))))
+    ((typep top 'board) (desktop-board top watcher))
+    ((typep top 'guide) (desktop-guide top))
+    ((typep top 'prompt) (desktop-prompt top))
+    ((typep top 'scroll-view)
+     (let ((found (watcher-found watcher)))
+       (list :kind :history :query (watcher-find-text watcher)
+             :total (getf found :n 0) :selected (+ (getf found :from 0) (or (getf found :current) 0)))))
+    ((typep top 'note) (list :kind :note :title (note-title top) :lines (note-lines top)))
+    ((typep top 'entry)
+     (list :kind :entry :title (entry-of-what top) :query (entry-of-text top)
+           :swap (entry-of-swap-label top)))
+    ((typep top 'confirm)
+     (list :kind :confirm :title "Confirm" :lines (list (confirm-of-question top))
+           :yes (confirm-of-yes-label top) :no (confirm-of-no-label top)))
+    ((typep top 'dropdown)
+     (list :kind :dropdown :title (first (dropdown-group top)) :selected (dropdown-index top)
+           :items (loop for (name cmd) in (rest (dropdown-group top))
+                        collect (list :name name :key (command-key cmd)))))
+    ((typep top 'review) (desktop-inbox top watcher))
+    (top (list :kind :layer :title (or (overlay-name top) "Workspace")
+               :top (chrome-top watcher (watcher-rows watcher))
+               :bottom (if (overlay-field top) 0 (chrome-bottom watcher))))))
+
+(defun desktop-panel (watcher)
+  "A click belongs to the panel and list that were presented. Reopening
+the same search also invalidates outstanding clicks."
+  (let* ((top (first (watcher-overlays watcher)))
+         (data (desktop-panel-data watcher top))
+         (key (and data (cons top data))))
+    (unless (equal key (watcher-desktop-panel-key watcher))
+      (incf (watcher-desktop-panel-version watcher))
+      (setf (watcher-desktop-panel-key watcher) key))
+    (when data (list* :serial (watcher-desktop-panel-version watcher) data))))
+
+(defun desktop-panel-action (watcher serial action index)
+  (let* ((*client* watcher)
+         (top (first (watcher-overlays watcher)))
+         (panel (desktop-panel watcher))
+         (items (getf panel :items))
+         (item (and (typep index '(integer 0 *)) (< index (length items)) (nth index items))))
+    (when (and panel (eql serial (getf panel :serial)))
+      (setf (watcher-behind watcher) t)
+      (cond
+        ((watcher-menu watcher)
+         (when (or (eq action :close) (and item (eq action :choose)))
+           (close-menu watcher)
+           (when item (run-command (getf item :name) watcher))))
+        ((eq action :close)
+         (if (typep top 'scroll-view) (exit-scroll-mode) (close-overlay top watcher)))
+        ((and (eq action :focus) (member (getf panel :kind) '(:help :commands :find)))
+         (let ((target (find index (views-in (watcher-geometry watcher))
+                             :key (lambda (v) (pane-id (view-pane v))))))
+           (when target
+             (close-overlay top watcher)
+             (when (desktop-ready-p watcher)
+               (setf (watcher-focus watcher) (view-pane target))))))
+        ((and (member action '(:help :commands :find))
+              (member (getf panel :kind) '(:help :commands :find)))
+         (close-overlay top watcher)
+         (ecase action
+           (:help (browse-help))
+           (:commands (commands))
+           (:find (find-in-pane))))
+        ((typep top 'board) (desktop-board-action top watcher action item))
+        ((typep top 'guide)
+         (case action
+           (:choose (when item (guide-select top index)))
+           (:back (guide-backward top))
+           (:clear (guide-clear))
+           (:link (when (typep index '(integer 0 99))
+                    (let ((link (nth index (getf (getf panel :detail) :links))))
+                      (when link (guide-open top link)))))))
+        ((and (member (getf panel :kind) '(:find :history)) (member action '(:older :newer)))
+         (loop repeat (if (typep index '(integer 1 16)) index 1)
+               do (search-pane (here-server) watcher nil nil nil (if (eq action :older) :next :back))))
+        ((typep top 'prompt)
+         (case action
+           (:choose (when item (prompt-moved top index)))
+           (:accept (when (or (prompt-free top) (prompt-chosen top)) (prompt-accept)))
+           (:alternate (prompt-accept-alternate))
+           (:clear (prompt-clear))
+           (:tab (prompt-descend))))
+        ((typep top 'dropdown)
+         (case action
+           (:choose (when item (dropdown-choose top (nth index (rest (dropdown-group top))))))
+           (:previous (dropdown-select-tab top (1- (dropdown-tab top))))
+           (:next (dropdown-select-tab top (1+ (dropdown-tab top))))))
+        ((typep top 'entry)
+         (case action (:accept (entry-accept)) (:swap (entry-toggle-kind))))
+        ((and (typep top 'confirm) (eq action :accept)) (confirm-yes))
+        ((typep top 'review) (desktop-inbox-action top watcher action item))))))
+
+(define-message-handler (:desktop-panel :session) (serial action index)
+  (when (watcher-desktop watcher)
+    (let ((*client* watcher) (*rows* (or *rows* (list nil))))
+      (call-guarded #'desktop-panel-action "desktop panel" watcher serial action index))))

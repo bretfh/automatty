@@ -16,7 +16,7 @@
 (defun load-serial (base parts)
   (loop for (kind name . options) in parts
         for path = (concatenate 'string base name)
-        unless (member name '("elsewhere" "gui") :test #'string=)
+        unless (member name '("elsewhere" "gui" "desktop") :test #'string=)
         do (ecase kind
              (:module (load-serial (concatenate 'string path "/") (getf options :components)))
              (:file (format t "~&Loading ~A~%" path)
@@ -28,7 +28,7 @@
           for name = (string (second form))
           for options = (cddr form)
           when (and (getf options :pathname)
-                    (not (member name '("ATTY/OBJC" "LIBATTY/TEST" "ATTY/TEST") :test #'string=)))
+                    (not (member name '("ATTY/OBJC" "ATTY/DESKTOP" "LIBATTY/TEST" "ATTY/TEST") :test #'string=)))
           do (load-serial (getf options :pathname) (getf options :components)))))
 
 (defun start-atty ()

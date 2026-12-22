@@ -12,6 +12,8 @@
   (format s "  atty servers --waiting    review blocked panes across connected servers~%")
   (format s "  atty servers         browse local and forwarded panes. See atty servers --help~%")
   (format s "  atty attach [<name>] join a session already running~%")
+  #-miser (when *desktop-driver*
+            (format s "  atty desktop [<name>]   graphical workspace with live terminal panes~%"))
   (format s "  atty gui [<name>]    the same as atty <name>, in a window of its own rather than this terminal~%")
   (format s "  atty list            the sessions, their windows and panes, how many need you, who is attached~%")
   (format s "  atty clients         every terminal attached, and what each is looking at~%")
@@ -201,6 +203,7 @@ is an error, and a command that did not go through exits with its status."
                (report-exit-reason (or (second args) "the first session")
                                    (attach-through-restarts path :name (second args)))))
             ((string= what "serve") (configure-server-memory) (serve-foreground (rest args)))
+            #-miser ((string= what "desktop") (desktop (or (second args) "0")))
             ((string= what "gui")
              #+(and darwin arm64) (gui-or-create :name (or (second args) "0"))
              #-(and darwin arm64) (error "atty gui is only for macs with Apple silicon yet"))

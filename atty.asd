@@ -113,6 +113,7 @@
                               :components ((:file "client")
                                            (:file "messages")
                                            (:file "cli")
+                                           (:file "desktop" :if-feature (:not :miser))
                                            (:file "gui" :if-feature (:and :darwin :arm64))))
                              (:file "commands")
                              (:file "agents")
@@ -134,6 +135,7 @@
                                             :components ((:file "model")
                                                          (:file "draw")
                                                          (:file "commands")))))
+                             (:file "desktop-panels")
                              (:file "keymap")
                              (:file "user")
                              (:file "readers")
@@ -194,3 +196,10 @@
                              (:file "release"))
                 :perform (asdf:test-op (o c)
                                        (uiop:symbol-call :atty/test :run-them)))
+
+(asdf:defsystem #:atty/desktop
+                :description "Graphical attachment using the LGE SDL application runtime"
+                :depends-on (#:automatty #:lge2/application)
+                :serial t
+                :pathname "desktop/"
+                :components ((:file "workspace") (:file "panels") (:file "client")))

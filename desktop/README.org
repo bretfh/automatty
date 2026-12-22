@@ -1,0 +1,78 @@
+#+title: Automatty desktop
+
+Run a graphical client against an Automatty server. The window gets its
+own tabs, scrollable session list, agent status, pane headers and review
+cards. Shells and agents still run in server-owned PTYs. Closing the window
+detaches the client. A terminal can attach to the same session.
+
+* Try it on Linux
+
+With Guix, a Vulkan driver and the LGE checkout beside this one, run
+
+#+begin_src sh
+make desktop
+dist/desktop/atty -L desktop-v2 desktop work
+#+end_src
+
+Use =LGE_ROOT=/absolute/path/to/lisp-game-engine-v2= for a different
+checkout. The optional =atty/desktop= system uses LGE's =lge2/application=
+API (tested with commit =2900f5a=). SBCL saves the Common Lisp client
+and the normal server into one executable. SDL3, Cairo and Pango are
+loaded from the Guix store when you open a window. Keep the build
+environment available on this machine. The regular terminal build
+doesn't depend on LGE. Use a named server started by
+this build so it understands the graphical workspace messages. The
+example starts a separate server called =desktop-v2= the first time you
+run it. Use that name again to return to its sessions.
+
+Click a pane header to focus it. Use *+* for a shell in a new window or
+*Split* for a shell alongside the current one. Click a waiting agent to
+read its question. Choose a response, then press *Send*. Escape cancels.
+The server checks the visible question again before sending an answer.
+If the full question or its choices won't fit, use *Open pane* to inspect
+the request directly. No answer buttons appear on a truncated request.
+
+*Help*, *Commands* and *Find* use the left side of the window. The panes
+keep receiving output. Click a pane header to resume work there, or
+press Escape to close the panel. In Find, scroll over the results or the
+pane to move between matches. Enter keeps the match in scrollback.
+Click *Live output* to follow the shell again.
+
+Use *Switchboard* above the session list to filter panes across sessions.
+Select a row to open its pane or review a waiting request. Check several
+rows and click *Prompt* to see the recipients before sending a message.
+The sidebar collapses automatically below 840 pixels. From 768 pixels up
+the top-left arrow can reopen it. Commands can open Switchboard at any
+size.
+
+Ctrl+Shift+T opens a window, Ctrl+Shift+F finds text, Ctrl+Shift+V pastes
+and Ctrl plus the equals, minus or zero key changes or resets text size.
+Existing prefix bindings still work. To continue in a terminal, run
+
+#+begin_src sh
+dist/desktop/atty -L desktop-v2 attach work
+#+end_src
+
+* Exercise the desktop
+
+=make desktop-check= runs a copy of the executable in a private Sway
+session with Xwayland disabled. It drives Wayland input with =wtype=
+and =wlrctl=. The two fixture servers use a temporary home. All approvals
+are simulated. Screenshots from =grim= and observations are written to
+=dist/desktop/captures/=. The test checks
+pane bounds at sizes from 540×320 to 2560×1440, switches between panels,
+and writes a marker on the last terminal row while Help is open.
+
+=make desktop-replay= repeats the exercise and loads the recorded steps
+into LGE Studio. It checks Next and Back in the Takes panel. Only
+fixture observations are replayed. No keystrokes go back to the servers.
+
+The fixture sets =ATTY_DESKTOP_TRACE=1= to emit workspace state and visible
+control bounds after frame submission. The trace can contain session names
+and question text, search results and typed prompts. Leave tracing off
+for private sessions.
+
+The desktop is experimental. Some tools, including the pane navigator
+and some queue views, draw their terminal widgets in a separate sheet.
+Font fallback, complex input and assistive technology support need
+further work.

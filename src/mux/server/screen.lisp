@@ -57,6 +57,8 @@ passed under an overlay. Answers whether it did."
                                         (zoomed (view-zoomed-in session view)))
   "What the session looks like: the bar, the rail of sessions and the panes
 under it."
+  (when (view-desktop-p view)
+    (return-from session-tree (desk-layout session view (or zoomed layout) focus)))
   (when +desk+
     (return-from session-tree (desk-tree session view layout focus zoomed)))
   (let ((panes (layout-tree layout focus session view zoomed)))
@@ -206,9 +208,48 @@ that changed. Answers the screen, or nil when it takes a compose."
       (place-cursor watcher screen tree)
       screen)))
 
+(defun desktop-workspace (session watcher)
+  "Describe visible panes in server cells. Send only to an opted-in attachment."
+  (let ((sessions (server-sessions (session-server session))))
+    (list :server (server-name) :session (session-name session)
+          :layout 2 :review (desktop-review watcher)
+          :panel (desktop-panel watcher) :context (desktop-request-context watcher)
+          :zoomed (and (watcher-zoomed watcher) t)
+          :overlay (and (or (watcher-overlays watcher) (watcher-menu watcher)) t)
+          :sessions (loop for s in sessions
+                          collect (list :name (session-name s) :state (session-state s)
+                                        :windows (length (session-windows s))))
+          :windows (loop for w in (session-windows session)
+                         collect (list :name (desk-window-title w) :id (window-id w)
+                                       :selected (same-window-p w (watcher-window watcher))))
+          :panes (loop for v in (views-in (watcher-geometry watcher)) for p = (view-pane v)
+                       collect (list :x (atty/ui:left v) :y (atty/ui:top v)
+                                     :w (atty/ui:width v) :h (atty/ui:height v)
+                                     :id (pane-id p) :name (pane-display-name p) :kind (pane-kind p)
+                                     :state (and (pane-known-p p) (agent:agent-state (pane-agent p)))
+                                     :focus (eq p (watcher-focus watcher))))
+          :agents (loop for s in sessions append
+                        (loop for p in (session-panes s) when (pane-known-p p)
+                              collect (list :session (session-name s) :name (pane-display-name p)
+                                            :state (agent:agent-state (pane-agent p))
+                                            :subject (let ((asks (agent:agent-asks (pane-agent p) nil)))
+                                                       (or (getf asks :subject) (getf asks :question)))
+                                            :id (pane-id p)))))))
+
 (defun watcher-frame (session watcher)
-  (let* ((screen (overlaid-screen watcher))
+  ;; Panel content never enters the pane shadow. Closing a panel does not
+  ;; require a full redraw and an active shell keeps updating behind it.
+  (let* ((desktop (watcher-desktop watcher))
+         (screen (if desktop (watcher-session-screen watcher) (overlaid-screen watcher)))
          (runs (tty:screen-diff (watcher-shadow watcher) screen)))
+    (when desktop
+      (let* ((*client* watcher) (*rows* (list nil))
+             (layer (desktop-overlay-screen watcher))
+             (model (desktop-workspace session watcher)))
+        (desktop-layer-frame watcher layer model)
+        (unless (equal model (watcher-desktop-sent watcher))
+          (send-message watcher (list :workspace model))
+          (setf (watcher-desktop-sent watcher) model))))
     (when runs
       (multiple-value-bind (said faces) (encode-runs screen runs)
         (send-message watcher (list :frame said faces))))

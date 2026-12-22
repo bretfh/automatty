@@ -261,3 +261,40 @@
 (atty/mode:define-key 'review-mode "?" "describe mode")
 (atty/mode:define-key 'review-mode "mouse-1" #'review-click)
 (atty/mode:define-key 'review-mode "mouse-1-up" #'queue-ignore)
+
+(defun desktop-review (watcher)
+  "Give the desktop the same complete request the review queue can show.
+Keep the turn, question identity and pane key on the server."
+  (let* ((*client* watcher)
+         (q (current-queue))
+         (rows (and (typep q 'review) (eq (watcher-mode watcher) 'review-mode)
+                    (queue-rows q watcher)))
+         (row (when rows (review-sync q rows)))
+         (ticket (and row (equal (review-visible q) (review-display row))
+                      (list q (review-visible q) (cdr (review-staged q)) (row-path row)))))
+    (unless (equal ticket (watcher-desktop-ticket watcher))
+      (incf (watcher-desktop-serial watcher))
+      (setf (watcher-desktop-ticket watcher) ticket))
+    (when ticket
+      (list :serial (watcher-desktop-serial watcher)
+            :path (row-path row) :lines (review-details row)
+            :position (1+ (queue-index q)) :total (length rows)
+            :selected (cdr (review-staged q))
+            :choices (loop for (id label) in (getf (getf row :asks) :options)
+                           collect (list :id id :label label))))))
+
+(define-message-handler (:desktop-review :session) (serial action)
+  ;; A click may arrive after the request changed, even on the same pane.
+  (let ((*client* watcher))
+    (when (and (watcher-desktop watcher) (desktop-review watcher)
+               (eql serial (watcher-desktop-serial watcher)))
+      (let ((q (current-queue)))
+        (case action
+          (:open (review-open))
+          (:close (queue-close))
+          (:next (review-next))
+          (:previous (review-previous))
+          (:send (review-send))
+          (otherwise
+           (when (integerp action)
+             (review-stage q (review-sync q (queue-rows q watcher)) action))))))))

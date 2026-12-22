@@ -100,10 +100,10 @@
   (call-next-method)
   (let ((parts (atty/ui:parts tile)))
     (if (rest parts)
-        (let ((head (if (> height 1) 1 0)) (foot (if (> height 2) 1 0)))
+        (let ((head (if (> height 1) 1 0)) (foot (if (and (third parts) (> height 2)) 1 0)))
           (atty/ui:lay (first parts) m x y width head)
           (atty/ui:lay (second parts) m x (+ y head) width (- height head foot))
-          (atty/ui:lay (third parts) m x (+ y height (- foot)) width foot))
+          (when (third parts) (atty/ui:lay (third parts) m x (+ y height (- foot)) width foot)))
         (atty/ui:lay (first parts) m x y width height))))
 
 (defmethod atty/ui:paint ((tile desk-tile) (m atty/cells:cells))
@@ -177,7 +177,13 @@
                             :when more :collect (make-instance 'divider :upright across :face :card
                                                               :background-color (bar-face :bg-dim)
                                                               :tiles tiles :split tree :index i)))))
-       (desk-pane session view tree (eq focus tree)))))
+       (if (view-desktop-p view)
+           ;; A single spacing row separates the native headers from the
+           ;; preceding split. The desktop owns all other window furniture.
+           (list (atty/ui:label "")
+                 (pane-area tree :scrollbarp nil :focusp (eq focus tree)
+                                 :back (view-back view tree) :look (view-look view tree)))
+           (desk-pane session view tree (eq focus tree))))))
 
 (defun desk-window-title (window)
   (let ((first (first (window-panes window))))

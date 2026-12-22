@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+root=$(realpath "${LGE_ROOT:-../lisp-game-engine-v2}")
+mkdir -p dist/desktop
+exec guix shell --no-grafts -m "$root/manifest.scm" -m manifest.scm sdl3 pango cairo vulkan-loader font-dejavu -- sh -ec '
+    export CL_SOURCE_REGISTRY="$PWD/:$1/:$GUIX_ENVIRONMENT/share/common-lisp//"
+    export ASDF_OUTPUT_TRANSLATIONS="/:$PWD/dist/desktop/fasl/"
+    export ATTY_OUT="$PWD/dist/desktop/atty"
+    exec sbcl --dynamic-space-size 8GB --control-stack-size 16 --noinform --no-userinit \
+      --no-sysinit --non-interactive --load desktop/image.lisp
+' desktop "$root"

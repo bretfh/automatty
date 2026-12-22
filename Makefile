@@ -307,3 +307,15 @@ test-amazon-linux:
 	docker run --rm --network=none --read-only --tmpfs /tmp -w /tmp \
 	  -v "$(abspath $(ATTY_OUT)):/atty:ro" -v "$(CURDIR)/tests/recovery.sh:/recovery.sh:ro" \
 	  "$(AMAZON_LINUX_IMAGE)" /bin/sh /recovery.sh /atty
+
+LGE_ROOT ?= ../lisp-game-engine-v2
+.PHONY: desktop desktop-check desktop-replay
+desktop:
+	ATTY_VERSION="$(VERSION)" LGE_ROOT="$(LGE_ROOT)" sh desktop/build
+
+desktop-check: desktop
+	LGE_ROOT="$(abspath $(LGE_ROOT))" guix shell --no-grafts sway wtype wlrctl grim -- python3 -B desktop/check.py dist/desktop/atty
+
+desktop-replay: desktop-check
+	cd "$(LGE_ROOT)" && ATTY_REPLAY="$(CURDIR)/dist/desktop/captures/steps.json" \
+	  python3 native/test-run sh -ec 'native/studio/session "$$LGE_TEST_DIR/project.json" Sample' <"$(CURDIR)/desktop/replay.lisp"

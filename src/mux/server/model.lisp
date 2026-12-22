@@ -51,6 +51,8 @@ command line."
         (values two one))))
 
 (defstruct (view (:copier nil))
+  ;; Attachment-local. A terminal following a desktop keeps its own chrome.
+  (desktop-p nil)
   (window -1 :type fixnum)
   (at 0 :type fixnum)
   (spots nil :type list)
@@ -76,6 +78,8 @@ command line."
   (socket nil)
   (session nil)
   (wanted-session nil)
+  desktop desktop-sent desktop-ticket (desktop-serial 0)
+  desktop-panel-key (desktop-panel-version 0) desktop-layer
   (view (make-view))
   (fits nil :type list)
   (takes t)
@@ -309,6 +313,7 @@ command line."
 (defun adopt-view (watcher seed)
   (let ((view (watcher-view watcher)))
     (setf (watcher-view watcher) (view-like seed :rows (view-rows view) :cols (view-cols view))
+          (view-desktop-p (watcher-view watcher)) (watcher-desktop watcher)
           (watcher-behind watcher) t)))
 
 (defun view-look (view pane)

@@ -212,7 +212,9 @@ is found as it is typed."
               (when (consp hit)
                 (select-pane-rows watcher (list :line (first hit)))))
        :dropped (lambda (watcher)
-                  (search-pane (watcher-server watcher) watcher nil nil nil :clear)))
+                  (if (watcher-desktop watcher)
+                      (let ((*client* watcher)) (exit-scroll-mode))
+                      (search-pane (watcher-server watcher) watcher nil nil nil :clear))))
   (search-pane (watcher-server watcher) watcher nil nil (or (watcher-find-text watcher) "") :resume))
 
 (defun open-palette (watcher kind)

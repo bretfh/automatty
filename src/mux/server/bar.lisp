@@ -193,7 +193,7 @@ NARROW keeps three letters of each name."
 
 (declaim (ftype (function (view) boolean) rail-shown-p))
 (defun rail-shown-p (view)
-  (and (view-rail-p view)
+  (and (not (view-desktop-p view)) (view-rail-p view)
        (if +desk+
            (and (desk-sidebar-fits-p view)
                 (or (not (eq :auto (view-rail-p view)))

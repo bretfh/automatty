@@ -28,6 +28,50 @@ here handles, or one that needs a session the watcher has not joined."
         (funcall (third entry) server watcher session (rest form)))
       t)))
 
+(define-message-handler :desktop ()
+  (unless (watcher-session watcher) (setf (watcher-desktop watcher) t)))
+
+(defun desktop-ready-p (watcher)
+  (and (watcher-desktop watcher) (eq (watcher-mode watcher) 'pane-mode)
+       (null (watcher-menu watcher))))
+
+(define-message-handler (:desktop-action :session) (what)
+  (when (desktop-ready-p watcher)
+    (let ((*client* watcher))
+      (case what
+        (:board (open-board watcher))
+        (:help (browse-help))
+        (:commands (commands))
+        (:review (open-review watcher))
+        (:find (find-in-pane))
+        (:window (watcher-add-window watcher (default-shell)))
+        (:split (watcher-split watcher :across (default-shell)))))))
+
+(define-message-handler (:desktop-agent :session) (name id)
+  (let ((pane (find-pane server name id)))
+    (when (and pane (desktop-ready-p watcher))
+      (let ((*client* watcher))
+        (if (eq :blocked (agent:agent-state (pane-agent pane)))
+            (open-review watcher (cons name id))
+            (focus-pane server watcher name id))))))
+
+(define-message-handler (:desktop-window :session) (id)
+  (let ((window (find id (session-windows session) :key #'window-id)))
+    (when (and window (desktop-ready-p watcher)) (setf (watcher-window watcher) window))))
+
+(define-message-handler (:desktop-zoom :session) (id)
+  (when (desktop-ready-p watcher)
+    (let ((target (find id (views-in (watcher-geometry watcher))
+                        :key (lambda (v) (pane-id (view-pane v))))))
+      (when target
+        (setf (watcher-focus watcher) (view-pane target))
+        (session-zoom-pane server watcher)))))
+
+(define-message-handler (:desktop-focus :session) (id)
+  (when (desktop-ready-p watcher)
+    (let ((pane (find id (session-panes session) :key #'pane-id)))
+      (when pane (setf (watcher-focus watcher) pane)))))
+
 (define-message-handler :want (name)
   (setf (watcher-wanted-session watcher) name))
 
@@ -266,7 +310,8 @@ here handles, or one that needs a session the watcher has not joined."
 
 (define-message-handler (:resize :session) (rows cols)
   (watcher-resize watcher rows cols (watcher-takes watcher))
-  (setf (watcher-shadow watcher) (tty:make-screen :width (watcher-cols watcher)
+  (setf (watcher-desktop-layer watcher) nil
+        (watcher-shadow watcher) (tty:make-screen :width (watcher-cols watcher)
                                                   :height (watcher-rows watcher))
         (watcher-told watcher) nil
         (watcher-behind watcher) t)
