@@ -13,7 +13,7 @@
   (format s "  atty servers         browse local and forwarded panes. See atty servers --help~%")
   (format s "  atty attach [<name>] join a session already running~%")
   #-miser (when *desktop-driver*
-            (format s "  atty desktop [<name>]   graphical workspace with live terminal panes~%"))
+            (format s "  atty desktop [<name>]   graphical workspace with live terminal panes~%  atty desktop --check    test graphics libraries without opening a window~%"))
   (format s "  atty gui [<name>]    the same as atty <name>, in a window of its own rather than this terminal~%")
   (format s "  atty list            the sessions, their windows and panes, how many need you, who is attached~%")
   (format s "  atty clients         every terminal attached, and what each is looking at~%")

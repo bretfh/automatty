@@ -102,11 +102,14 @@ shown being WATCHER's own."
 
 (defparameter +pane-screen-rows+ 16)
 
-(defun pane-screen-of (watcher key)
-  "The last rows of the pane KEY names that have anything on them."
+(defun pane-screen-of (watcher key &optional (limit +pane-screen-rows+))
+  "Up to LIMIT rows ending at the last nonblank line of the pane KEY names."
   (let* ((server (watcher-server watcher))
          (pane (and server (find-pane server (car key) (cdr key)))))
-    (and pane (let ((shown (pane-shown-now pane)))
-                (if shown
-                    (screen-last-rows (shown-screen shown) +pane-screen-rows+)
-                    (pane-last-rows pane +pane-screen-rows+))))))
+    (when pane
+      ;; Unwatched panes retain history counters but skip screen publication.
+      ;; Read the requested rows on the owner thread without subscribing.
+      (let ((shown (pane-shown-now pane)))
+        (if (and shown (or (not (pane-changed pane)) (pane-watched-p pane)))
+            (screen-last-rows (shown-screen shown) limit)
+            (pane-last-rows pane limit))))))

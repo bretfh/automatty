@@ -431,4 +431,4 @@ what it says"
 
 (defcommand (show-queue :group agents) ()
             "review unanswered questions on this server, oldest first"
-            (if +desk+ (open-review *client*) (push-overlay *client* (%make-queue))))
+            (if (or +desk+ (watcher-desktop *client*)) (open-review *client*) (push-overlay *client* (%make-queue))))

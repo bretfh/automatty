@@ -181,7 +181,7 @@
            ;; A single spacing row separates the native headers from the
            ;; preceding split. The desktop owns all other window furniture.
            (list (atty/ui:label "")
-                 (pane-area tree :scrollbarp nil :focusp (eq focus tree)
+                 (pane-area tree :desktop t :scrollbarp nil :focusp (eq focus tree)
                                  :back (view-back view tree) :look (view-look view tree)))
            (desk-pane session view tree (eq focus tree))))))
 

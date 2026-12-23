@@ -3,6 +3,9 @@
 (in-package #:atty)
 
 (defvar *panes-made* 0)
+;; Several inputs and echoes can land in the same clock tick. Order input
+;; and PTY writes across threads without using the frame clock as a serial.
+(defvar *input-sequence* 0)
 
 (defun next-number (symbol)
   (loop :for was := (symbol-value symbol)
@@ -104,7 +107,7 @@
   (watched nil)
   (urgent nil)
   (kept 0 :type fixnum)
-  (written-at 0 :type integer)
+  (write-id 0 :type integer)
   (synced-at 0 :type integer)
   (shown-erases 0 :type integer)
   (repaint-due 0 :type integer)
@@ -551,7 +554,7 @@ made now takes the next."
                            (return))
                          (unless (eq drained :later)
                            (setf (pane-changed pane) t
-                                 (pane-echoed pane) (pane-written-at pane)
+                                 (pane-echoed pane) (pane-write-id pane)
                                  (pane-moved-at pane) (max (now-ms) (1+ (pane-looked-at pane)))))))
                      (when (and (pane-changed pane) (>= (monotonic-ns) (pane-show-due pane)))
                        (if (pane-watched-p pane)
@@ -669,7 +672,7 @@ Keyboard and mouse strings already carry bytes. CLI text needs UTF-8."
           (sent (if (pane-owing-p pane)
                     0
                     (pty:pty-write-some (pane-fd pane) octets 0 end))))
-     (setf (pane-written-at pane) (monotonic-ns)
+     (setf (pane-write-id pane) (next-number '*input-sequence*)
            (pane-typed-at pane) (now-ms))
      (when (< sent end)
        (pane-owe pane octets sent end))

@@ -54,7 +54,7 @@
     (mux::handle-input w (csi "<35;6;6M"))
     (mux::handle-input w (csi "<35;"))
     (mux::handle-input w "6;6M")
-    (is (zerop (mux::watcher-keyed-at w)))
+    (is (zerop (mux::watcher-input-id w)))
     (mux::handle-input w "still-here")
     (is-true (step-until server (lambda () (search "still-here" (dumped pane)))))
     (is (null (search "[<35" (dumped pane))))))

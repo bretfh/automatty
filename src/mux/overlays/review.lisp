@@ -97,17 +97,24 @@
                   (slot (format nil "   ~A   ~D   ~A" (if selected "●" "○") n text) width
                         :face (if selected :ws-active :default))))))
 
-(defun review-controls (q row width height)
+(defun review-options-that-fit (row width height)
+  "Never offer a decision without the complete question and all its choices."
   (let* ((asks (getf row :asks))
          (lines (review-details row))
+         (choices (getf asks :options)))
+    (and (not (getf asks :inspect-pane))
+         (<= (+ 5 (length choices) (length lines)) height)
+         (review-line-fits-p (row-path row) (- width 2))
+         (every (lambda (line) (review-line-fits-p line (- width 2))) lines)
+         (loop for (n label) in choices
+               always (review-line-fits-p (format nil "   ○   ~D   ~A" n label) width))
+         choices)))
+
+(defun review-controls (q row width height)
+  (let* ((asks (getf row :asks))
          (choices (getf asks :options))
-         (options (and (not (getf asks :inspect-pane))
-                       (<= (+ 5 (length choices) (length lines)) height)
-                       (review-line-fits-p (row-path row) (- width 2))
-                       (every (lambda (line) (review-line-fits-p line (- width 2))) lines)
-                       (loop for (n label) in choices
-                             always (review-line-fits-p (format nil "   ○   ~D   ~A" n label) width))
-                       choices))
+         (lines (review-details row))
+         (options (review-options-that-fit row width height))
          (choice (and options (review-staged q)))
          (room (max 0 (- height 5 (length options)))))
     ;; Only the complete, currently drawn request can arm a digit or a click.

@@ -2,27 +2,66 @@
 ;;;; review and scroll objects handle terminal keys and desktop clicks.
 (in-package #:atty)
 
-(defun desktop-overlay-screen (watcher)
+(defun prepare-desktop-panel (watcher)
   (let ((top (first (watcher-overlays watcher))))
-    (cond ((menu-due-p watcher) (overlaid-screen watcher))
-          ((typep top '(or null guide prompt board scroll-view note confirm entry dropdown))
-           (setf (watcher-menu watcher) nil (watcher-field watcher) nil))
-          ;; Review uses the complete-question visibility check in draw-overlay.
-          (t (overlaid-screen watcher)))))
+    (cond
+      ((menu-due-p watcher) (overlaid-screen watcher))
+      (t
+       (setf (watcher-menu watcher) nil (watcher-field watcher) nil)
+       (when (typep top 'review)
+         ;; The desktop has its own layout. Bound the structured ticket
+         ;; here, then require the client to fit every line in pixels.
+         (let ((row (review-sync top (queue-rows top watcher))))
+           (setf (review-visible top)
+                 (and row (review-options-that-fit row (watcher-cols watcher) (watcher-rows watcher))
+                      (review-display row)))))))))
 
-(defun desktop-layer-frame (watcher layer model)
-  "Keep the legacy tools on a separate, blank backing store. Their clicks
-still refer to the widget tree which drew them."
-  (if (and layer (eq :layer (getf (getf model :panel) :kind)))
-      (let ((fresh (null (watcher-desktop-layer watcher))))
-        (when fresh
-          (setf (watcher-desktop-layer watcher)
-                (tty:make-screen :width (tty:screen-width layer) :height (tty:screen-height layer))))
-        (let ((runs (tty:screen-diff (watcher-desktop-layer watcher) layer)))
-          (when (or fresh runs)
-            (multiple-value-bind (said faces) (encode-runs layer runs)
-              (send-message watcher (list :layer said faces fresh))))))
-      (setf (watcher-desktop-layer watcher) nil)))
+(defun desktop-navigator (nav watcher)
+  (let* ((keys (navigator-entries nav watcher))
+         (index (position (navigator-cursor nav) keys :test #'equal)))
+    (when (and keys (null index))
+      (navigator-select nav (first keys))
+      (setf index 0))
+    (list :kind :navigator :title "Browse panes" :selected (or index -1)
+          :items (loop for key in keys
+                       collect (if (stringp key)
+                                   (list :session key :name key
+                                         :folded (and (member key (navigator-folded nav) :test #'equal) t))
+                                   (let ((row (pane-row-of watcher (car key) (cdr key))))
+                                     (list :session (car key) :id (cdr key) :state (row-state row)
+                                           :name (row-name row))))))))
+
+(defun desktop-inspector (drawer watcher)
+  (let* ((row (if (drawer-target drawer)
+                  (find (drawer-target drawer) (pane-rows-of watcher) :key #'row-key :test #'equal)
+                  (focused-row watcher)))
+         (state (and (getf row :known) (getf row :state))))
+    (list :kind :inspector :title "Pane inspector" :state state
+          :session (getf row :session) :id (getf row :id)
+          :path (and row (row-path row)))))
+
+(defun inspector-content (watcher drawer)
+  (let* ((panel (desktop-inspector drawer watcher))
+         (key (and (getf panel :id) (row-key panel))))
+    (multiple-value-bind (explained info log) (drawer-context watcher key)
+      (let ((matched (find-if #'fourth (third explained))))
+        (list :title (or (getf panel :path) "Pane closed")
+              :key (format nil "~:(~A~)  ·  ~A" (or (getf panel :state) :shell)
+                           (or (getf info :reader) "No agent reader"))
+              :text (format nil "~A~%~A~%PID ~A~@[  ·  ~{~D × ~D~}~]~%~A"
+                            (or (first (getf info :programs)) (getf info :command) "")
+                            (or (getf info :directory) "") (or (getf info :pid) "—")
+                            (getf info :size) (or (drawer-resources drawer (getf info :pid)) ""))
+              :example (when matched
+                         (format nil "State matched by ~A  /  ~A~%~{~A~%~}"
+                                 (first matched) (second matched) (seen-lines (fifth matched))))
+              :activity (when log
+                          (with-output-to-string (out)
+                            (format out "Recent input~%")
+                            (loop for (nil actor verb nil outcome clock) in log
+                                  do (format out "~A   ~A   ~(~A~)~A~%" (format-clock-hms clock)
+                                             (log-actor-text watcher actor) verb
+                                             (if (eq outcome :refused) "  refused" ""))))))))))
 
 (defun desktop-guide (g)
   (let* ((matches (guide-matches g)) (row (nth (guide-index g) matches)))
@@ -112,11 +151,23 @@ still refer to the widget tree which drew them."
 
 (defun desktop-request-context (watcher)
   "The requesting pane may be in a different session from the attached shell."
+  (let ((top (first (watcher-overlays watcher))))
+    (when (drawer-p top) (return-from desktop-request-context (inspector-content watcher top)))
+    (when (navigator-p top)
+      (let* ((row (navigator-row top watcher))
+             (screen (and row (pane-screen-of watcher (row-key row) 96))))
+        (return-from desktop-request-context
+          (list :path (and row (row-path row))
+                :lines (when screen
+                         (loop for y below (tty:screen-height screen)
+                               collect (string-right-trim " " (term:row-text (tty:screen-row screen y))))))))))
   (let ((q (current-queue)))
     (when (typep q 'review)
       (let* ((rows (queue-rows q watcher))
              (row (review-sync q rows))
-             (screen (and row (pane-screen-of watcher (row-key row)))))
+             ;; A wrapped edit can start well above the 16-line board preview.
+             ;; Keep the transfer bounded even for a very tall remote pane.
+             (screen (and row (pane-screen-of watcher (row-key row) 96))))
         (list :ages (loop for r in rows collect (format-duration (row-duration r (now-ms))))
               :lines (when screen
                        (loop for y below (tty:screen-height screen)
@@ -163,16 +214,30 @@ still refer to the widget tree which drew them."
            :items (loop for (name cmd) in (rest (dropdown-group top))
                         collect (list :name name :key (command-key cmd)))))
     ((typep top 'review) (desktop-inbox top watcher))
-    (top (list :kind :layer :title (or (overlay-name top) "Workspace")
-               :top (chrome-top watcher (watcher-rows watcher))
-               :bottom (if (overlay-field top) 0 (chrome-bottom watcher))))))
+    ((navigator-p top) (desktop-navigator top watcher))
+    ((drawer-p top) (desktop-inspector top watcher))
+    (top (list :kind :note :title (or (overlay-name top) "Workspace")
+               :lines '("This extension needs a terminal attachment.")))))
+
+(defun desktop-panel-identity (data)
+  "Activity can change while the pointer is down. Only a blocked transition
+changes the actions available on a navigation row."
+  (if (member (getf data :kind) '(:navigator :board))
+      (let ((identity (copy-list data)))
+        (setf (getf identity :items)
+              (loop for item in (getf data :items)
+                    for key = (copy-list item)
+                    do (unless (eq (getf key :state) :blocked) (remf key :state))
+                    collect key))
+        identity)
+      data))
 
 (defun desktop-panel (watcher)
   "A click belongs to the panel and list that were presented. Reopening
 the same search also invalidates outstanding clicks."
   (let* ((top (first (watcher-overlays watcher)))
          (data (desktop-panel-data watcher top))
-         (key (and data (cons top data))))
+         (key (and data (cons top (desktop-panel-identity data)))))
     (unless (equal key (watcher-desktop-panel-key watcher))
       (incf (watcher-desktop-panel-version watcher))
       (setf (watcher-desktop-panel-key watcher) key))
@@ -207,6 +272,19 @@ the same search also invalidates outstanding clicks."
            (:help (browse-help))
            (:commands (commands))
            (:find (find-in-pane))))
+        ((navigator-p top)
+         (case action
+           (:choose (when item
+                      (if (getf item :id)
+                          (navigator-select top (row-key item))
+                          (navigator-toggle top (getf item :session)))))
+           (:open (navigator-open))
+           (:review (navigator-review))
+           (:board (navigator-board))))
+        ((drawer-p top)
+         (when (and (eq action :review) (eq :blocked (getf panel :state)))
+           (drawer-close watcher)
+           (open-review watcher (row-key panel))))
         ((typep top 'board) (desktop-board-action top watcher action item))
         ((typep top 'guide)
          (case action

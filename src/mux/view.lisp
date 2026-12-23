@@ -9,6 +9,7 @@
 
 (defclass pane-view (atty/ui:widget)
   ((pane :initarg :pane :reader view-pane)
+   (desktop :initarg :desktop :initform nil :reader pane-view-desktop-p)
    (focusp :initarg :focusp :initform nil :reader view-focus-p)
    (back :initarg :back :initform 0 :reader view-back-rows)
    (look :initarg :look :initform nil :reader view-look-of)))
@@ -116,7 +117,9 @@ one found changed."
              (paint-shown m (read-back-screen look pane back) left top width height))
             (shown (paint-shown m (shown-screen shown) left top width height))
             (t (atty/cells:blit m (pane-term pane) left top width height))))
-    (ground-blanks m left top width height (pane-ground (view-focus-p w)))
+    ;; Native clients supply their own ground beneath explicit terminal colors.
+    (unless (pane-view-desktop-p w)
+      (ground-blanks m left top width height (pane-ground (view-focus-p w))))
     ;; what a find found, and what is being selected, over the top: a hit is
     ;; lit where it is, the one gone to brightest, and selected rows are shaded
     (let* ((find (and look (look-find look)))
@@ -258,9 +261,9 @@ cells down from its head is at LINE."
   ((view :initarg :view :reader area-view)
    (bar :initarg :bar :reader area-bar)))
 
-(defun pane-area (pane &key (scrollbarp t) focusp (back 0) look)
+(defun pane-area (pane &key (scrollbarp t) desktop focusp (back 0) look)
   "PANE with a scrollbar down its right when SCROLLBARP."
-  (let ((view (pane-view pane :focusp focusp :back back :look look))
+  (let ((view (pane-view pane :desktop desktop :focusp focusp :back back :look look))
         (bar (and scrollbarp (scrollbar pane :back back))))
     (make-instance 'pane-area :expand 1 :view view :bar bar
                               :parts (remove nil (list view bar)))))

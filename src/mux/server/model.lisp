@@ -79,7 +79,7 @@ command line."
   (session nil)
   (wanted-session nil)
   desktop desktop-sent desktop-ticket (desktop-serial 0)
-  desktop-panel-key (desktop-panel-version 0) desktop-layer
+  desktop-panel-key (desktop-panel-version 0)
   (view (make-view))
   (fits nil :type list)
   (takes t)
@@ -93,7 +93,7 @@ command line."
   (tty nil)
   (since 0 :type integer)
   (typed-at 0 :type integer)
-  (keyed-at 0 :type integer)
+  (input-id 0 :type integer)
   (answered 0 :type integer)
   (following nil)                       ; the id of the watcher this one goes where
   (bracketed-sent nil)

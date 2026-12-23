@@ -108,6 +108,9 @@
              (screen (tty:make-screen :width 200 :height 35)))
         (mux::draw-overlay q screen)
         (is (search "inspect edit" (screen-text screen)))
+        (setf (mux::watcher-desktop client) t)
+        (is (null (mux::desktop-review client)))
+        (is (equal "Create a.txt?" (getf (first (getf (mux::desktop-panel client) :items)) :subject)))
         (mux::review-stage q row 1)
         (is-false (mux::review-staged q))))))
 
@@ -531,3 +534,24 @@
         (is (eql 1 (getf (mux::desktop-panel client) :selected)))
         (mux::handle-message server client (list :desktop-panel serial :choose 0))
         (is (eql 1 (getf (mux::desktop-panel client) :selected)))))))
+
+(test desktop-navigation-keeps-selection-while-output-changes
+  (let* ((rows '((:session "work" :name "build" :id 1 :known t :state :working)
+                 (:session "work" :name "test" :id 2 :known t :state :idle))))
+    (with-world (client server rows)
+      (let ((mux:*client* client))
+        (setf (mux::watcher-desktop client) t)
+        (mux::pane-navigator)
+        (let* ((panel (mux::desktop-panel client)) (serial (getf panel :serial))
+               (row (mux::pane-row-of client "work" 1))
+               (old (getf row :state)))
+          (unwind-protect
+               (progn
+                 (is (eq :navigator (getf panel :kind)))
+                 (setf (getf row :state) :idle)
+                 (is (= serial (getf (mux::desktop-panel client) :serial)))
+                 (setf (getf row :state) :blocked)
+                 (is (< serial (getf (mux::desktop-panel client) :serial)))
+                 (mux::handle-message server client (list :desktop-panel serial :choose 2))
+                 (is (not (equal '("work" . 2) (mux::navigator-cursor (mux::current-navigator))))))
+            (setf (getf row :state) old)))))))

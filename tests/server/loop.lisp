@@ -17,6 +17,19 @@
                               (type-at seer (format nil "knock-knock~C" #\Return))
                               (is-true (pump seer :want "knock-knock")))))
 
+(test a-burst-of-keys-does-not-wait-for-the-next-frame-tick
+  (with-session (session pane server "cat" :watcher w)
+    (mux::session-compose session w)
+    (setf (mux::watcher-sent w) 100)
+    (let ((ids (loop repeat 32 do (mux::handle-input w "x")
+                     collect (setf (mux::watcher-answered w) (mux::watcher-input-id w)))))
+      (is (apply #'< ids))
+      (is (= 108 (mux::frame-due-at w 8)))
+      (mux::handle-input w "y")
+      (is (= 100 (mux::frame-due-at w 8)))
+      (is-true (step-until server (lambda () (search "xxxy" (dumped pane)))))
+      (is (>= (mux::pane-write-id pane) (mux::watcher-input-id w))))))
+
 (test the-prefix-byte-does-not-reach-the-program
       (with-server (path :command "cat")
                    (with-seer (seer path)

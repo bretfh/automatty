@@ -69,7 +69,7 @@
                 :description "A terminal emulator and multiplexer"
                 :author "Bret Horne"
                 :license "GPL-3.0-or-later"
-                :version "0.2.1"
+                :version "0.3.0"
                 :depends-on (#:libatty #:atty/pty #:atty/tty #:atty/mode #:atty/ui #:atty/cells
                                   #:atty/agent
                                   (:feature (:and :darwin :arm64) #:atty/objc)
@@ -89,7 +89,7 @@
                              (:file "pane")
                              (:file "chrome")
                              (:file "view")
-                             (:module "server"
+                             (:module "server" :serial t
                               :components ((:file "model")
                                            (:file "serialize")
                                            (:file "persist")
@@ -202,4 +202,5 @@
                 :depends-on (#:automatty #:lge2/application)
                 :serial t
                 :pathname "desktop/"
-                :components ((:file "workspace") (:file "panels") (:file "client")))
+                :components ((:file "widgets") (:file "workspace") (:file "sidebar")
+                             (:file "panels") (:file "menus") (:file "client")))

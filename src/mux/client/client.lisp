@@ -147,7 +147,7 @@ screen, so no part of it can be assumed to be empty."
 Keep decoding frames for superseded sizes without painting them."
   (let ((from (client-from client))
         (shown (client-shown client)))
-    (when (and from (client-dirty client)
+    (when (and (client-running client) from (client-dirty client)
                (= (tty:screen-width from) (min +max-pane-size+ (client-cols client)))
                (= (tty:screen-height from) (min +max-pane-size+ (client-rows client))))
       (let* ((from (client-composite-screen client from))
@@ -217,15 +217,21 @@ moment would otherwise answer that question first, and answer it wrongly."
           (client-stop client :server-gone)
         (loop for form = (wire-read-message wire)
               while form
-              do (handle-server-message client form))))
+              do (handle-server-message client form)
+              while (client-running client))))
+    ;; A goodbye is final. Leave immediately, even if there was a frame
+    ;; queued just before it or the terminal has more input available.
+    (unless (client-running client) (return-from client-step client))
     (when (tty:readable-p (tty:waiting-back w keys))
       (let ((said (pty:pty-read-string (client-fd client) 8192)))
         (if (null said)
             (client-stop client :input-gone)
             (wire-send wire (list :keys said)))))
-    (refresh-client-sidebar client)
-    (when (client-dirty client) (client-draw client))
-    (wire-flush wire)
+    (when (client-running client)
+      ;; Send input and pending resizes before any blocking terminal paint.
+      (wire-flush wire)
+      (refresh-client-sidebar client)
+      (when (client-dirty client) (client-draw client)))
     client))
 
 (defparameter +hello-timeout+ 5

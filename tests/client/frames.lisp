@@ -5,6 +5,18 @@
 (def-suite client-frames :in all)
 (in-suite client-frames)
 
+(test a-final-frame-cannot-hold-up-detach
+  (with-slave (master slave)
+    (tty:host-raw slave)
+    (let ((client (mux::%make-client :to slave :cols 12 :rows 2)))
+      (mux::handle-server-message client '(:hello "work" 2 12))
+      (mux::handle-server-message client '(:cursor 0 0 t :block))
+      (is-true (mux::client-dirty client))
+      (mux::handle-server-message client '(:bye :detached))
+      (mux::client-draw client)
+      (is (eq :detached (mux::client-exit-reason client)))
+      (is (null (pty:pty-wait master 5))))))
+
 (test a-resize-replaces-the-screen-without-an-intervening-clear
   (with-slave (master slave)
     (tty:host-raw slave)

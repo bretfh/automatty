@@ -169,7 +169,7 @@ arrived yet is kept until it has."
       (let ((now (now-ms))
             (actor (actor-of watcher)))
         (setf (watcher-typed-at watcher) now
-              (watcher-keyed-at watcher) (monotonic-ns))
+              (watcher-input-id watcher) (next-number '*input-sequence*))
         (when (watcher-following watcher) (stop-following (watcher-server watcher) watcher))
         (when focused
           (scroll-to watcher pane 0)

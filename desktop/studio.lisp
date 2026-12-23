@@ -1,0 +1,188 @@
+(require :asdf)
+(asdf:load-system :atty/desktop)
+(asdf:load-system :lge2/studio-app-tools)
+(in-package #:atty/desktop)
+
+(defun drive-until (app predicate)
+  (loop repeat 200 do
+    (a:poll app 5)
+    (core:drive (a:app-scene app) :seconds .005)
+    (when (funcall predicate) (return t))
+    finally (error "Studio timed out with controls ~S" (mapcar #'a:id (a:app-controls app)))))
+
+(defun microseconds ()
+  (multiple-value-bind (seconds fraction) (sb-ext:get-time-of-day)
+    (+ (* 1000000 seconds) fraction)))
+
+(defun check-rendering (session app)
+  "Hold wire input between turns for a deterministic warm versus full repaint."
+  (let* ((desk (attachment (a:app-scene app)))
+         (rows (desk-painted-rows desk))
+         (before (a:app-frame app)))
+    (lge2/studio/tools:invoke session "ui_inspect" (lge2/scene:object))
+    (assert (= rows (desk-painted-rows desk)))
+    (fill (desk-dirty-rows desk) 1)
+    (assert (lge2/scene:field (lge2/studio/tools:invoke session "ui_compare" (lge2/scene:object))
+                             "pixelsEqual"))
+    (assert (> (desk-painted-rows desk) rows))
+    ;; Compare the actual persistent texture to Cairo after changing only one
+    ;; control. A cycled texture or a stale band can pass a static comparison.
+    (let ((device (a:app-device app)))
+      (multiple-value-bind (x y) (a:center (a:target app "command"))
+        (a:handle app (list :move x y)))
+      (a:frame app (lambda (pixels width height)
+                     (let ((bytes (* width height 4)))
+                       (assert (< 0 (lge2/gpu:device-uploaded device) bytes))
+                       (assert (zerop (cffi:foreign-funcall "memcmp" :pointer pixels :pointer
+                                         (p:pixels (a:app-surface app)) :size bytes :int)))
+                       (format t "PASS hover GPU readback, uploaded ~D of ~D bytes~%"
+                               (lge2/gpu:device-uploaded device) bytes))))
+      (a:frame app)
+      (assert (zerop (lge2/gpu:device-uploaded device))))
+    (flet ((samples (redraw)
+             (sort (loop repeat 24
+                         when redraw do (fill (desk-dirty-rows desk) 1)
+                         collect (let ((start (microseconds)))
+                                   (a:frame app)
+                                   (/ (- (microseconds) start) 1000d0))) #'<)))
+      (let ((warm (samples nil)) (cold (samples t)))
+        (format t "PASS identical pixels, ~D frames. Offscreen submit median / p95 ms, cached ~,2F / ~,2F, full ~,2F / ~,2F~%"
+                (- (a:app-frame app) before) (nth 11 warm) (nth 22 warm) (nth 11 cold) (nth 22 cold))))))
+
+(defun exercise (session app)
+  (flet ((input (action &optional id)
+           (lge2/studio/tools:invoke session "ui_input" (if id (lge2/scene:object "action" action "id" id) (lge2/scene:object "action" action))))
+         (wait-for (id) (drive-until app (lambda () (a:target app id)))))
+    (let* ((state (lge2/studio/tools:invoke session "ui_inspect" (lge2/scene:object)))
+           (controls (lge2/scene:field state "controls")))
+      (assert (equal "Automatty" (lge2/scene:field state "fixture")))
+      (assert (= 2 (count "terminal" controls :test #'equal
+                          :key (lambda (item) (lge2/scene:field item "role"))))))
+    (check-rendering session app)
+    (input "click" "review")
+    (wait-for "review/choice/2")
+    (input "click" "review/choice/2")
+    (drive-until app (lambda () (a:enabled (a:target app "review/send"))))
+    ;; Hold Send down while a different selection arrives. Releasing the
+    ;; mouse must never send either answer to the private test agent.
+    (input "down" "review/send")
+    (with-workspace app
+      (send (list :desktop-review (getf (model :review) :serial) 1))
+      (drive-until app (lambda () (eql 1 (getf (model :review) :selected)))))
+    (input "up" "review/send")
+    (input "escape")
+    (wait-for "session/checkout")
+    (input "click" "session/payments")
+    (drive-until app (lambda () (equal "payments" (getf (desk-model (attachment (a:app-scene app))) :session))))
+    (input "click" "session/checkout")
+    (drive-until app (lambda () (equal "checkout" (getf (desk-model (attachment (a:app-scene app))) :session))))
+    (input "click" "command")
+    (wait-for "commands/accept")
+    (lge2/studio/tools:invoke session "ui_input" (lge2/scene:object "action" "compose" "text" "あ"))
+    (assert (equal "あ" (desk-composition (attachment (a:app-scene app)))))
+    (lge2/studio/tools:invoke session "ui_input" (lge2/scene:object "action" "text" "text" "東京"))
+    (drive-until app (lambda () (equal "東京" (getf (getf (desk-model (attachment (a:app-scene app))) :panel) :query))))
+    (input "escape")
+    (wait-for "session/checkout")
+    (assert (uiop:string-prefix-p "terminal/" (a:app-focus app)))
+    (format t "PASS Studio inspected actual terminals, staged and cancelled a reply, switched sessions and restored input~%")))
+
+(defun terminal-contains (desk marker)
+  (let ((screen (desk-screen desk)))
+    (loop for y below (tty:screen-height screen)
+          thereis (search marker (term:row-text (tty:screen-row screen y))))))
+
+(defparameter *parcels* (uiop:getenv "ATTY_CHECK_PARCELS"))
+
+(defun exercise-parcels (session app)
+  "Run real HTTP requests and tests through Studio, then shrink and grow the workspace."
+  (let ((desk (attachment (a:app-scene app))))
+    (labels ((input (action &rest fields)
+               (lge2/studio/tools:invoke session "ui_input"
+                 (apply #'lge2/scene:object "action" action fields)))
+             (run (name command expected)
+               (let* ((pane (find name (getf (desk-model desk) :panes)
+                                  :test #'equal :key (lambda (row) (getf row :name))))
+                      (id (terminal-id pane)))
+                 (input "click" "id" id)
+                 (drive-until app (lambda () (equal (a:app-focus app) id)))
+                 (input "text" "id" id "text" command)
+                 (input "enter")
+                 (drive-until app (lambda () (terminal-contains desk expected)))))
+             (resize (w h)
+               (input "resize" "width" w "height" h)
+               (drive-until app (lambda ()
+                                  (and (= w (a:app-width app))
+                                       (= (third (desk-size desk)) (tty:screen-width (desk-screen desk))))))
+               (third (desk-size desk))))
+      (run "requests" "curl -s \"$(cat .url)/parcels/1042\"" "Boston")
+      (run "tests" "make test" "Ran 2 tests")
+      (run "author" "echo $((6*7))" "42")
+      (let* ((small (resize 820 600)) (larger (resize 840 600)))
+        (assert (>= larger small)))
+      (resize 1440 900)
+      (drive-until app (lambda () (and (terminal-contains desk "Boston")
+                                        (terminal-contains desk "test_missing_parcel")
+                                        (terminal-contains desk "Ran 2 tests"))))
+      (check-rendering session app)
+      (format t "PASS Studio ran curl and HTTP tests in separate parcel panes and preserved output after resize~%"))))
+
+(let* ((project (merge-pathnames "examples/courtyard/project.json"
+                                 (uiop:ensure-directory-pathname (uiop:getenv "LGE_ROOT"))))
+       (store (lge2/studio/store:create-store (namestring (merge-pathnames "studio/"))
+                                              (lge2/scene:load-project (namestring project))))
+       (session (lge2/studio/sessions:connect store
+                 (lge2/studio/sessions:issue-session store "Desktop" :permissions '("inspect" "evaluate")))))
+  (call-with-client (atty::socket-path (if *parcels* "parcels" "west"))
+                    (if *parcels* "parcels" "checkout")
+    (lambda (app)
+      (a:with-app (host app)
+        (drive-until host (lambda () (a:target host "review")))
+        (lge2/studio/app-tools:call-with-scene
+         session host (lambda (target) (if *parcels* (exercise-parcels session target) (exercise session target))) :name "Automatty")))))
+
+(defun exercise-pty (app)
+  "Measure from decoded text input to the first submitted frame with its echo."
+  (let* ((desk (attachment (a:app-scene app)))
+         (scene (a:app-scene app)))
+    (flet ((turn-until (predicate)
+             (loop repeat 500 do
+               (a:poll app (ceiling (* 1000 (core:wait-time scene))))
+               (core:drive scene :seconds .012)
+               (when (funcall predicate) (return))
+               finally (error "No terminal response"))))
+      (turn-until (lambda () (and (desk-cursor desk) (a:app-focus app))))
+      (a:inject app '(:text "echo "))
+      (turn-until (lambda () (terminal-contains desk "echo ")))
+      (let* ((bytes (sb-ext:get-bytes-consed)) (uploaded 0)
+             (times (sort
+                    (loop repeat 24
+                          for cursor = (desk-cursor desk)
+                          for start = (microseconds)
+                          do (a:inject app '(:text "x"))
+                             (turn-until (lambda () (not (equal cursor (desk-cursor desk)))))
+                             (incf uploaded (lge2/gpu:device-uploaded (a:app-device app)))
+                          collect (/ (- (microseconds) start) 1000d0)) #'<)))
+        (format t "Mean process allocation ~D bytes/input, final frame upload ~D bytes~%"
+                (round (- (sb-ext:get-bytes-consed) bytes) 24) (round uploaded 24))
+        (format t "PASS 24 PTY echo frames, median ~,2F ms, p95 ~,2F ms~%" (nth 11 times) (nth 22 times)))
+      (a:inject app '(:key 40 0 13))
+      (a:inject app '(:text "seq 1 50000 && echo drained-$((70+5))"))
+      (let ((start (microseconds)))
+        (a:inject app '(:key 40 0 13))
+        (turn-until (lambda () (terminal-contains desk "drained-75")))
+        (format t "PASS 50,000 lines to final frame in ~,1F ms~%" (/ (- (microseconds) start) 1000d0)))
+      (dotimes (i 12) (a:poll app 10) (core:drive scene :seconds .01))
+      (let ((start (get-internal-run-time)) (frame (a:app-frame app))
+            (stop (+ (microseconds) 1000000)) (waits 0))
+        (loop while (< (microseconds) stop) do
+          (incf waits)
+          (a:poll app (ceiling (* 1000 (core:wait-time scene))))
+          (core:drive scene :seconds .1))
+        (format t "Idle client ~,1F ms CPU, ~D frames over ~D waits in about one second~%"
+                (/ (* 1000d0 (- (get-internal-run-time) start)) internal-time-units-per-second)
+                (- (a:app-frame app) frame) waits)))))
+
+(unless *parcels*
+  (call-with-client (atty::socket-path "west") "latency"
+    (lambda (app) (a:with-app (host app) (exercise-pty host)))))

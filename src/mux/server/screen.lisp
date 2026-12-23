@@ -208,11 +208,17 @@ that changed. Answers the screen, or nil when it takes a compose."
       (place-cursor watcher screen tree)
       screen)))
 
+(defun desktop-agent-state (pane)
+  ;; The desktop can identify an editor without declaring it ready for input.
+  (let* ((agent (pane-agent pane)) (state (agent:agent-state agent)))
+    (if (and (eq state :unknown) (eq :draft (getf (agent:agent-observation agent) :widget)))
+        :draft state)))
+
 (defun desktop-workspace (session watcher)
   "Describe visible panes in server cells. Send only to an opted-in attachment."
   (let ((sessions (server-sessions (session-server session))))
     (list :server (server-name) :session (session-name session)
-          :layout 2 :review (desktop-review watcher)
+          :layout 2 :palette +gui-palette+ :review (desktop-review watcher)
           :panel (desktop-panel watcher) :context (desktop-request-context watcher)
           :zoomed (and (watcher-zoomed watcher) t)
           :overlay (and (or (watcher-overlays watcher) (watcher-menu watcher)) t)
@@ -226,12 +232,14 @@ that changed. Answers the screen, or nil when it takes a compose."
                        collect (list :x (atty/ui:left v) :y (atty/ui:top v)
                                      :w (atty/ui:width v) :h (atty/ui:height v)
                                      :id (pane-id p) :name (pane-display-name p) :kind (pane-kind p)
-                                     :state (and (pane-known-p p) (agent:agent-state (pane-agent p)))
+                                     :directory (let ((path (or (pane-here p) (pane-directory p))))
+                                                  (and path (abbreviate-directory path)))
+                                     :state (and (pane-known-p p) (desktop-agent-state p))
                                      :focus (eq p (watcher-focus watcher))))
           :agents (loop for s in sessions append
                         (loop for p in (session-panes s) when (pane-known-p p)
                               collect (list :session (session-name s) :name (pane-display-name p)
-                                            :state (agent:agent-state (pane-agent p))
+                                            :kind (pane-kind p) :state (desktop-agent-state p)
                                             :subject (let ((asks (agent:agent-asks (pane-agent p) nil)))
                                                        (or (getf asks :subject) (getf asks :question)))
                                             :id (pane-id p)))))))
@@ -244,9 +252,8 @@ that changed. Answers the screen, or nil when it takes a compose."
          (runs (tty:screen-diff (watcher-shadow watcher) screen)))
     (when desktop
       (let* ((*client* watcher) (*rows* (list nil))
-             (layer (desktop-overlay-screen watcher))
-             (model (desktop-workspace session watcher)))
-        (desktop-layer-frame watcher layer model)
+             (model (progn (prepare-desktop-panel watcher)
+                           (desktop-workspace session watcher))))
         (unless (equal model (watcher-desktop-sent watcher))
           (send-message watcher (list :workspace model))
           (setf (watcher-desktop-sent watcher) model))))

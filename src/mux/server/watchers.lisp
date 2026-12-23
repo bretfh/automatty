@@ -131,8 +131,8 @@
                   ;; Only acknowledge the pre-paint baseline. A newer
                   ;; snapshot will still cause a diff on the next turn.
                   (watcher-drawn watcher) shown)
-            (when (or (null echo) (>= (shown-echoed echo) (watcher-keyed-at watcher)))
-              (setf (watcher-answered watcher) (watcher-keyed-at watcher)))
+            (when (or (null echo) (>= (shown-echoed echo) (watcher-input-id watcher)))
+              (setf (watcher-answered watcher) (watcher-input-id watcher)))
             (wire-flush wire)))))))
 
 (defun watcher-turn (server watcher w)
@@ -276,7 +276,7 @@
           (watcher-fits watcher) nil)
     (adopt-view watcher seed)
     (when (watcher-desktop watcher)
-      (setf (watcher-desktop-sent watcher) nil (watcher-desktop-layer watcher) nil))
+      (setf (watcher-desktop-sent watcher) nil))
     (when old (redraw-others old watcher)))
   (setf (watcher-rung watcher) (loop :for pane :in (session-panes session) :sum (pane-rang pane))
         (watcher-shadow watcher) (tty:make-screen :width (watcher-cols watcher)

@@ -134,7 +134,7 @@ APP_ZIP := atty-$(VERSION)-darwin-arm64-app.zip
 
 .PHONY: archive test-upgrade
 release: $(PINNED_SBCL)
-	$(MAKE) -B atty ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
+	$(MAKE) desktop FOREIGN=1 ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)"
 	$(MAKE) archive ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
 
 archive: $(ATTY_OUT)
@@ -261,11 +261,10 @@ test-miser-atty: miser-atty
 	python3 -B tests/lifecycle.py "$(MISER_OUT)"
 
 .PHONY: demo demo-aws
-demo-aws: $(ATTY_OUT)
-	python3 -B tools/lab.py aws "$(ATTY_OUT)"
-
-demo: $(ATTY_OUT)
-	python3 -B tools/lab.py demo "$(ATTY_OUT)"
+demo demo-aws: $(ATTY_OUT)
+	cd examples/parcels && unset MAKELEVEL MAKEFLAGS MFLAGS && \
+	  export PATH="$(dir $(abspath $(ATTY_OUT))):$$PATH" XDG_CONFIG_HOME="$$PWD" && \
+	  "$(abspath $(ATTY_OUT))" -L parcels start && "$(abspath $(ATTY_OUT))" -L parcels attach parcels
 
 .PHONY: test-servers test-ops
 test-ops: test-agents test-servers
@@ -309,12 +308,29 @@ test-amazon-linux:
 	  "$(AMAZON_LINUX_IMAGE)" /bin/sh /recovery.sh /atty
 
 LGE_ROOT ?= ../lisp-game-engine-v2
-.PHONY: desktop desktop-check desktop-replay
+.PHONY: desktop desktop-check desktop-replay desktop-studio desktop-parcels desktop-codex desktop-package
 desktop:
+ifeq ($(FOREIGN),)
 	ATTY_VERSION="$(VERSION)" LGE_ROOT="$(LGE_ROOT)" sh desktop/build
+else
+	ATTY_DESKTOP_DEPS=1 $(SBCL_BIN) --no-userinit --non-interactive --load deps.lisp
+	ATTY_VERSION="$(VERSION)" ATTY_OUT="$(abspath $(ATTY_OUT))" SBCL_BIN="$(SBCL_BIN)" LGE_ROOT="$(LGE_ROOT)" sh desktop/foreign
+endif
+
+desktop-package: desktop
+	ATTY_VERSION="$(VERSION)" guix build --no-grafts -f desktop/package.scm
+
+desktop-codex: export ATTY_CHECK_CODEX=1
+desktop-codex: desktop-check
 
 desktop-check: desktop
-	LGE_ROOT="$(abspath $(LGE_ROOT))" guix shell --no-grafts sway wtype wlrctl grim -- python3 -B desktop/check.py dist/desktop/atty
+	LGE_ROOT="$(abspath $(LGE_ROOT))" guix shell --no-grafts sway wtype wlrctl grim wl-clipboard ripgrep -- python3 -B desktop/check.py dist/desktop/atty
+
+desktop-parcels: export ATTY_CHECK_PARCELS=1
+desktop-parcels: desktop-studio
+
+desktop-studio: desktop
+	LGE_ROOT="$(LGE_ROOT)" sh desktop/build studio
 
 desktop-replay: desktop-check
 	cd "$(LGE_ROOT)" && ATTY_REPLAY="$(CURDIR)/dist/desktop/captures/steps.json" \

@@ -53,7 +53,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
         event("completed", response={"id": "resp_local", "status": "completed", "output": []})
 
 
-def check(binary, home, server, case):
+def check(binary, home, server, case, inspect_request=None):
     server.case = case
     server.output = None
     server.first = case != "recover"
@@ -179,6 +179,9 @@ def check(binary, home, server, case):
                         if line.startswith(marker)} == {"note.txt", "next.txt"}, details
             else:
                 assert details[0].endswith("/note.txt")
+        if inspect_request:
+            inspect_request(env, folder)
+            assert wait("blocked", 1)["question_id"] == question
         run("send-keys", "probe", "Down")
         moved = wait("blocked", 2)
         assert moved["question_id"] == question

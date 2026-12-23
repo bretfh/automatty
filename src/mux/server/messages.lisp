@@ -31,7 +31,7 @@ here handles, or one that needs a session the watcher has not joined."
 (define-message-handler :desktop ()
   (unless (watcher-session watcher)
     (setf (watcher-desktop watcher) t)
-    (send-message watcher '(:desktop-ready 2))))
+    (send-message watcher '(:desktop-ready 3))))
 
 (defun desktop-ready-p (watcher)
   (and (watcher-desktop watcher) (eq (watcher-mode watcher) 'pane-mode)
@@ -49,13 +49,46 @@ here handles, or one that needs a session the watcher has not joined."
         (:window (watcher-add-window watcher (default-shell)))
         (:split (watcher-split watcher :across (default-shell)))))))
 
-(define-message-handler (:desktop-agent :session) (name id)
+(define-message-handler (:desktop-peek :session) (serial name kind id)
+  ;; Resolve identities on every request. No focus change, input or subscription.
+  (when (and (desktop-ready-p watcher) (integerp serial))
+    (let* ((owner (find name (server-sessions server) :key #'session-name :test #'equal))
+           (window (and owner (case kind
+                                (:session (first (session-windows owner)))
+                                (:window (find id (session-windows owner) :key #'window-id)))))
+           (pane (cond (window (first (window-panes window)))
+                       ((and owner (eq kind :pane)) (find-pane server name id))))
+           (screen (and pane (pane-screen-of watcher (cons name (pane-id pane)) 7))))
+      (send-message watcher
+        (list :desktop-peek serial
+              (when screen
+                (list :name (pane-display-name pane) :session name
+                      :lines (loop for y below (tty:screen-height screen)
+                                   for line = (string-right-trim " " (term:row-text (tty:screen-row screen y)))
+                                   collect (subseq line 0 (min 160 (length line)))))))))))
+
+(define-message-handler (:desktop-agent :session) (name id intent)
   (let ((pane (find-pane server name id)))
     (when (and pane (desktop-ready-p watcher))
       (let ((*client* watcher))
-        (if (eq :blocked (agent:agent-state (pane-agent pane)))
-            (open-review watcher (cons name id))
-            (focus-pane server watcher name id))))))
+        (case intent
+          (:visit (focus-pane server watcher name id))
+          (:review (when (eq :blocked (agent:agent-state (pane-agent pane)))
+                     (open-review watcher (cons name id)))))))))
+
+(define-message-handler (:desktop-move-window :session) (name from to)
+  ;; Reorder by identity on the session owner. Ignore a stale drag after
+  ;; switching sessions or closing either window.
+  (when (and (desktop-ready-p watcher) (equal name (session-name session)))
+    (on-server server
+      (lambda ()
+        (let* ((windows (session-windows session))
+               (start (position from windows :key #'window-id))
+               (end (position to windows :key #'window-id)))
+          (when (and start end (/= start end))
+            (let ((others (remove from windows :key #'window-id)))
+              (setf (session-windows session)
+                    (append (subseq others 0 end) (list (nth start windows)) (nthcdr end others))))))))))
 
 (define-message-handler (:desktop-window :session) (id)
   (let ((window (find id (session-windows session) :key #'window-id)))
@@ -307,13 +340,23 @@ here handles, or one that needs a session the watcher has not joined."
       (setf (server-running server) nil)
       (send-message watcher '(:save-failed))))
 
+(define-message-handler (:desktop-input :session) (text)
+  ;; SDL commits characters. The mode editor consumes those characters,
+  ;; whereas a PTY takes the UTF-8 bytes, carried in a byte string.
+  (when (and (watcher-desktop watcher) (stringp text))
+    (let ((top (first (watcher-overlays watcher))))
+      (handle-input watcher
+                    (if (and top (not (overlay-passes-keys-p top)))
+                        text
+                        (sb-ext:octets-to-string (sb-ext:string-to-octets text :external-format :utf-8)
+                                                 :external-format :latin-1))))))
+
 (define-message-handler (:keys :session) (text)
   (handle-input watcher text))
 
 (define-message-handler (:resize :session) (rows cols)
   (watcher-resize watcher rows cols (watcher-takes watcher))
-  (setf (watcher-desktop-layer watcher) nil
-        (watcher-shadow watcher) (tty:make-screen :width (watcher-cols watcher)
+  (setf (watcher-shadow watcher) (tty:make-screen :width (watcher-cols watcher)
                                                   :height (watcher-rows watcher))
         (watcher-told watcher) nil
         (watcher-behind watcher) t)

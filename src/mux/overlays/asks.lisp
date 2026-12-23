@@ -65,7 +65,9 @@
 (defmethod overlay-ticks-p ((a asks)) t)
 
 (defun open-asks (watcher session pane)
-  (push-overlay watcher (%make-asks :session (session-name session) :pane (pane-id pane))))
+  (if (watcher-desktop watcher)
+      (open-review watcher (cons (session-name session) (pane-id pane)))
+      (push-overlay watcher (%make-asks :session (session-name session) :pane (pane-id pane)))))
 
 (defun asks-or-go (watcher session pane)
   (let ((top (first (watcher-overlays watcher))))
