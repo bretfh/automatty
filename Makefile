@@ -308,13 +308,14 @@ test-amazon-linux:
 	  "$(AMAZON_LINUX_IMAGE)" /bin/sh /recovery.sh /atty
 
 LGE_ROOT ?= ../lisp-game-engine-v2
+DESKTOP_STACK = $(or $(ATTY_STACK),--control-stack-size 16)
 .PHONY: desktop desktop-check desktop-replay desktop-studio desktop-parcels desktop-codex desktop-package
 desktop:
 ifeq ($(FOREIGN),)
-	ATTY_VERSION="$(VERSION)" LGE_ROOT="$(LGE_ROOT)" sh desktop/build
+	ATTY_STACK="$(DESKTOP_STACK)" ATTY_VERSION="$(VERSION)" LGE_ROOT="$(LGE_ROOT)" sh desktop/build
 else
 	ATTY_DESKTOP_DEPS=1 $(SBCL_BIN) --no-userinit --non-interactive --load deps.lisp
-	ATTY_VERSION="$(VERSION)" ATTY_OUT="$(abspath $(ATTY_OUT))" SBCL_BIN="$(SBCL_BIN)" LGE_ROOT="$(LGE_ROOT)" sh desktop/foreign
+	ATTY_STACK="$(DESKTOP_STACK)" ATTY_VERSION="$(VERSION)" ATTY_OUT="$(abspath $(ATTY_OUT))" SBCL_BIN="$(SBCL_BIN)" LGE_ROOT="$(LGE_ROOT)" sh desktop/foreign
 endif
 
 desktop-package: desktop

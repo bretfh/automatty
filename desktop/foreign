@@ -5,5 +5,5 @@ export CL_SOURCE_REGISTRY="$PWD/:$lge/:${ATTY_CLI_DEPS:-$PWD/ocicl}//:$PWD/dist/
 export ASDF_OUTPUT_TRANSLATIONS="/:$PWD/dist/desktop/foreign-fasl/"
 export ATTY_FOREIGN_DESKTOP=1
 if ! command -v glslang >/dev/null; then export ATTY_GLSLANG=glslangValidator; fi
-exec "${SBCL_BIN:-sbcl}" --dynamic-space-size 8GB --control-stack-size 16 --noinform \
+exec "${SBCL_BIN:-sbcl}" --dynamic-space-size 8GB $ATTY_STACK --noinform \
     --no-userinit --no-sysinit --non-interactive --load desktop/image.lisp

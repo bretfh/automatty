@@ -10,6 +10,6 @@ exec guix shell --no-grafts -m "$root/manifest.scm" -m manifest.scm sdl3 pango c
         export LD_LIBRARY_PATH="$GUIX_ENVIRONMENT/lib" LGE_ROOT="$1"
         exec python3 -B desktop/studio.py
     fi
-    exec sbcl --dynamic-space-size 8GB --control-stack-size 16 --noinform --no-userinit \
+    exec sbcl --dynamic-space-size 8GB $ATTY_STACK --noinform --no-userinit \
       --no-sysinit --non-interactive --load desktop/image.lisp
 ' desktop "$root" "${1:-build}"
