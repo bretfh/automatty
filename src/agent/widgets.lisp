@@ -70,6 +70,21 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                        (or (= 1 (length line)) (member (char line 1) +blank+)))
               :return (list :widget :prompt-input :text (string-trim +blank+ (subseq line 1)))))))
 
+(defun compact-draft (term lines hint)
+  "Recognize a live editor above its status line without retaining the draft."
+  (let ((end (position-if-not #'blank-p lines :from-end t))
+        (cursor (term:term-cursor-y term)))
+    (when (and end (< cursor end) (term:term-cursor-visible term)
+               (not (term:term-synchronized-output term))
+               (matches hint (nth end lines)))
+      (loop for y downfrom cursor to (max 0 (- end 12))
+            for line = (nth y lines)
+            when (and (uiop:string-prefix-p "› " line)
+                      (not (blank-p (subseq line 2)))
+                      (or (< y cursor) (> (term:term-cursor-x term) 2)))
+              return (list :widget :draft)
+            unless (or (blank-p line) (uiop:string-prefix-p "  " line)) return nil))))
+
 (defun ghost-row-p (term y from)
   (let ((row (term:term-grid-row term y)))
     (loop :with seen := nil

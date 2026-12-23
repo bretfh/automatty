@@ -8,7 +8,7 @@
 
 (defvar *readers* nil)
 
-(defparameter +widgets+ '(:prompt-input :spinner :footer :title :choice :framed))
+(defparameter +widgets+ '(:prompt-input :draft :spinner :footer :title :choice :framed))
 (defparameter +meanings+ '(:working :blocked :idle :skip))
 (defparameter +down+ (format nil "~C[B" #\Escape))
 (defparameter +up+ (format nil "~C[A" #\Escape))
@@ -72,15 +72,17 @@
   (handler-case
       (destructuring-bind (&key widget means match question lines choose actions input) (rest form)
         (one-of widget +widgets+ "widget")
-        (when (and (member widget '(:footer :title)) (null match))
+        (when (and (member widget '(:footer :title :draft)) (null match))
           (refuse "a ~(~A~) screen needs :match" widget))
+        (when (and (eq widget :draft) (or input actions choose))
+          (refuse "a draft is read-only"))
         (unless (or (null lines) (and (integerp lines) (<= 1 lines 50)))
           (refuse ":lines ~S is not a count of lines" lines))
         (unless (and (listp actions) (evenp (length actions)))
           (refuse ":actions must be a plist, not ~S" actions))
         (make-entry :id (first form)
                     :widget widget
-                    :means (one-of means +meanings+ "means")
+                    :means (one-of means (if (eq widget :draft) '(:unknown) +meanings+) "means")
                     :match (regex-of match "match")
                     :question (regex-of question "question")
                     :lines (or lines 3)
@@ -272,6 +274,7 @@ The index ties version evidence to the matched process in a pipeline."
     (ecase (entry-widget entry)
       (:prompt-input (or (prompt-input term lines)
                          (and match (compact-prompt lines match))))
+      (:draft (compact-draft term lines match))
       (:spinner (spinner lines))
       (:footer (footer lines :match match :count (entry-lines entry)
                        :progress-term (and (eq :working (entry-means entry)) term)))

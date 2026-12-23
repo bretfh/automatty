@@ -21,5 +21,8 @@
    (:attention :widget :title :match "^\\[ [.!] \\] Action Required \\|" :means :blocked)
    (:working :widget :footer :lines 8
     :match "(?i)^\\s*• (?:Working |Starting MCP servers \\(\\d+/\\d+\\): ).*esc to interrupt" :means :working)
+   ;; The live editor hides the shortcuts footer while a draft is present.
+   (:draft :widget :draft :means :unknown
+    :match "(?i)^\\s*(?:gpt-[^\\s]+|o[0-9][^\\s]*)\\s+.+\\s+·\\s+\\S.*$")
    (:idle :widget :prompt-input :means :idle
     :match "(?i)(?:^|\\s)(?:\\? for shortcuts(?:\\s+⚠\\s+\\d+ warnings?\\s+·\\s+f2 to view)?|tab to queue message)\\s*$")))

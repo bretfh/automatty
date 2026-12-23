@@ -512,6 +512,19 @@
       (is-false (seen "hello" "? for shortcuts"))
       (is-false (seen "› prompt" "? for shortcuts" "transcript continues")))))
 
+(test codex-draft-is-visible-but-never-offers-input
+  (let* ((reader (agent:reader-named "codex"))
+         (term (screen-of '("› Add GET /health" "  and test it." "" "  GPT-6.2-Sol default · ~/parcels"))))
+    (is-false (agent:observe reader term) "a transcript alone is insufficient")
+    (say term (csi "2;15H"))
+    (let ((seen (agent:observe reader term)))
+      (is (eq :draft (getf seen :widget)))
+      (is (eq :unknown (getf seen :means)))
+      (is (null (getf seen :text)))
+      (is (null (agent::offered reader seen))))
+    (say term (csi "?25l"))
+    (is-false (agent:observe reader term))))
+
 (test codex-can-finish-before-a-working-spinner-appears
   (let* ((agent (agent:make-agent :programs '("codex")))
          (prompt '("› Ask Codex to do anything" "  ← for agents · ? for shortcuts"))
