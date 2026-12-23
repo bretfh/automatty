@@ -5,6 +5,12 @@
 name: Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to rebuild as downloadable artifacts
+        required: true
+        type: string
   push:
     branches: ['v0.3.0-dev']  # Rehearse packaging without publishing.
     tags:
@@ -23,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0   # git describe needs the tags
       - uses: actions/checkout@v4
         with:
@@ -30,7 +37,18 @@ jobs:
           ref: 4e8e452273ef8279956f7899549116a5c9f3648e
           path: dist/lge
           persist-credentials: false
-      - if: runner.os == 'macOS'
+      # Homebrew builds its dependencies from source on Intel Macs.
+      - name: Install prebuilt Intel Mac graphics libraries and shader tools
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        id: intel
+        uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462
+        with:
+          environment-name: graphics
+          create-args: -c conda-forge sdl3 cairo pango glslang spirv-cross
+          init-shell: none
+      - if: steps.intel.outcome == 'success'
+        run: echo "${{ steps.intel.outputs.environment-path }}/bin" >> "$GITHUB_PATH"
+      - if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: brew install sdl3 cairo pango glslang spirv-cross
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
@@ -40,10 +58,17 @@ jobs:
       - run: make FOREIGN=1 deps release LGE_ROOT=dist/lge RELEASE_DIR=dist/packages
       - name: Load SDL3, paint text and check the embedded Metal shaders
         if: runner.os == 'macOS'
-        run: ./atty desktop --check
+        run: |
+          if [[ "$RUNNER_ARCH" == X64 ]]; then
+            export DYLD_FALLBACK_LIBRARY_PATH="${{ steps.intel.outputs.environment-path }}/lib:/usr/local/lib:/usr/lib"
+          fi
+          ./atty desktop --check
       - name: Verify the embedded tag and recorded readers
+        env:
+          REBUILD_TAG: ${{ inputs.tag }}
         run: |
           version=$(git describe --tags --always --dirty)
+          if [[ -n "$REBUILD_TAG" ]]; then test "$version" = "$REBUILD_TAG"; fi
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "$version" = "$GITHUB_REF_NAME"; fi
           ./atty version | grep -F "atty $version ("
           ./atty readers verify
@@ -70,6 +95,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -109,7 +136,7 @@ jobs:
         run: make FOREIGN=1 test-amazon-linux ATTY_OUT=dist/atty
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     needs: [build, run-elsewhere]
