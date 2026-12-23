@@ -169,7 +169,8 @@ A pending wrap still belongs to the last column of the current row."
           (when (term-wrap-pending term)
             (setf (term-wrap-pending term) nil)
             (when (term-auto-margin term)
-              (setf (term-cursor-x term) 0)
+              (setf (row-continued (svref grid (term-cursor-y term))) w
+                    (term-cursor-x term) 0)
               (if (= (term-cursor-y term) (term-scroll-bottom term))
                   (term-scroll-up term 1)
                   (incf (term-cursor-y term)))))
@@ -178,8 +179,9 @@ A pending wrap still belongs to the last column of the current row."
           (let ((x (term-cursor-x term))
                 (y (term-cursor-y term))
                 (row (the row (svref grid (term-cursor-y term)))))
-            (when (and (= cw 2) (>= (1+ x) w))
-              (setf (row-char row x) #\Space
+            (when (and (> w 1) (= cw 2) (>= (1+ x) w))
+              (setf (row-continued row) x
+                    (row-char row x) #\Space
                     (row-face row x) face)
               (setf (term-cursor-x term) 0)
               (if (= y (term-scroll-bottom term))

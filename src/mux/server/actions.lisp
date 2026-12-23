@@ -225,7 +225,19 @@ a selection starts on the right half of a wide character."
             (when (and (< 0 from width) (char= (term:row-char row from) #\Space)
                        (= 2 (term:char-display-width (term:row-char row (1- from)))))
               (decf from))
-            (term:row-text row :start from :end to))))))
+            (let ((wrap (and (null end) (term:row-continued row))))
+              (values (term:row-text row :start from :end (max from (or wrap to))) wrap)))))))
+
+(defun copy-pane-range (pane first last &optional (start 0) end)
+  "Preserve typed spaces across soft wraps. Insert newlines only at hard breaks."
+  (with-output-to-string (out)
+    (loop for i from first to last do
+      (multiple-value-bind (text continued)
+          (pane-row-text pane i (if (= i first) start 0) (when (= i last) end))
+        (if (and continued (< i last))
+            (write-string text out)
+            (progn (write-string (string-right-trim " " text) out)
+                   (when (< i last) (terpri out))))))))
 
 (defun scroll-to-row (watcher pane a)
   "Scroll PANE for WATCHER so row A is on the screen, near the middle."
@@ -322,11 +334,8 @@ end of what is shown now, or the screen when nothing was marked."
                   (from (min mark top))
                   (to (+ (max mark top) height)))
              (copied watcher
-                     (format nil "~{~A~^~%~}"
-                             (on-pane pane
-                                      (lambda ()
-                                        (loop :for a :from from :below (min to (pane-row-count pane))
-                                              :collect (string-right-trim " " (pane-row-text pane a)))))))
+                     (on-pane pane
+                       (lambda () (copy-pane-range pane from (1- (min to (pane-row-count pane)))))))
              (setf (look-selecting look) nil))))
         (setf (watcher-behind watcher) t)))))
 

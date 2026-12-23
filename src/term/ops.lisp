@@ -126,7 +126,8 @@ nothing more."
        (when (= mode 3)
          (when (term-scrollback term)
            (fill (term-scrollback term) nil))
-         (setf (term-scrollback-size term) 0
+         (setf (term-resize-spill term) 0
+               (term-scrollback-size term) 0
                (term-scrollback-head term) 0))))))
 
 (defun term-erase-char (term &optional (n 1))
@@ -256,7 +257,8 @@ nothing more."
           ((simple-array character (*))
            (replace chars from :end1 end :end2 end))))
       (replace (line-runs line) scratch :end2 n)
-      (setf (line-tails line) (row-tails row)
+      (setf (line-continued line) (row-continued row)
+            (line-tails line) (row-tails row)
             (line-width line) w
             (line-end line) end
             (line-count line) n)
@@ -269,7 +271,8 @@ nothing more."
          (count (line-count line))
          (table (term-face-table term))
          (end (min (line-end line) (line-width line))))
-    (setf (row-tails row) (line-tails line))
+    (setf (row-continued row) (line-continued line)
+          (row-tails row) (line-tails line))
     (replace (row-chars row) chars :end2 end)
     (dotimes (i count row)
       (let* ((run (aref runs i))
@@ -278,6 +281,7 @@ nothing more."
         (fill (row-faces row) (aref table (ash run -16)) :start (min from end) :end (min to end))))))
 
 (defun push-scrollback (term row)
+  (setf (term-resize-spill term) 0)
   (let ((ring (term-scrollback term))
         (max (term-max-scrollback term)))
     (when (and ring (plusp max))
@@ -333,7 +337,7 @@ nothing more."
 
 (defun map-scrollback-spans (term n function)
   "Call FUNCTION with the face and a copy of the text of each stored run.
-Return the original width and glyph suffixes. Missing rows return nil."
+Return the original width, glyph suffixes and soft wrap boundary. Missing rows return nil."
   (let ((line (scrollback-line term n)))
     (when line
       (let ((runs (line-runs line))
@@ -344,7 +348,7 @@ Return the original width and glyph suffixes. Missing rows return nil."
                  (from (logand run #xFFFF))
                  (to (if (< (1+ i) count) (logand (aref runs (1+ i)) #xFFFF) (line-end line))))
             (funcall function (aref table (ash run -16)) (subseq (line-chars line) from to))))
-        (values (line-width line) (line-tails line))))))
+        (values (line-width line) (line-tails line) (line-continued line))))))
 
 (defun term-scroll-up (term &optional (n 1) (keep t))
   "Move the scroll region up N lines.
@@ -582,42 +586,94 @@ start, without touching what is on the screen or in the scrollback."
           (copy-span into from 0 0 n))))
     new))
 
-(defun term-resize (term width height)
-  "Make the screen WIDTH by HEIGHT, keeping what the cursor is standing on.
+(declaim (ftype (function (character) t) char-display-width))
 
-A shorter screen loses rows off the top, not the bottom: what is under the
-cursor is the prompt somebody is typing at, and a shell whose prompt was cut
-away has been scrambled rather than resized. The rows that go, go to the
-scrollback, which is where they would have gone had the screen scrolled."
-  (when (and (plusp width) (plusp height)
-             (or (/= width (term-width term))
-                 (/= height (term-height term))))
+(defun used-columns (row)
+  (declare (notinline char-display-width))
+  (or (row-continued row)
+      (loop for x downfrom (1- (row-width row)) to 0
+            for face = (row-face row x)
+            when (or (char/= (row-char row x) #\Space)
+                     (and face (not (face-default-p face))))
+              return (min (row-width row) (+ x (max 1 (char-display-width (row-char row x)))))
+            finally (return 0))))
+
+(defun resize-prefix (term)
+  "Include only rows pushed out by resizing and a line crossing the history boundary."
+  (let* ((size (term-scrollback-size term))
+         (start (max 0 (- size (term-resize-spill term)))))
+    (loop while (and (plusp start) (line-continued (scrollback-line term (1- start))))
+          do (decf start))
+    (values start (loop for i from start below size collect (term-scrollback-row term i)))))
+
+(defun reflow-main (term old width height)
+  "Pack logical lines, tracking both insertion points. Only soft wraps join."
+  (declare (notinline char-display-width))
+  (multiple-value-bind (start prefix) (resize-prefix term)
     (let* ((alt (term-in-alt-screen term))
-           (main (if alt (term-main-grid term) (term-grid term)))
-           (shift (if alt 0 (max 0 (- (1+ (term-cursor-y term)) height)))))
-      (dotimes (y (min shift (if main (length main) 0)))
-        (push-scrollback term (aref main y)))
-      (let ((new-main (regrid main width height shift)))
-        (if alt
-            (setf (term-main-grid term) new-main
-                  (term-grid term) (regrid (term-grid term) width height 0))
-            (setf (term-grid term) new-main)))
-      (setf (term-width term) width
-            (term-height term) height
-            (term-scroll-top term) 0
-            (term-scroll-bottom term) (1- height)
-            (term-wrap-pending term) nil
-            (term-tab-stops term) (make-tab-stops width)
-            (term-cursor-x term) (min (term-cursor-x term) (1- width))
-            (term-cursor-y term) (max 0 (min (- (term-cursor-y term) shift)
-                                             (1- height)))
-            (term-saved-cursor-x term) (min (term-saved-cursor-x term)
-                                            (1- width))
-            (term-saved-cursor-y term) (max 0 (min (- (term-saved-cursor-y term)
-                                                      shift)
-                                                   (1- height)))
-            (term-alt-saved-cursor-x term) (min (term-alt-saved-cursor-x term)
-                                                (1- width))
-            (term-alt-saved-cursor-y term) (max 0
-                                                (min (term-alt-saved-cursor-y term)
-                                                     (1- height)))))))
+           (cx (if alt (term-saved-cursor-x term)
+                   (+ (term-cursor-x term) (if (term-wrap-pending term) 1 0))))
+           (cy (if alt (term-saved-cursor-y term) (term-cursor-y term)))
+           (sx (term-saved-cursor-x term)) (sy (term-saved-cursor-y term))
+           (output (make-array (length old) :adjustable t :fill-pointer 0))
+           (dest (make-row width)) (x 0) (new-x 0) (new-y 0) (saved-x 0) (saved-y 0))
+      (labels ((finish (continued)
+                 (setf (row-continued dest) (and continued x))
+                 (vector-push-extend dest output)
+                 (setf dest (make-row width) x 0))
+               (map-point (col y extent)
+                 (when (and (= y cy) (<= col cx) (< cx (+ col extent)))
+                   (setf new-x (+ x (- cx col)) new-y (length output)))
+                 (when (and (= y sy) (<= col sx) (< sx (+ col extent)))
+                   (setf saved-x (+ x (- sx col)) saved-y (length output))))
+               (pack (row y)
+                 (let ((end (max (used-columns row) (if (= y cy) cx 0))))
+                   (loop for i = 0 then (+ i n) while (< i end)
+                         for n = (min (- end i) (max 1 (char-display-width (row-char row i))))
+                         do (when (and (plusp x) (> (+ x n) width)) (finish t))
+                            (map-point i y n)
+                            (copy-span dest row x i (min n width))
+                            (incf x (min n width)))
+                   (map-point end y 1)
+                   (unless (row-continued row) (finish nil)))))
+        (loop for r in prefix do (pack r -1))
+        (loop for r across old for y from 0 do (pack r y))
+        (when (plusp x) (finish nil)))
+      ;; Keep the cursor on screen. Blank rows below the prompt can be
+      ;; discarded before moving any output into the bounded history ring.
+      (let* ((last (or (position-if #'plusp output :key #'used-columns :from-end t) 0))
+             (shift (max 0 (min new-y (- (1+ (max new-y last)) height))))
+             (grid (make-array height))
+             (ring (term-scrollback term)))
+        (loop for i from start below (term-scrollback-size term)
+              do (setf (aref ring (mod (+ (term-scrollback-head term) i) (length ring))) nil))
+        (setf (term-scrollback-size term) start)
+        (dotimes (i shift) (push-scrollback term (aref output i)))
+        (setf (term-resize-spill term) (min shift (term-scrollback-size term)))
+        (dotimes (i height)
+          (setf (svref grid i) (if (< (+ shift i) (length output))
+                                  (aref output (+ shift i)) (make-row width))))
+        (setf (term-saved-cursor-x term) (min saved-x (1- width))
+              (term-saved-cursor-y term) (max 0 (min (1- height) (- saved-y shift))))
+        (unless alt
+          (setf (term-wrap-pending term) (= new-x width)
+                (term-cursor-x term) (min new-x (1- width))
+                (term-cursor-y term) (- new-y shift)))
+        grid))))
+
+(defun term-resize (term width height)
+  "Reflow the primary buffer. Full-screen programs redraw their own alternate grid."
+  (when (and (plusp width) (plusp height)
+             (or (/= width (term-width term)) (/= height (term-height term))))
+    (if (term-in-alt-screen term)
+        (setf (term-main-grid term) (reflow-main term (term-main-grid term) width height)
+              (term-grid term) (regrid (term-grid term) width height 0)
+              (term-wrap-pending term) nil
+              (term-cursor-x term) (min (term-cursor-x term) (1- width))
+              (term-cursor-y term) (min (term-cursor-y term) (1- height)))
+        (setf (term-grid term) (reflow-main term (term-grid term) width height)))
+    (setf (term-width term) width (term-height term) height
+          (term-scroll-top term) 0 (term-scroll-bottom term) (1- height)
+          (term-tab-stops term) (make-tab-stops width)
+          (term-alt-saved-cursor-x term) (min (term-alt-saved-cursor-x term) (1- width))
+          (term-alt-saved-cursor-y term) (min (term-alt-saved-cursor-y term) (1- height)))))

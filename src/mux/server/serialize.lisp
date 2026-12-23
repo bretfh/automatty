@@ -142,10 +142,10 @@ face at the end is left off."
 (defun encode-scrollback (term n faces table)
   "Copy saved spans directly from the ring without expanding a temporary grid row."
   (let ((spans nil))
-    (multiple-value-bind (width tails)
+    (multiple-value-bind (width tails continued)
         (term:map-scrollback-spans term n
           (lambda (face text) (push (cons (face-index face faces table) text) spans)))
-      (values (list width (nreverse spans)) tails))))
+      (values (list width (nreverse spans)) tails continued))))
 
 (defun decode-row (said seen)
   "A fresh row from what ENCODE-ROW answered, SEEN being the faces as objects."
@@ -192,12 +192,16 @@ moment said as how long ago it was: the clock means nothing to another process."
 (defun moments (entries now)
   (mapcar (lambda (entry) (cons (- now (first entry)) (rest entry))) entries))
 
-(defun decode-saved-rows (rows seen tails)
+(defun decode-saved-rows (rows seen tails &optional wraps)
   (loop for said in rows
         for row = (decode-row said seen)
         for i from 0
         when (and tails (= i (caar tails)))
           do (term:restore-tails row (cdr (pop tails)) 0 (term:row-width row))
+        when (and wraps (= i (caar wraps)))
+          do (let ((end (cdr (pop wraps))))
+               (when (typep end '(integer 1 *))
+                 (setf (term:row-continued row) (min end (term:row-width row)))))
         collect row))
 
 (defun encode-pane (pane now)
@@ -211,13 +215,16 @@ log, and every row it holds, oldest first, with the faces said once."
          (from (max 0 (- kept +saved-scrollback+)))
          ;; Keep (width spans) readable by older daemons during rollback.
          ;; Store only rows that have extra code points, indexed per grid.
+         (behind-wraps nil) (screen-wraps nil)
          (behind-tails nil) (screen-tails nil) (over-tails nil)
          (behind (loop for i from from below kept
-                       collect (multiple-value-bind (row tails) (encode-scrollback term i faces table)
+                       collect (multiple-value-bind (row tails continued) (encode-scrollback term i faces table)
+                                 (when continued (push (cons (- i from) continued) behind-wraps))
                                  (when tails (push (cons (- i from) tails) behind-tails))
                                  row)))
          (shown (loop for y from 0 to (last-shown-row term)
                       for row = (main-row term y)
+                      when (term:row-continued row) do (push (cons y (term:row-continued row)) screen-wraps)
                       when (term:row-tails row) do (push (cons y (term:row-tails row)) screen-tails)
                       collect (encode-row row faces table)))
          ;; a full-screen program's screen is what was in front of somebody
@@ -255,6 +262,8 @@ log, and every row it holds, oldest first, with the faces said once."
           :behind behind
           :screen shown
           :over over
+          :behind-wraps (nreverse behind-wraps)
+          :screen-wraps (nreverse screen-wraps)
           :behind-tails (nreverse behind-tails)
           :screen-tails (nreverse screen-tails)
           :over-tails (nreverse over-tails)
@@ -284,14 +293,14 @@ log, and every row it holds, oldest first, with the faces said once."
   "The pane FORM saved, around the program still running on FD as PID: its
 screen and its terminal's modes as they were, and nothing started."
   (destructuring-bind (&key id command directory here name label named env rows cols programs
-                            queued told since-clock states log faces behind screen over behind-tails screen-tails over-tails
+                            queued told since-clock states log faces behind screen over behind-wraps screen-wraps behind-tails screen-tails over-tails
                             alt-screen modes &allow-other-keys)
       (nthcdr 2 form)
     (let* ((pane (make-pane command :id id :rows rows :cols cols :directory directory))
            (term (pane-term pane))
            (seen (map 'simple-vector #'decode-face faces)))
-      (push-rows-to-scrollback term (decode-saved-rows behind seen behind-tails))
-      (fill-rows term (decode-saved-rows screen seen screen-tails))
+      (push-rows-to-scrollback term (decode-saved-rows behind seen behind-tails behind-wraps))
+      (fill-rows term (decode-saved-rows screen seen screen-tails screen-wraps))
       (when alt-screen
         (term:term-enter-alt-screen term)
         (fill-rows term (decode-saved-rows over seen over-tails)))
@@ -539,7 +548,7 @@ it could not be as it was."
       (return-from decode-pane (adopt-pane form now (first kept) (second kept)))))
   (destructuring-bind (&key id saved command directory here name label named env rows cols
                             programs title queued told since-clock states log
-                            faces behind screen over behind-tails screen-tails over-tails &allow-other-keys)
+                            faces behind screen over behind-wraps screen-wraps behind-tails screen-tails over-tails &allow-other-keys)
       (nthcdr 2 form)
     (let* ((runs (restore-command form))
            (same (equal runs command))
@@ -561,7 +570,7 @@ it could not be as it was."
           (and (shell-command-p runs)
                (retyped-command form (and (agent:agent-reader agent) (agent:agent-kind agent))
                                 start))
-        (let ((main (decode-saved-rows screen seen screen-tails))
+        (let ((main (decode-saved-rows screen seen screen-tails screen-wraps))
               (cover-rows (decode-saved-rows over seen over-tails))
               (rule (divider-row cols (restore-rule-text saved command directory same typed entered))))
           ;; what was behind the screen goes behind it; what was on it goes on
@@ -569,7 +578,7 @@ it could not be as it was."
           ;; has its screen put back in front, as it was, until it draws its
           ;; own; one that is not has it written under the rest, since it was
           ;; what was in front
-          (push-rows-to-scrollback term (decode-saved-rows behind seen behind-tails))
+          (push-rows-to-scrollback term (decode-saved-rows behind seen behind-tails behind-wraps))
           (if (and typed entered over)
               (progn
                 (write-rows-to-term term (append main (list rule)))

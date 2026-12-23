@@ -99,6 +99,8 @@ are twelve, and clearing a line is two fills."
   (faces #() :type simple-vector)
   ;; Sparse, immutable (column . suffix) pairs. Snapshots and frozen
   ;; lines can share them. Ordinary rows have no extra allocation.
+  ;; Source columns continued on the next row. NIL means a hard break.
+  (continued nil :type (or null fixnum))
   (tails nil :type list))
 
 (declaim (inline row-width row-char (setf row-char) row-face (setf row-face)))
@@ -138,6 +140,7 @@ are twelve, and clearing a line is two fills."
   (width 0 :type fixnum)
   (end 0 :type fixnum)
   (count 0 :type fixnum)
+  (continued nil :type (or null fixnum))
   (tails nil :type list)
   (chars "" :type simple-string)
   (runs (make-array 0 :element-type '(unsigned-byte 32)) :type (simple-array (unsigned-byte 32) (*))))
@@ -223,6 +226,7 @@ are twelve, and clearing a line is two fills."
   (scrollback nil :type (or null vector))
   (scrollback-size 0 :type fixnum)
   (scrollback-head 0 :type fixnum)
+  (resize-spill 0 :type fixnum)
   (scrollback-pushed 0 :type fixnum)
   (max-scrollback 10000 :type fixnum)
   (input-fn nil)
@@ -346,6 +350,7 @@ this and a plain term."
 (defun blank-span (row from to &optional face)
   "Columns FROM below TO of ROW, blank and wearing FACE."
   (declare (type row row) (type fixnum from to))
+  (when (= to (row-width row)) (setf (row-continued row) nil))
   (clear-tails row from to)
   (fill (row-chars row) #\Space :start from :end to)
   (fill (row-faces row) face :start from :end to))
@@ -353,6 +358,8 @@ this and a plain term."
 (defun copy-span (into source to from count)
   "Copy COUNT complete cells, including overlapping spans of the same row."
   (declare (type row into source) (type fixnum from to count))
+  (when (and (zerop to) (zerop from) (= count (row-width into) (row-width source)))
+    (setf (row-continued into) (row-continued source)))
   (replace (row-chars into) (row-chars source) :start1 to :start2 from :end2 (+ from count))
   (replace (row-faces into) (row-faces source) :start1 to :start2 from :end2 (+ from count))
   (when (or (row-tails into) (row-tails source))
@@ -373,7 +380,7 @@ overlap; REPLACE answers as though the source were taken first."
 
 (defun clear-row (row &optional face)
   (declare (type row row))
-  (setf (row-tails row) nil)
+  (setf (row-tails row) nil (row-continued row) nil)
   (fill (row-chars row) #\Space)
   (fill (row-faces row) face))
 

@@ -123,14 +123,47 @@
          "bbbb" (format nil "~C" #\Newline) "cccc")
     (is (zerop (term:term-scrollback-size term)))))
 
-(test a-resize-keeps-what-still-fits
+(test a-resize-puts-the-overflow-above-the-cursor-in-history
   (let ((term (term:make-term :width 8 :height 3)))
     (say term "abcdefgh" (csi "2;1H") "second")
     (term:term-resize term 4 2)
-    (is (equal '("abcd" "seco") (rows term)))
+    (is (equal '("seco" "nd") (rows term)))
+    (is (equal "abcd" (term:term-scrollback-row-string term 0)))
+    (is (equal "efgh" (term:term-scrollback-row-string term 1)))
     (is (= 4 (term:term-width term)))
     (is (= 2 (term:term-height term)))
-    (is (equal '(3 1) (cursor term)))))
+    (is (equal '(2 1) (cursor term)))
+    (term:term-resize term 8 3)
+    (is (equal '("abcdefgh" "second" "") (rows term)))))
+
+(test reflow-preserves-hard-breaks-and-the-next-write
+  (let ((term (term:make-term :width 12 :height 6)))
+    (say term "curl /health" (format nil "~C~C" #\Return #\Newline) "HTTP 404")
+    (term:term-resize term 4 6)
+    (is (equal '("curl" " /he" "alth" "HTTP" " 404" "") (rows term)))
+    (say term "!")
+    (term:term-resize term 16 6)
+    (is (equal "curl /health" (row term 0)))
+    (is (equal "HTTP 404!" (row term 1)))
+    (is (equal '(9 1) (cursor term)))))
+
+(test reflow-never-bisects-wide-glyphs-or-loses-faces
+  (let ((term (term:make-term :width 14 :height 5)))
+    (say term "abc" (csi "31m") "界é👩🏽‍💻")
+    (term:term-resize term 4 5)
+    (is (equal "abc" (row term 0)))
+    (is (eql #\界 (at term 0 1)))
+    (term:term-resize term 14 5)
+    (is (equal "abc界é👩🏽‍💻" (string-right-trim " " (term:row-text (term:term-grid-row term 0)))))
+    (is (equal 1 (term:face-fg (face-at term 3 0))))))
+
+(test alternate-grid-clips-while-the-hidden-shell-reflows
+  (let ((term (term:make-term :width 14 :height 5)))
+    (say term "hello world" (csi "?1049h") "ABCDEFGHI")
+    (term:term-resize term 6 5)
+    (is (equal '("ABCDEF" "" "" "" "") (rows term)))
+    (say term (csi "?1049l") "!")
+    (is (equal "world!" (row term 1)))))
 
 (test a-reset-is-a-terminal-as-it-was-made
   (let ((term (term:make-term :width 8 :height 3)))

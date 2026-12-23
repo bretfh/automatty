@@ -172,7 +172,8 @@
     (say term "!")
     (is (equal '(1 1) (cursor term)))
     (term:term-resize term 9 2)
-    (is (equal text (string-right-trim " " (term:row-text (term:term-grid-row term 0)))))
+    (is (equal (concatenate 'string text "!") (string-right-trim " " (term:row-text (term:term-grid-row term 0)))))
+    (term:term-resize term 6 2)
     (say term (format nil "~C~C" #\Return #\Newline))
     (is (equal text (string-right-trim " " (term:row-text (term:term-scrollback-row term 0)))))))
 

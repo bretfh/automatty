@@ -669,3 +669,15 @@ and the terminal."
           (is (every (lambda (row) (= 2 (length row))) (getf props group))))
         (is (equal '("é" "👩‍💻" "abc" "ẍ")
                    (subseq (agent:last-lines (mux:pane-term back) 10) 0 4)))))))
+
+(test wrapped-selection-and-save-preserve-logical-lines
+  (let* ((pane (mux:make-pane "sh" :rows 2 :cols 5))
+         (term (mux:pane-term pane)))
+    (term:term-process-output term (format nil "curl /api~C~CHTTP 404" #\Return #\Newline))
+    (is (equal (format nil "curl /api~%HTTP 404") (mux::copy-pane-range pane 0 3)))
+    (is (equal "rl /ap" (mux::copy-pane-range pane 0 1 2 3)))
+    (let ((data (cddr (mux:encode-pane pane 100))))
+      (is (equal '((0 . 5)) (getf data :screen-wraps)))
+      (is (equal '((0 . 5)) (getf data :behind-wraps)))
+      (is (= 5 (term:row-continued
+                (first (mux::decode-saved-rows (getf data :screen) #(nil) nil (getf data :screen-wraps)))))))))

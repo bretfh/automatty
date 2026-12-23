@@ -13,6 +13,7 @@
    #:row-faces
    #:row-tail
    #:row-tails
+   #:row-continued
    #:row-text
    #:clear-tails
    #:restore-tails

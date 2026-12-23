@@ -287,12 +287,7 @@ is marked when it comes up is copied."
   (multiple-value-bind (from to) (marked-ends marked)
     (on-pane pane
              (lambda ()
-               (format nil "~{~A~^~%~}"
-                       (loop :for a :from (car from) :to (car to)
-                             :collect (string-right-trim
-                                       " " (pane-row-text pane a
-                                                          (if (= a (car from)) (cdr from) 0)
-                                                          (when (= a (car to)) (1+ (cdr to)))))))))))
+               (copy-pane-range pane (car from) (car to) (cdr from) (1+ (cdr to)))))))
 
 (defun unmark (watcher)
   (dolist (it (view-looks (watcher-view watcher)))
