@@ -540,8 +540,10 @@
 
 (defun check-desktop ()
   "Exercise the installed libraries without opening a window or starting a server."
+  ;; CoreText may raise floating-point flags while measuring text. Use the
+  ;; same native arithmetic environment here as LGE uses in WITH-APP.
   (handler-case
-      (progn
+      (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :underflow :inexact)
         (unless (cffi:foreign-library-loaded-p 'sdl::sdl3)
           (cffi:load-foreign-library 'sdl::sdl3))
         (assert (>= (cffi:foreign-funcall "SDL_GetVersion" :int) 3002000))
