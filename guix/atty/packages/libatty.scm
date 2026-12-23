@@ -11,7 +11,7 @@
 (define-public libatty
   (package
     (name "libatty")
-    (version "0.2.1")
+    (version "0.3.0")
     (source (local-file "../../.." "atty-source"
                         #:recursive? #t
                         #:select? libatty-source-select?))

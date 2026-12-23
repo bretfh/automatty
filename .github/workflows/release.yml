@@ -6,7 +6,7 @@ name: Release
 
 on:
   push:
-    branches: ['v0.2.1-dev']  # Rehearse packaging without publishing.
+    branches: ['v0.3.0-dev']  # Rehearse packaging without publishing.
     tags:
       - 'v*'
 
@@ -24,8 +24,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # git describe needs the tags
+      - uses: actions/checkout@v4
+        with:
+          repository: bretfh/lge
+          ref: 4e8e452273ef8279956f7899549116a5c9f3648e
+          path: dist/lge
+          persist-credentials: false
+      - if: runner.os == 'macOS'
+        run: brew install sdl3 cairo pango glslang spirv-cross
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools
       - run: make FOREIGN=1 sbcl && make -s sbcl-bin >> "$GITHUB_PATH"
-      - run: make FOREIGN=1 deps release RELEASE_DIR=dist/packages
+      - run: make FOREIGN=1 deps release LGE_ROOT=dist/lge RELEASE_DIR=dist/packages
+      - name: Load SDL3, paint text and check the embedded Metal shaders
+        if: runner.os == 'macOS'
+        run: ./atty desktop --check
       - name: Verify the embedded tag and recorded readers
         run: |
           version=$(git describe --tags --always --dirty)
@@ -80,6 +95,15 @@ jobs:
           echo 'da7aaa657c0ba53cdd140addad58d304059a8f420e820ce035a50306765cfb90  v019/release.tar.gz' | sha256sum -c -
           tar xzf v019/release.tar.gz -C v019
           python3 -B tests/upgrade.py v019/atty dist/atty v0.1.9
+
+      - name: Check live handoff, disk recovery and rollback against v0.2.1
+        if: matrix.arch == 'x86_64'
+        run: |
+          mkdir v021
+          curl -fsSL --retry 3 https://github.com/bretfh/automatty/releases/download/v0.2.1/atty-v0.2.1-linux-x86_64.tar.gz -o v021/release.tar.gz
+          echo 'ab2da45b5c18b01ae8a4243bf56c5591791269c3445c295316dd998ee15f1244  v021/release.tar.gz' | sha256sum -c -
+          tar xzf v021/release.tar.gz -C v021
+          python3 -B tests/upgrade.py v021/atty dist/atty v0.2.1
 
       - name: Exercise the unpacked release on Amazon Linux 2023
         run: make FOREIGN=1 test-amazon-linux ATTY_OUT=dist/atty

@@ -1,0 +1,11 @@
+atomics, ghcr.io/ocicl/atomics@sha256:f5f10676de934d978697f83c0bb5b92b1994331834b4ecb921378626b2077250, atomics-20261218-c3c04ad/atomics.asd
+babel, ghcr.io/ocicl/babel@sha256:9d9fcde71acc2b5c39572de4f11756a08c1d8801caa86c581b85dabaa35928b3, babel-20250905-4eaf3f2/babel.asd
+cffi, ghcr.io/ocicl/cffi@sha256:b33da6ef77fbeb4e262753b98f1f08322c4c5245bced8e81f8129ec6baefa215, cffi-20261223-d282508/cffi.asd
+documentation-utils, ghcr.io/ocicl/documentation-utils@sha256:b2a1b3f3bcd1a738af85ae2b0168d408c177661eab6d6bbebb254e394d983f54, documentation-utils-20230511-98630dd/documentation-utils.asd
+fset, ghcr.io/ocicl/fset@sha256:b5a9b7d84e07d51d9beab328542ce536ca6e7f19e99c4ddf0a03411421409e8e, fset-20260815-1af9d20/fset.asd
+mgl-pax-bootstrap, ghcr.io/ocicl/mgl-pax-bootstrap@sha256:1c15644701ad5b8e441b2724c265c995437052beb52322c447816c3cc17c564a, mgl-pax-20260313-f7f9414/mgl-pax-bootstrap.asd
+misc-extensions, ghcr.io/ocicl/misc-extensions@sha256:54322949cfba2ca8d8a2621e0f7719c1ad4fdf0f456d4b6434af99e207f74477, misc-extensions-20260815-c35c739/misc-extensions.asd
+mt19937, ghcr.io/ocicl/mt19937@sha256:49c0a25a535cd22212343c67e17635b8e05675ad9cc20aa75ce75e35e842bbe3, MT19937-20240503-78f0419/mt19937.asd
+named-readtables, ghcr.io/ocicl/named-readtables@sha256:d62bbfdedf23934cbf881d594b4548caabb740e6122140af542ac419b8ae5ae3, named-readtables-20261219-f33f09a/named-readtables.asd
+trivial-features, ghcr.io/ocicl/trivial-features@sha256:07af8ae71a4ff964deb7166cdf08b8cb41af229a29c9e92a4f4fbaf44956342c, trivial-features-20261223-a0cac25/trivial-features.asd
+trivial-indent, ghcr.io/ocicl/trivial-indent@sha256:f0662259726890862aaf21c0170fcd256cdc335aeb349cee381aa9df7d8e131e, trivial-indent-20261218-4d0efd5/trivial-indent.asd

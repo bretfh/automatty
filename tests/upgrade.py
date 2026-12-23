@@ -78,7 +78,7 @@ def trial(home, old, new, case, version="v0.1.8"):
 
 if __name__ == "__main__":
     version = sys.argv[3] if len(sys.argv) > 3 else "v0.1.8"
-    assert version in ("v0.1.8", "v0.1.9")
+    assert version in ("v0.1.8", "v0.1.9", "v0.2.1")
     # The named decision and snapshot protocol changed after v0.1.8.
     cases = ["upgrade", "disk", "rollback"]
     if version == "v0.1.8":

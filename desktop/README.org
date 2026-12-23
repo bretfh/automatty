@@ -5,75 +5,208 @@ own tabs, scrollable session list, agent status, pane headers and review
 cards. Shells and agents still run in server-owned PTYs. Closing the window
 detaches the client. A terminal can attach to the same session.
 
-* Try it on Linux
+[[file:../docs/images/desktop.png]]
+
+* Open a release build
+
+The Linux and macOS release archives include both clients. On macOS
+run =brew install sdl3 cairo pango= once. On Linux install SDL 3.2 or
+later, Cairo, Pango and a Vulkan driver. Choose a session name you
+already use or start one from the current directory.
+
+#+begin_src sh
+atty desktop --check
+atty desktop work
+#+end_src
+
+The check loads the libraries, draws text offscreen and checks for
+the embedded shaders. Opening a window also needs a GPU supported
+by SDL (Metal on macOS, Vulkan on Linux). On Apple silicon, =atty gui=
+and the app bundle open the separate AppKit client.
+
+Close the window and run =atty attach work= in a terminal to pick up
+where you left off. If the server predates the desktop protocol, use
+=atty -L desktop-v3 desktop work= to try a separate server or follow
+the [[file:../docs/install.org][upgrade instructions]] for the existing one.
+
+* Build with Guix on Linux
 
 With Guix, a Vulkan driver and the LGE checkout beside this one, run
 
 #+begin_src sh
 make desktop
-dist/desktop/atty -L desktop-v2 desktop work
+dist/desktop/atty -L desktop-v3 desktop work
 #+end_src
 
-Use =LGE_ROOT=/absolute/path/to/lisp-game-engine-v2= for a different
-checkout. The optional =atty/desktop= system uses LGE's =lge2/application=
-API (tested with commit =2900f5a=). SBCL saves the Common Lisp client
-and the normal server into one executable. SDL3, Cairo and Pango are
-loaded from the Guix store when you open a window. Keep the build
-environment available on this machine. The regular terminal build
-doesn't depend on LGE.
+Set =LGE_ROOT= to the path of your LGE source tree if it lives
+elsewhere. The desktop requires the shared =lge2/ui= scene runtime,
+=lge2/gpu:cache-overlay-shaders= and, for the Studio checks,
+=lge2/studio/app-tools:call-with-scene=. The older LGE commit =2900f5a=
+predates those changes.
+
+SBCL saves the client and server together. The build compiles the two
+overlay shaders into the image. Opening menus needs no shader compiler.
+The regular terminal build still has no LGE dependency.
+
+=make desktop-package= makes a local Guix package from this build and
+prints its store path. Run =bin/atty= under that path. The package
+records its runtime libraries. Copying the executable alone to another
+distribution will not copy its Guix store closure. These builds have
+been exercised on Linux with Wayland.
 
 The client checks for desktop support before it opens a shell. The
-example starts a separate server called =desktop-v2= the first time
-you run it. Use that name again to return to its sessions.
+example starts a separate server called =desktop-v3= the first time
+you run it. Use that name again to return to its sessions. If that
+server predates hover previews, use a fresh name to try this build
+without interrupting existing sessions.
 
-Click a pane header to focus it. Use *+* for a shell in a new window or
-*Split* for a shell alongside the current one. Click a waiting agent to
-read its question. Choose a response, then press *Send*. Escape cancels.
+The workspace uses teal accents. Set =ATTY_DESKTOP_THEME=blue= when
+launching the client for blue accents. Terminal programs keep their
+own palette.
+
+Panes advertise =xterm-256color= and =COLORTERM=truecolor=. Programs
+choose their own colors. The desktop keeps =NO_COLOR= on ordinary
+launches. When Codex launches the desktop with =CODEX_CI=1=, =TERM=dumb=
+and =NO_COLOR=1= together, a new server drops the launcher’s color
+suppression. Existing shells keep their environment. In an affected
+shell, =unset NO_COLOR= restores automatic color for new commands.
+Try =rg desktop Makefile= from this checkout.
+
+The block cursor fills when the terminal has keyboard focus and becomes
+an outline when you switch windows. Programs can also request a bar or
+underline cursor.
+
+* Work in the window
+
+Use the top left button to show or hide the sidebar. Drag its right
+edge to resize it. Click a session to switch to it, or click the
+current session to fold its pane list. The *+* beside *Sessions*
+starts a session. The *+* in the tab strip opens a window in the
+current session. Use the pencil next to a selected session, tab or
+pane to rename it. The × on the current tab asks before closing the
+window. Escape cancels.
+
+Rest the pointer over an inactive tab, a session, an agent or a pane in
+the sidebar for half a second to read up to seven recent lines. Tabs
+and sessions show their first pane. The preview refreshes once a second
+without moving focus. Typing or clicking dismisses it. To turn it off,
+choose *Automatty* → *Disable hover previews*.
+
+Open *Automatty* in the menu bar to browse panes across sessions,
+inspect the active process or start a session. *Browse panes* lets you
+read the output before switching. Right-click a tab or a pane header
+for its actions. Drag one tab onto another to move it to that position
+for the session. Right-clicks inside terminal contents still go to the
+program.
+
+Click a pane name to focus it. Use *Split right* or *Split below* in
+the header of the pane you want to divide. Drag the divider to resize
+the panes. *Zoom* fills the window with one pane. *Restore* brings the
+other panes back. In narrow panes, hover over the icons to see their
+names in the status bar.
+
+*Agents* lists every detected agent on the attached server. Click a
+name to visit its pane, including when it needs an answer. The separate
+*Review* button opens its request while you stay in your workspace.
+Use *Sessions* to switch sessions and focus panes directly. Each list
+folds and scrolls independently. Drag the horizontal divider to change
+how much space the agent list can use. The wheel over the tab strip moves through
+overflowing tabs without changing your selection.
+
+With Codex 0.177.1, *Draft* means the reader sees a live cursor inside
+a prompt above a recognized model line. The label adds no automation
+actions. If the reader can't identify the editor, it can still show
+*Unknown*.
+
+*Review* in the toolbar counts all waiting agents. On a wide window the
+queue, recent output and answer choices sit side by side. Choose a
+response and press *Send answer*. Escape cancels.
 The server checks the visible question again before sending an answer.
 If the full question or its choices won't fit, use *Open pane* to inspect
-the request directly. No answer buttons appear on a truncated request.
+the request directly. Some edits also require opening the pane. Review
+shows up to 96 rows of the requesting pane for context. Scroll up inside
+the preview to read earlier lines. The preview itself cannot send an answer.
 
-*Help*, *Commands* and *Find* use the left side of the window. The panes
-keep receiving output. Click a pane header to resume work there, or
-press Escape to close the panel. In Find, scroll over the results or the
+*Help* and *Commands* show the list and details side by side while your
+panes keep receiving output. Click an exposed pane header to resume work
+there, or press Escape to close the panel. *Find* puts the results down
+the left side of the window. Scroll over the results or the
 pane to move between matches. Enter keeps the match in scrollback.
 Click *Live output* to follow the shell again.
 
 Use *Switchboard* above the session list to filter panes across sessions.
 Select a row to open its pane or review a waiting request. Check several
 rows and click *Prompt* to see the recipients before sending a message.
-The sidebar collapses automatically below 840 pixels. From 768 pixels up
-the top-left arrow can reopen it. Commands can open Switchboard at any
-size.
+Long prompts wrap. Scroll inside the message to reread the beginning.
+The sidebar narrows to leave 88 terminal columns at the current font
+size, then folds if it can't fit. It stays folded until you reopen it
+with the top left button. Use *Commands* to reach Switchboard while
+the sidebar is hidden.
 
-Ctrl+Shift+T opens a window, Ctrl+Shift+F finds text, Ctrl+Shift+V pastes
+When you resize a shell, output wraps to the new width. A line that
+wrapped at the right edge copies as one line. Explicit newlines stay
+in place. Full-screen programs using the alternate screen handle
+their own layout.
+
+Ctrl+Shift+P opens Commands, Ctrl+Shift+T opens a window,
+Ctrl+Shift+F finds text, Ctrl+Shift+V pastes
 and Ctrl plus the equals, minus or zero key changes or resets text size.
-Existing prefix bindings still work. To continue in a terminal, run
+Existing prefix bindings still work. *Detach* closes the client and
+leaves the session running. To continue in a terminal, run
 
 #+begin_src sh
-dist/desktop/atty -L desktop-v2 attach work
+dist/desktop/atty -L desktop-v3 attach work
 #+end_src
 
 * Exercise the desktop
+
+=make desktop-studio= mounts the actual workspace in offscreen SDL.
+The scoped Studio tools inspect controls, click a request, change a
+selection during a press, cancel, switch sessions and enter composed
+text. They run only on a disposable server. The test compares cached and
+fully rendered pixels, times frame submission and PTY echo, drains
+50,000 lines, and samples idle CPU and redraws. Timing ends at submission
+to the renderer. Monitor latency is outside the measurement. The test
+also reads back a changed GPU frame after hover and compares it with
+the full image.
+
+=make desktop-parcels= runs the [[file:../examples/parcels/][parcel service]] on a private MiniStack
+port. Set =MINISTACK=/path/to/ministack= if needed. Studio runs =curl=
+and the HTTP tests through separate terminals and checks their output
+after shrinking and growing the window. This check uses no agent
+accounts or simulated approval prompts.
 
 =make desktop-check= runs a copy of the executable in a private Sway
 session with Xwayland disabled. It drives Wayland input with =wtype=
 and =wlrctl=. The two fixture servers use a temporary home. All approvals
 are simulated. Screenshots from =grim= and observations are written to
 =dist/desktop/captures/=. The test checks
-pane bounds at sizes from 540×320 to 2560×1440, switches between panels,
-and writes a marker on the last terminal row while Help is open.
+pane bounds at sizes from 540×320 to 2560×1440, drags the sidebar and
+both split directions, renames panes and windows, switches between panels,
+checks independent scrolling with six agents and fourteen sessions,
+checks menus, previews, clipboard paste, tab reordering and reattachment,
+and writes a marker on the last terminal row while Help is open. It
+checks automatic color from ripgrep, moves focus to a second window
+and back, and samples the cursor in each state. It also checks the
+16 ANSI colors, indexed colors,
+grayscale and truecolor foreground and background against the palette.
 
 =make desktop-replay= repeats the exercise and loads the recorded steps
-into LGE Studio. It checks Next and Back in the Takes panel. Only
-fixture observations are replayed. No keystrokes go back to the servers.
+into LGE Studio. It drives the Takes panel forward and backward over a
+tab switch and a session fold, checking agent names and bounds at each
+step. Use this recording to revisit a sequence of
+states. Use =make desktop-studio= to drive the scene directly.
+
+=make desktop-codex= adds a real Codex TUI against a local test provider
+to the Wayland run. It requires =codex= on PATH. The GUI stages a refusal
+and backs out. The command-line test verifies the original question is
+still pending before declining it.
 
 The fixture sets =ATTY_DESKTOP_TRACE=1= to emit workspace state and visible
 control bounds after frame submission. The trace can contain session names
 and question text, search results and typed prompts. Leave tracing off
 for private sessions.
 
-The desktop is experimental. Some tools, including the pane navigator
-and some queue views, draw their terminal widgets in a separate sheet.
-Font fallback, complex input and assistive technology support need
-further work.
+The desktop is experimental. Custom terminal-only overlays need a
+terminal attachment. Live input method support beyond the tested text
+composition path and assistive technology still need verification.

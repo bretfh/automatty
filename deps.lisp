@@ -75,4 +75,6 @@ answers, and what one manifest says of its layer, is one string each."
           (format t "~&  ~A is no longer pinned; removing it~%" dir)
           (sb-ext:delete-directory there :recursive t))))))
 
-(deps)
+(if (sb-ext:posix-getenv "ATTY_DESKTOP_DEPS")
+    (deps :csv "desktop/ocicl.csv" :into "dist/desktop/deps/")
+    (deps))
