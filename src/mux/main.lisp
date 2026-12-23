@@ -8,6 +8,7 @@
   (format s "  atty <name>          the same, under another name~%")
   (format s "  atty <command> [<argument>...]   run a command by name, dashes for spaces: atty split-right~%")
   (format s "  atty run <name> <command> [--name <n>]   the same, running COMMAND~%")
+  #-miser (format s "  atty secret add|edit NAME, or run NAME -- PROGRAM [ARG ...]   use a KeePass entry locally~%")
   (format s "  atty workspace <dev|ops|agents|minimal> [name]   create or resume a workspace~%")
   (format s "  atty servers --waiting    review blocked panes across connected servers~%")
   (format s "  atty servers         browse local and forwarded panes. See atty servers --help~%")
@@ -142,6 +143,7 @@ is an error, and a command that did not go through exits with its status."
   (setf *self-inode* (and (executable-path) (inode-of (executable-path))))
   (handler-case
       (let ((*server-name* *server-name*)
+            #-miser (original args)
             (*fresh-start* (and (member "--fresh" args :test #'string=) t))
             (args (remove "--fresh" args :test #'string=)))
         (loop :while (and (first args) (string= (first args) "-L"))
@@ -153,6 +155,11 @@ is an error, and a command that did not go through exits with its status."
             ((null what)
              #+(and darwin arm64) (if (in-app-p) (gui-from-app) (attach-or-create))
              #-(and darwin arm64) (attach-or-create))
+            #-miser
+            ((string= what "secret")
+             (unless (equal (first original) "secret")
+               (error "Secrets are local. Run atty secret directly on the consuming machine."))
+             (sb-ext:quit :unix-status (secret-command (rest original))))
             ((string= what "workspace") (workspace-command (rest args)))
             ((string= what "servers") (servers-command (rest args)))
             ((string= what "setup") (setup-command (rest args)))

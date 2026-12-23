@@ -285,6 +285,10 @@ compare-implementations: miser-atty $(ATTY_OUT)
 
 # Each drill creates disposable state. External services are opt-in.
 .PHONY: test-recovery test-ssh test-guests test-aws test-amazon-linux
+.PHONY: test-keepass
+test-keepass: $(ATTY_OUT)
+	$(if $(FOREIGN),,guix shell --no-grafts keepassxc -- )sh tests/keepass.sh "$(abspath $(ATTY_OUT))"
+
 test-recovery: $(ATTY_OUT)
 	python3 -B tests/verification.py "$(ATTY_OUT)"
 

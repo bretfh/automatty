@@ -142,6 +142,7 @@
                              (:file "bench")
                              (:file "setup")
                              (:file "workspaces")
+                             (:file "secret" :if-feature (:not :miser))
                              (:file "servers")
                              (:file "main")))
 

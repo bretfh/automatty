@@ -6,6 +6,11 @@
      :description "A hidden job needs an answer. Review lists the oldest first. Use / to filter or r to read. In Desk, choose an answer and press Enter or click Send."
      :example "atty agent list --blocked --json"
      :related ("show-queue" "explain-pane" "server-attention"))
+    #-miser
+    (:kind :topic :name "secret" :title "Use a KeePass entry"
+     :description "Set ATTY_KEEPASS_DB to a dedicated database path. Use atty secret add NAME or edit NAME. Run a trusted program with one password line on standard input. The program can disclose it. Share the entry name with other panes."
+     :example "atty secret run staging -- docker login registry.example.org -u deploy --password-stdin"
+     :related ("workspace"))
     (:kind :topic :name "workspace" :title "Organize your work"
      :description "A session holds windows. Split a window to see two panes at once. Sidebar jumps directly to a session or window. Preview lets you look at a pane before opening it. All windows shows the layout of the whole server. Reopening a named workspace returns to the existing session."
      :example "atty workspace ops deploy"

@@ -59,6 +59,63 @@ A prompt acknowledges text accepted by the PTY or its write queue. Enter
 follows after a short delay. A concurrent submission during that delay is
 refused. Observe the subsequent turn before depending on completion.
 
+** Share a KeePass entry between panes
+
+Give a build and a deploy job the name of the same entry. Rotate its
+password once and the next run in either pane picks up the change.
+This feature is in the SBCL source build after v0.3.0. It requires
+[[https://keepassxc.org/docs/][KeePassXC]] with =keepassxc-cli= on PATH. On Guix you can use
+=guix shell keepassxc=.
+
+Create a dedicated database in KeePassXC. In each trusted pane set
+=ATTY_KEEPASS_DB= to its absolute path. Add the entry once.
+
+#+begin_src sh
+export ATTY_KEEPASS_DB="$HOME/vaults/staging.kdbx"
+atty secret add registry
+#+end_src
+
+KeePassXC prompts for the database password and the entry value.
+Use =atty secret edit registry= to change the value later. In the
+other pane, run a command that reads its password from standard input.
+
+#+begin_src sh
+export ATTY_KEEPASS_DB="$HOME/vaults/staging.kdbx"
+atty secret run registry -- docker login registry.example.org -u deploy --password-stdin
+#+end_src
+
+The local client looks up the Password field and starts the program
+only after a successful lookup. It passes one nonempty line of up to
+64 KiB through a pipe, followed by a newline. The program receives
+its arguments directly and its exit code becomes the command’s exit
+code. No server, clipboard or simulated keystrokes are involved in
+the handoff. Run it on the machine that needs the value. A server
+selector (=-L=) cannot forward a secret over SSH.
+
+*** Unattended use
+
+For trusted automation, create a separate database protected by a key
+file alone. Set =ATTY_KEEPASS_DB= and =ATTY_KEEPASS_KEY_FILE= to the
+absolute paths of the database and key in each participating process.
+With this setting, =add= and =edit= also accept one line on standard
+input, so a generator can feed a new value straight into the database.
+
+#+begin_src sh
+openssl rand -hex 32 | atty secret add signing-token
+#+end_src
+
+Keep the key outside the checkout and separate from the database.
+Anyone who can read both files can open every entry. Give each trust
+group its own restricted credentials and OS account. A pane name
+provides no access control. An agent that can run arbitrary commands
+with the key can print the value. A consumer can log it or store its
+own copy, which Docker may do after login. Use trusted programs and
+serialize edits to a shared database. Keep secrets out of prompts,
+shell arguments, command tracing and init files.
+
+Run =make test-keepass= to exercise two live panes against a disposable
+database and check their captured output and saved state.
+
 ** Scope across machines
 
 Running SSH in a pane gives the server the outer program's terminal bytes.
