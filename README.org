@@ -2,24 +2,38 @@
 #+OPTIONS: toc:nil num:nil
 
 Automatty is a programmable terminal multiplexer and agent harness for
-Linux and macOS. It keeps your shells, builds and coding agents running
-when you disconnect. When you come back, you can see what needs your
-attention across machines and jump straight into the right pane.
+Linux and macOS. Start a build in your terminal, open the same session
+in a graphical window to review an agent’s work, then check back over
+SSH. Your shells, builds and agents keep running when you disconnect.
 
-[[file:docs/images/automatty.png]]
+[[file:docs/images/desktop.png]]
 
 [[file:docs/install.org][Install]] · [[file:docs/guide.org][User guide]] · [[file:docs/agents.org][Scripting and SSH]] · [[file:examples/init.lisp][Example config]] · [[file:docs/verification.org][Benchmarks]]
 
-In [[file:docs/releases/v0.2.1.md][v0.2.1]], Desk puts sessions, windows and agents in one scrollable sidebar.
-Click =Preview= or press =Ctrl-b= then =W= to check a pane without leaving
-your current one. Press Return to open it or Escape to go back.
+** One workspace, two ways in
 
-** A terminal you can share with your agents
+Run =atty desktop work= for a window with tabs, a live list of agents
+and a place to review requests beside the pane that raised them.
+Close the window and run =atty attach work= in your terminal.
+The same processes are still there, right down to the half-written
+command at your prompt.
 
-Your agent can read the output of tests you ran by hand. You can use
-the shell it’s working in, with the same history, environment and
-working directory. If you name a pane =tests=, a script can read it with
-=atty read-pane tests=.
+[[file:docs/images/automatty.png]]
+
+Start with a single shell, split it as you go or give each project its
+own [[file:examples/parcels/atty/init.lisp][layout and startup commands]]. Both clients use the same server,
+so you can switch between them whenever it suits you.
+
+** Give your agent the same terminal you’re looking at
+
+Both tests pass. Your health check still gets a 404. Here,
+=atty -L parcels read-pane requests 4= brings the last four lines of the
+requests pane into Codex, right down to the curl command that failed.
+The next task is ready to send.
+
+[[file:docs/guide.org][Try it with a small Python API on MiniStack]]. Name a pane once and
+you can read it from a shell, a script or a coding agent. You can also
+step into the agent’s pane and use the same shell it’s working in.
 
 Every pane has its own terminal emulator. Close your laptop and a
 build keeps scrolling on the server. When you reconnect, run
@@ -60,7 +74,7 @@ history without recording prompt text.
 ** Try it
 
 [[file:docs/install.org][Install Automatty]] for Linux or macOS, then open a terminal in your
-project directory. Choose Desk during setup for the layout above.
+project directory. Choose Desk during setup for the terminal layout above.
 
 #+begin_src sh
 atty setup
@@ -70,6 +84,11 @@ atty workspace agents
 You get two shells side by side and a separate window for tests.
 Run whichever tools you like. Press =Ctrl-b= then =d= to detach.
 Run =atty workspace agents= again to rejoin the same session.
+
+To open that workspace in the [[file:desktop/README.org][graphical client]], run
+=atty desktop agents=. On macOS, install its libraries once with
+=brew install sdl3 cairo pango=. On Linux, you’ll need SDL3, Cairo,
+Pango and a Vulkan driver. The terminal client needs none of these.
 
 ** Under load
 

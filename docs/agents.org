@@ -80,12 +80,8 @@ for replies or timeouts before printing. A server restart changes
 
 *** Open a pane from another daemon
 
-[[file:images/servers.png]]
-
-This capture shows the two local daemons in =make demo-aws=. The
-approval panes run scripted programs. From Desk use the Servers menu or
-=C-b S=. This detaches the client into the directory. Programs in the
-original session continue running.
+From Desk use the Servers menu or =C-b S=. This detaches the client
+into the directory. Programs in the original session continue running.
 
 Press =/= to search server names, versions, sessions, panes and requests.
 Return applies the filter and Escape clears it. With multiple servers,

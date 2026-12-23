@@ -728,21 +728,23 @@ python3 -B bench/herdr.py report paired.jsonl
   Herdr from 0.99 to 1.36 ms. UI approval correctness, SSH recovery,
   long-term resource use and agent detection require separate tests.
 
-** Reproducing the screenshots and Python exercise
+** Reproducing the README workspace
 
-Use Python 3.11+, Xvfb, xdotool, ImageMagick's =import=, Alacritty and
-JetBrains Mono. The AWS example used MiniStack 1.5.6. Set =MINISTACK=
-to its absolute executable path if necessary. Run from the checkout.
+Follow the [[file:guide.org][parcel API exercise]] with MiniStack 1.5.6. The README shows the
+1360 × 800 SDL client and a 160 × 33 Alacritty terminal running Desk
+on Wayland. Open the graphical view with =atty -L parcels desktop parcels=. The commands in
+the Codex CLI ran in shell mode. The draft prompt was left unsent.
+Use =C-b m= for the menu, =C-b e= for Inspector and =C-b h= for Help.
+
+** Scripted approval tests
+
+The automated tests use fixed terminal transcripts for repeatable
+approval checks. Run these separately from the interactive workspace.
 
 #+begin_src sh
 make atty
 python3 -B tests/operations.py ./atty --aws
-python3 -B tools/screenshots.py ./atty dist/captures docs/measurements/herdr-0.9.5-linux.jsonl --aws
 #+end_src
-
-The script captures Alacritty windows on a private X display. The
-comparison screen is the reporter reading the saved samples. Omit
-=--aws= to capture the simpler offline release drill.
 
 In the [[file:../tools/receipts.py][Python exercise]] the two deliveries of one order are deliberately
 separate SQS messages with different message IDs. MiniStack runs on

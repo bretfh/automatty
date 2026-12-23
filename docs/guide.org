@@ -5,34 +5,76 @@
 Run =atty setup= to choose Desk and a theme. Classic is
 the default without an init file. Press =C-b h= for the built-in guide.
 
-** Try a guided workspace
+** Build a parcel tracker with an agent
 
-From the checkout, =make demo= starts a simulated release in two temporary
-local daemons. Try it in a terminal at least 130 columns wide and 30 rows
-high to see the sidebar and instructions together. The approval programs
-imitate a CLI dialog. The traffic and rollout are simulated.
+Your API knows where a package is. Now give the load balancer a way to
+tell whether the API is alive. You’ll run the app on MiniStack, try the
+missing route yourself and let an agent read the result from your terminal.
 
-For an integration test with a Python worker, install MiniStack and run
-=make demo-aws=. Set =MINISTACK=/path/to/ministack= if it is outside PATH.
-This exercise uses a private home and a fresh loopback port. It creates a
-local SQS queue and S3 bucket with MiniStack. No AWS credentials are read.
+From the Automatty checkout, run =make demo=. You’ll need MiniStack,
+Python 3, AWS CLI v2, Make and curl on your PATH. Leave port 4566 free.
+If MiniStack lives elsewhere, use =make demo MINISTACK=/path/to/ministack=.
 
-[[file:images/desk.png]]
+The [[file:../examples/parcels/atty/init.lisp][workspace]] opens three shells in =api=, a second window for a
+reviewer and a third running MiniStack. Click a pane or press =C-b o=
+to change focus. The shells start in =examples/parcels=.
 
-1. Check the failed receipt assertion. Compare the two deliveries of
-   order 1042 with the four keys in =s3://shop-receipts/baseline/=.
-2. Open =C-b N=, press =1= and Return, then Escape. The worker runs
-   its order-ID implementation. Look for three keys under =fixed/=.
-3. Press =C-b S=, then =w= to filter the directory. Open the replay
-   on =east=. Approve it the same way. The worker writes a separate
-   =replay/= prefix. The Events window under =orders= shows the batches.
-4. Close Review with Escape. From a visited terminal, =C-b d= goes
-   back to the list. Press =q= to return to the original workspace, then\n   =C-b d= to end the exercise.
+*** Make a request
 
-[[file:images/review.png][Stage the answer]] · [[file:images/fixed.png][Check the result]] · [[file:images/waiting.png][See requests across servers]] · [[file:images/inspector.png][Inspect a pane]]
+Once the =ministack= window says it’s ready, run this in =requests=.
 
-The demo launcher stops its servers and drops the temporary state when
-it exits. In regular use, detach keeps the processes alive.
+#+begin_src sh
+make deploy
+api=$(cat .url)
+curl -s "$api/parcels/1042"
+curl -s -w "HTTP %{http_code}\n" "$api/health"
+#+end_src
+
+The first request finds a parcel in Boston. The second returns 404.
+Run =make test= in =tests=. Both tests pass because they check a
+known parcel and a missing one. Neither checks the health route.
+
+*** Give the agent the failing request
+
+Start =codex= in =author=. Type the following in Codex shell mode,
+including the leading =!=. Or run the command without =!= in a shell.
+
+#+begin_src sh
+!atty -L parcels read-pane requests 4
+#+end_src
+
+You’ll see the request and its response. Try asking the agent to do
+the rest.
+
+#+begin_quote
+Add GET /health. Return 200 with {"ok": true}. Cover it in test_app.py,
+run make update to redeploy to MiniStack, then run make test.
+#+end_quote
+
+[[file:images/automatty.png]]
+
+The screenshot shows the task before submission. It uses =jq= to format
+the parcel, =pytest -v --no-header= to run the same tests and
+=!grep -A7 'def handler' app.py= to inspect the handler in Codex.
+
+Open =review= and start another CLI, such as =claude=. Ask it to read
+=atty -L parcels read-pane tests= and review the change in =app.py=.
+If an agent asks for permission, press =C-b N= to see the request.
+You can always click its name in the sidebar to visit its terminal.
+
+In =requests=, rerun the health check. You should now see HTTP 200.
+Press =C-b d= to detach. Run =make demo= again from the checkout to
+return to the same shells. To end the exercise, detach and run
+=./atty -L parcels stop-server=. This stops every pane on that server,
+including MiniStack. If you restore a saved session later, look in
+=ministack=. Press Return if Automatty has put =make stack= at the
+prompt. Once MiniStack is ready, run =make deploy= again and refresh
+=api= with =api=$(cat .url)=.
+
+The [[file:../examples/parcels/Makefile][deploy commands]] package [[file:../examples/parcels/app.py][app.py]] as a Lambda zip and use an unsigned
+AWS CLI request to loopback. No AWS account is needed. The optional
+[[file:../examples/parcels/Dockerfile][Dockerfile]] packages the same handler with =docker build -t parcels .=
+from the app directory. The workspace runs without Docker.
 
 ** Make a persistent workspace
 
@@ -248,8 +290,8 @@ dropdown header to reach the same categories.
 [[file:images/inspector.png]]
 
 The Inspector shows which rule matched the terminal and whether the
-program version was verified. Here a Python fixture draws a Claude-style
-permission prompt. On Linux, the memory and thread counts are for the
+program version was verified. Here the Codex reader recognizes an idle
+prompt. On Linux, the memory and thread counts are for the
 pane leader PID. They exclude other processes in the same pane. Recent
 input records the actor and operation. Fold sections to see more rules.
 
