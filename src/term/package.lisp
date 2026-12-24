@@ -63,6 +63,8 @@
    #:term-scroll-bottom
    #:term-input-fn
    #:term-bell-fn
+   #:term-output-filter
+   #:term-wrap-pending
    #:term-title-fn
    #:term-cwd-fn
    #:term-origin-mode

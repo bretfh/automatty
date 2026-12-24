@@ -185,6 +185,22 @@ def test(binary, peer_binary, root, *, real_ssh=False):
                     time.sleep(.05)
                 assert (peer/"spent").exists()
                 print("Forwarded Review granted one read to the requesting pane")
+                run(peer, "secret", "grant", "dispatch", "consumer", "pane")
+                run(peer, "send-keys", "consumer", f"{client} secret get dispatch | cat", "RET")
+                see(b"Masked secret dispatch", b"Revoke pane read access")
+                assert b"demo-value" not in run(peer, "read-pane", "consumer")
+                os.write(fd, b"j2")
+                see(b"Staged on away", b"Enter Send 2")
+                os.write(fd, b"\r")
+                see(b"Answer sent")
+                run(peer, "send-keys", "consumer",
+                    f"! {client} secret get dispatch >/dev/null && touch revoked", "RET")
+                for _ in range(100):
+                    if (peer/"revoked").exists():
+                        break
+                    time.sleep(.05)
+                assert (peer/"revoked").exists()
+                print("Forwarded Review revoked a read after masked terminal output")
             os.write(fd, b"q")
             see(b"LOCAL")
             # The top-right Back button follows the same path as q.
@@ -192,6 +208,17 @@ def test(binary, peer_binary, root, *, real_ssh=False):
             see(b"q Back to twins", b"local")
             os.write(fd, b"\033[<0;91;1M\033[<0;91;1m")
             see(b"LOCAL")
+            if b"atty secret" in run(root, "--help"):
+                os.write(fd, b"\x02:toggle pane privacy\r")
+                see(b"Attached viewers")
+                blocked = subprocess.run([binary, "read-pane", "local"], env=environment(root),
+                                         cwd=root, capture_output=True, timeout=5)
+                assert blocked.returncode and b"Private pane" in blocked.stdout + blocked.stderr
+                os.write(fd, b" \x02:toggle pane privacy\r")
+                see(b"private screen and history")
+                assert b"LOCAL" not in run(root, "read-pane", "local")
+                os.write(fd, b" ")
+                print("Toggled private mode through Commands and cleared the live screen")
             os.write(fd, b"\x02d")
             assert proc.wait(5) == 0
         assert termios.tcgetattr(slave) == initial

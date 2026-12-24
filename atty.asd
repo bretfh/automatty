@@ -88,6 +88,7 @@
                              (:file "update")
                              (:file "match")
                              (:file "pane")
+                             (:file "privacy" :if-feature (:not :miser))
                              (:file "chrome")
                              (:file "view")
                              (:module "server" :serial t

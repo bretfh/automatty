@@ -37,7 +37,10 @@ step into the agent’s pane and use the same shell it’s working in.
 
 In the SBCL source build, you can [[file:docs/agents.org::*Let a pane ask for a secret][share a token between running panes]].
 Give the reviewer one read or 15 minutes of access. Use KeePass
-for credentials you want to keep.
+for credentials you want to keep. If a pane prints a token it fetched,
+Automatty masks it and lets you revoke the pane’s read access in Review.
+For work you want left out of scrollback and saved sessions, open
+Commands and choose [[file:docs/agents.org::*Keep a pane private][toggle pane privacy]].
 
 Every pane has its own terminal emulator. Close your laptop and a
 build keeps scrolling on the server. When you reconnect, run

@@ -27,7 +27,7 @@ gave itself, else the program."
   (let (#-miser (vault (server-vault server)))
     (loop :for s :in (server-sessions server)
         :sum (count-if (lambda (p)
-                         (or (eq :blocked (agent:agent-state (pane-agent p)))
+                         (or (pane-incident p) (eq :blocked (agent:agent-state (pane-agent p)))
                              #-miser (and vault (vault-question vault p))))
                        (session-panes s)))))
 

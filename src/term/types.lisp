@@ -231,6 +231,9 @@ are twelve, and clearing a line is two fills."
   (max-scrollback 10000 :type fixnum)
   (input-fn nil)
   (bell-fn nil)
+  ;; FILTER receives TERM, :TEXT or an OSC number, and decoded text.
+  ;; :AFTER-WRITE and :BREAK notifications have no payload.
+  (output-filter nil)
   (title-fn nil)
   (cwd-fn nil)
   (title "" :type string)
@@ -311,7 +314,7 @@ color change, and the answer stands until something says an attribute moved."
           new))))
 
 (defun init-term (term &key (width 80) (height 24)
-                            input-fn bell-fn title-fn cwd-fn
+                            input-fn bell-fn title-fn cwd-fn output-filter
                             (max-scrollback 10000))
   "Fill TERM in and answer it.
 
@@ -329,6 +332,7 @@ this and a plain term."
         (term-tab-stops term) (make-tab-stops width)
         (term-input-fn term) input-fn
         (term-bell-fn term) bell-fn
+        (term-output-filter term) output-filter
         (term-title-fn term) title-fn
         (term-cwd-fn term) cwd-fn
         (term-max-scrollback term) max-scrollback

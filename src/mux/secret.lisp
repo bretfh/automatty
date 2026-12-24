@@ -97,7 +97,7 @@
                                    (or (null tail) (and (equal (first tail) "--") (second tail))))))
       (error "See atty help secret for usage."))
     (when (and (eq op :get) (tty:terminal-p tty:+stdout+) (null tail))
-      (error "Pipe the value to a consumer, or use --reveal to put it in terminal history."))
+      (error "Pipe the value to a consumer. --reveal permits terminal output, which a managed pane masks."))
     (let ((result
             (cond ((eq op :unlock)
                    (when (and portal (plusp (length portal)))

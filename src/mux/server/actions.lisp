@@ -48,7 +48,7 @@ a title update or moving the highlight is insufficient."
 
 (defun act-on-pane (server watcher name id action argument &optional expected)
   (let* ((pane (find-pane server name id))
-         (agent (and pane (pane-agent pane)))
+         (agent (and pane #-miser (pane-allows pane :agent-access) (pane-agent pane)))
          (reader (and agent (agent:agent-reader agent)))
          (question-id (and agent (agent:agent-question-id agent)))
          (before (and reader (with-term (term pane) (agent:observe reader term))))
@@ -127,7 +127,7 @@ a title update or moving the highlight is insufficient."
          (agent (and pane (pane-agent pane)))
          (asks nil)
          (outcome
-           (if (null pane) :gone
+           (if (or (null pane) #-miser (not (pane-allows pane :agent-access))) :gone
                (with-term (term pane)
                  (setf asks (agent:agent-asks agent nil))
                  (let* ((reader (agent:agent-reader agent))
@@ -235,6 +235,7 @@ a selection starts on the right half of a wide character."
 
 (defun copy-pane-range (pane first last &optional (start 0) end)
   "Preserve typed spaces across soft wraps. Insert newlines only at hard breaks."
+  #-miser (unless (pane-allows pane :clipboard) (return-from copy-pane-range ""))
   (with-output-to-string (out)
     (loop for i from first to last do
       (multiple-value-bind (text continued)
@@ -325,6 +326,8 @@ and the watcher is told how many there are and which this is."
 as one end of a selection; :COPY sends the lines from that mark to the other
 end of what is shown now, or the screen when nothing was marked."
   (let ((pane (watcher-focus watcher)))
+    #-miser (when (and pane (not (pane-allows pane :clipboard)))
+              (return-from select-pane-rows (show-note watcher "Private pane" "Copy is disabled.")))
     (when pane
       (let ((look (watcher-look watcher pane))
             (top (top-row watcher pane))
@@ -354,13 +357,14 @@ end of what is shown now, or the screen when nothing was marked."
   (let ((pane (find-pane server name id)))
     (show-note watcher (format nil "~A:~D" name id)
                (format nil "~{~A~%~}"
-                       (last (and pane (with-term (term pane) (agent:last-lines term 500)))
+                       (last (and pane #-miser (pane-allows pane :capture) (with-term (term pane) (agent:last-lines term 500)))
                              (max 1 (- (watcher-rows watcher) 3))))
                :face :accent)))
 
 (defun prompt-pane (server pane text actor)
   "Check the screen and accept the text in one pane job. Only a successful
 write or queue insertion earns an Enter. Keep successive submissions apart."
+  #-miser (unless (pane-allows pane :agent-access) (return-from prompt-pane :blocked))
   (let ((result
           (with-term (term pane)
             (let ((agent (pane-agent pane)))
@@ -381,13 +385,14 @@ write or queue insertion earns an Enter. Keep successive submissions apart."
                                                 text (string #\Escape) "[201~")
                                    text)))
                    (start-submission server pane input))))))))
-    (pane-push-log pane (now-ms) actor :prompt (summarize-text text)
+    (pane-push-log pane (now-ms) actor :prompt (summarize-text #+miser text #-miser (protected-text pane text))
                    (if (eq result t) t :refused))
     result))
 
 (defun prompt-when-idle (server pane text actor)
   "Prompt PANE now when it is idle, and otherwise when it next is: :queued. A
 pane that is asking something is refused as a prompt to it now would be."
+  #-miser (unless (pane-allows pane :agent-access) (return-from prompt-when-idle :blocked))
   (case (agent:agent-state (pane-agent pane))
         (:blocked (prompt-pane server pane text actor))
         (:working (on-pane pane (lambda () (setf (pane-pending-prompt pane) (list text actor)))) :queued)

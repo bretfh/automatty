@@ -4,6 +4,7 @@
   (:use #:cl)
   (:local-nicknames (#:pty #:atty/pty) (#:tty #:atty/tty) (#:agent #:atty/agent))
   (:export
+   #-miser #:add-secret-detector #-miser #:secret-ranges
    #-miser #:secret-vault
    #-miser #:store-secret
    #-miser #:retrieve-secret

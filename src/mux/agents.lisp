@@ -27,10 +27,12 @@ alone is looked for in the caller's session first."
                             (lambda (f) (pane-address-of (cdr f) (car f))))))
       (and it (values (car it) (cdr it))))))
 
-(defun address-pane (address)
+(defun address-pane (address &optional (capability :agent-access))
+  (declare (ignorable capability))
   (unless address (error "which pane? <session>:<window>.<pane>, as atty agent list says"))
   (multiple-value-bind (pane session) (pane-at-address (here-server) address)
     (unless pane (error "there is no pane called ~A running" address))
+    #-miser (unless (pane-allows pane capability) (error "Private pane."))
     (values pane session)))
 
 (defcommand (agent-list :unlisted) (&rest args)
@@ -192,7 +194,7 @@ alone is looked for in the caller's session first."
   "Export layout and colors. Only --no-redact includes the title and screen text."
   (unless (member flag '(nil "--redact" "--no-redact") :test #'equal)
     (error "Expected --redact or --no-redact"))
-  (agent:write-snapshot (with-term (term (address-pane address))
+  (agent:write-snapshot (with-term (term (address-pane address :capture))
                           (agent:snapshot term :redact (not (equal flag "--no-redact"))))
                         *standard-output*))
 
@@ -200,7 +202,7 @@ alone is looked for in the caller's session first."
   "raw keys into the pane, \\r for enter"
   (multiple-value-bind (pane) (address-pane address)
     (let ((text (unescape keys)))
-      (pane-push-log pane (now-ms) (actor-of *client* *caller*) :say (summarize-text text))
+      (pane-push-log pane (now-ms) (actor-of *client* *caller*) :say (summarize-text #+miser text #-miser (protected-text pane text)))
       (pane-write pane text :utf-8))))
 
 (defcommand (agent-signal :unlisted) (state)

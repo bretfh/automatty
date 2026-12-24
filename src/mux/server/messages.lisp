@@ -241,10 +241,11 @@ here handles, or one that needs a session the watcher has not joined."
     (dolist (pane (session-panes session))
       (on-pane pane
                (lambda ()
-                 (agent:agent-become (pane-agent pane) :title (pane-title pane)
-                                                       :command (pane-command pane)
-                                                       :programs (pane-programs pane)
-                                                       :paths (pane-paths pane))
+                 (when (getf (pane-privacy pane) :agent-access t)
+                   (agent:agent-become (pane-agent pane) :title (pane-title pane)
+                                       :command (pane-command pane)
+                                       :programs (pane-programs pane)
+                                       :paths (pane-paths pane)))
                  (pane-look-soon pane))))))
 
 (define-message-handler :readers-load (texts)

@@ -258,7 +258,7 @@ is marked when it comes up is copied."
           (let* ((pane (second held))
                  (look (watcher-look watcher pane))
                  (marked (look-marked look)))
-            (if (and marked (not (equal (car marked) (cdr marked))))
+            (if (and marked #-miser (pane-allows pane :clipboard) (not (equal (car marked) (cdr marked))))
                 (send-message watcher (list :copied (marked-text pane marked)))
                 (unmark watcher)))))
        (setf (watcher-held watcher) nil)))))

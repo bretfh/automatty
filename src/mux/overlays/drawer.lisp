@@ -76,7 +76,7 @@
   "What explained the state of KEY's pane, what it is, and its log."
   (let ((pane (and key (find-pane (watcher-server watcher) (car key) (cdr key))))
         (now (now-ms)))
-    (if (null pane)
+    (if (or (null pane) #-miser (not (pane-allows pane :capture)))
         (values nil nil nil)
         (multiple-value-bind (seen rows) (with-term (term pane) (agent:agent-explain (pane-agent pane) term))
           (values (list (agent:agent-state (pane-agent pane)) seen rows)

@@ -38,9 +38,14 @@ cat >config/atty/init.lisp <<EOF_INIT
     (columns (pane "/bin/sh" :name "producer"
                    :secrets '((:write "stage/*") (:read "stage/*") (:remove "stage/*")))
              (pane "/bin/sh" :name "consumer" :secrets '((:request "stage/token")))
-             (pane "/bin/sh" :name "other")))))
+             (pane "/bin/sh" :name "other")
+             (pane "/bin/sh" :name "private" :privacy t)))))
 EOF_INIT
 
+private_command() {
+    if atty_admin "$@" >out 2>&1; then echo "Private pane allowed $1" >&2; exit 1; fi
+    grep -Fiq "private pane" out || { cat out >&2; exit 1; }
+}
 send() { atty_admin send-keys "$1" "$2" RET; }
 expect() {
     count=0
@@ -131,6 +136,9 @@ atty_admin stop-server
 
 server=vault
 atty_admin start
+private_command read-pane private
+private_command agent snapshot private --no-redact
+private_command agent observe private
 send producer 'test -z "$ATTY_KEEPASS_KEY_FILE" && atty secret add stage/token -- printf "sample-%s" "42-value" && echo stored'
 expect producer stored
 send producer 'test "$(atty secret list)" = stage/token && echo scoped'
@@ -160,6 +168,15 @@ expect consumer spent
 atty_admin secret grant stage/token consumer 15m
 send producer 'printf "rotated-%s" "ü!" | atty secret update stage/token && echo rotated'
 expect producer rotated
+# A process can consume the real value. Printing it through a PTY must
+# leave only masks, even in an explicitly unredacted screen capture.
+send producer 'atty secret get stage/token | cat && echo printed'
+expect producer printed
+atty_admin read-pane producer 100 | grep -Fq '••••••••••'
+atty_admin agent snapshot producer --no-redact >capture.txt
+atty_admin agent list --blocked --json >incident.txt
+grep -Fq 'Masked secret stage/token' incident.txt
+grep -Fq 'Revoke pane read access' incident.txt
 send consumer 'v=$(atty secret get stage/token) && case "$v" in rotated-*) echo latest;; esac; unset v'
 expect consumer latest
 atty_admin secret revoke stage/token consumer
@@ -169,6 +186,7 @@ atty_admin secret grant stage/token consumer pane
 atty_admin secret audit >audit
 grep -q 'consumer .* get stage/token denied' audit
 atty_admin restart-server
+private_command read-pane private
 send consumer 'if ! atty secret get stage/token >/dev/null; then echo reset; fi'
 expect consumer reset
 send producer 'atty secret get stage/token >/dev/null && echo persistent'

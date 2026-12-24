@@ -3,6 +3,7 @@
 (defpackage #:automatty
   (:use #:cl)
   (:import-from #:atty
+                #-miser #:add-secret-detector #-miser #:secret-ranges
                 #:defcommand #:run-command #:*client*
                 #:pane-mode #:scroll-mode #:switchboard-mode #:note-mode
                 #:configure #:setting #:settings
@@ -13,6 +14,7 @@
   (:import-from #:atty/mode
                 #:define-key #:undefine-key #:global-set-key #:global-unset-key #:define-mode)
   (:export
+   #-miser #:add-secret-detector #-miser #:secret-ranges
    #:defserver #:session #:window #:columns #:rows #:pane
    #-miser #:keepass-vault #-miser #:memory-vault
    #:defcommand #:run-command #:*client*

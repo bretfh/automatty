@@ -36,10 +36,11 @@
 
 (defun pane (command &rest options)
   (multiple-value-bind (options rest)
-      (options-and-children "pane" options '(:name :directory :env #-miser :secrets))
+      (options-and-children "pane" options '(:name :directory :env #-miser :secrets #-miser :privacy))
     (when rest (error "pane holds nothing, not ~S" rest))
     (unless (or (null command) (stringp command))
       (error "pane wants a command, a string, not ~S" command))
+    #-miser (atty::check-pane-privacy (getf options :privacy))
     (list* :pane command (check-place "pane" options))))
 
 (defun layout-of (what kind args)

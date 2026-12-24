@@ -60,6 +60,9 @@
   (directory nil)
   (env nil :type list)
   secret-role
+  privacy
+  protection
+  incident
   (agent nil)
   (group nil)
   (job nil)
@@ -148,9 +151,20 @@ cell and STATE kept in it when it is worse than what was."
                 0
                 (and (agent:agent-reader agent) (agent:agent-state agent)))))
 
+(defun safe-to-replay-p (pane data)
+  "A masked command is no longer the command the user ran."
+  #+miser (declare (ignore pane data))
+  #+miser t
+  #-miser
+  (typecase data
+    (string (eq data (protected-text pane data)))
+    (cons (and (safe-to-replay-p pane (car data)) (safe-to-replay-p pane (cdr data))))
+    (t t)))
+
 (defun pane-push-event (pane now kind actor &optional text)
   "Put in PANE's events that KIND happened at NOW, done by WHO when somebody
 did it, with TEXT saying what."
+  #-miser (setf text (pane-description-text pane text))
   (push (list now (get-universal-time) kind actor text) (pane-events pane))
   (when (> (incf (pane-events-count pane)) +max-events+)
     (setf (pane-events pane) (subseq (pane-events pane) 0 (floor +max-events+ 2))
@@ -188,6 +202,7 @@ made now takes the next."
                         :input-fn (lambda (term said)
                                     (declare (ignore term))
                                     (pane-write pane said))))
+    #-miser (protect-pane pane)
     pane))
 
 (defun pane-started (pane) (>= (pane-fd pane) 0))
@@ -244,7 +259,7 @@ made now takes the next."
                     ;; A helper joining the group does not invalidate the job.
                     (job (and leader (list group (getf leader :pid) (getf leader :path))))
                     (changed (and (pane-job pane) (not (equal job (pane-job pane)))))
-                    (front (and leader
+                    (front (and leader (safe-to-replay-p pane (getf leader :line))
                                 (not (member (program-name (getf leader :line)) +shells+
                                              :test #'string=))
                                 (list :words (getf leader :words)
@@ -253,7 +268,10 @@ made now takes the next."
                (setf (pane-job pane) job
                      (pane-group pane) group
                      (pane-programs-at pane) now
-                     (pane-programs pane) (mapcar (lambda (p) (getf p :line)) running)
+                     (pane-programs pane) (mapcar (lambda (p)
+                                                   #+miser (getf p :line)
+                                                   #-miser (protected-text pane (getf p :line)))
+                                                 running)
                      (pane-paths pane) (mapcar (lambda (p) (getf p :path)) running))
                (when front
                  (setf (pane-kept-front pane) nil))
@@ -737,6 +755,7 @@ entry that grows."
   (on-pane pane (lambda () (pane-note-log pane now actor verb summary outcome))))
 
 (defun pane-note-log (pane now actor verb summary outcome)
+  #-miser (when (stringp summary) (setf summary (pane-description-text pane summary)))
   (let ((newest (first (pane-log pane))))
     (if (and newest (eq verb :keys) (eq (third newest) :keys)
              (equal (second newest) actor)

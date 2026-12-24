@@ -106,7 +106,7 @@ shown being WATCHER's own."
   "Up to LIMIT rows ending at the last nonblank line of the pane KEY names."
   (let* ((server (watcher-server watcher))
          (pane (and server (find-pane server (car key) (cdr key)))))
-    (when pane
+    (when (and pane #-miser (pane-allows pane :capture))
       ;; Unwatched panes retain history counters but skip screen publication.
       ;; Read the requested rows on the owner thread without subscribing.
       (let ((shown (pane-shown-now pane)))

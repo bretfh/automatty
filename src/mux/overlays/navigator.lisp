@@ -66,8 +66,9 @@
   ;; Use the published screen at its original cell size. Never send a resize
   ;; to a running program just to fit a preview beside the picker.
   (let* ((pane (and row (row-pane watcher row)))
-         (shown (and pane (pane-shown-now pane)))
-         (screen (cond (shown (shown-screen shown))
+         (private (and pane (not (getf (pane-privacy pane) :capture t))))
+         (shown (and pane (not private) (pane-shown-now pane)))
+         (screen (cond (private nil) (shown (shown-screen shown))
                        (pane (with-term (term pane) (tty:snapshot-screen term nil)))))
          (w (if screen (tty:screen-width screen) 0))
          (h (if screen (tty:screen-height screen) 0))
@@ -97,7 +98,7 @@
               (when row (keycap "↵" "Open" :runs "navigator open")))
         (if screen (screen-view screen :origin (cons x y))
             (atty/ui:column :expand 1
-              (atty/ui:label " Select a pane to preview it." :face :quiet)))
+              (atty/ui:label (if private " Private pane" " Select a pane to preview it.") :face :quiet)))
         (band (squeezed (atty/ui:label
                          (cond ((not row) " Enter to fold or expand")
                                ((getf row :known)

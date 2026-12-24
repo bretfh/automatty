@@ -324,3 +324,19 @@
     (say term (string (code-char 7)) (osc "2;still here"))
     (is (eql 1 rang))
     (is (equal '("still here") titles))))
+
+(test an-output-filter-runs-before-text-and-title-publication
+  (let* ((titles nil)
+         (term (term:make-term
+                :title-fn (lambda (term text) (declare (ignore term)) (push text titles))
+                :output-filter
+                (lambda (term channel text)
+                  (declare (ignore term))
+                  (case channel
+                    (:text (string-upcase text))
+                    (2 "safe")
+                    (otherwise nil))))))
+    (say term "ab" (csi "31m") "cd" (osc "2;source") (osc "0;ignored"))
+    (is (equal "ABCD" (row term 0)))
+    (is (equal '("safe") titles))
+    (is (equal "safe" (term:term-title term)))))

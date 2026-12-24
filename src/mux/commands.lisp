@@ -206,7 +206,7 @@ windows), the window shown being WATCHER's."
 
 (defcommand (read-pane :group panes) (address &rest args)
   "print the visible text from <pane> [<lines>] [--plain]"
-  (let* ((pane (address-pane address))
+  (let* ((pane (address-pane address :capture))
          (words (positional-args args))
          (n (or (and (first words) (parse-integer (first words) :junk-allowed t)) 24)))
     (dolist (line (if (flag-p args "--plain")
@@ -354,6 +354,24 @@ windows), the window shown being WATCHER's."
 (defcommand (scroll-to-bottom :group scrolling) ()
   "scroll to bottom"
   (scroll-by :bottom))
+
+#-miser
+(defcommand (toggle-pane-privacy :group panes) ()
+  "toggle private mode in this pane. Leaving clears its screen and history"
+  (let ((pane (watcher-focus *client*)) (server (here-server)))
+    (when pane
+      (unless (and (watcher-interactive *client*) (vault-control-client-p server *client*))
+        (return-from toggle-pane-privacy (show-note *client* "Private pane" "Use an attached control client.")))
+      (let ((private (on-pane pane
+                       (lambda ()
+                         (prog1 (toggle-private-mode pane)
+                           (pane-show pane) (pane-look-soon pane))))))
+        (dolist (watcher (all-watchers server)) (draw-again watcher))
+        (show-note *client* "Pane privacy"
+                   (cond ((and (server-saving server) (not (save-pane server pane (now-ms))))
+                          "Changed live. Could not replace the previous saved pane.")
+                         (private "Private. Attached viewers can still see this pane.")
+                         (t "Off. The private screen and history were cleared.")))))))
 
 (defcommand (toggle-scrollbars :group scrolling) ()
   "show or hide pane scrollbars"

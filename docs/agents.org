@@ -184,10 +184,79 @@ from standard input. The first successful lookup spends a one-use
 grant. Every process in that pane shares the grant.
 
 Values are one nonempty UTF-8 line up to 64 KiB. The client adds a
-newline on output. A direct terminal read requires =--reveal= and
-will appear in scrollback and potentially saved sessions. Redirection
-can also expose a value. Keep values out of agent prompts, shell
-traces and arguments. Any program allowed to read can retain a copy.
+newline on output. A direct terminal read requires =--reveal=. That
+allows the CLI to print. The pane still applies its output filter.
+
+*** When a token ends up on screen
+
+If a build prints a token it just fetched, the pane shows dots in
+its place. Open Review with =C-b N=. You can dismiss the notice or
+revoke the pane’s remaining read access. A notice gives the entry
+name when known and never includes the matched text. A request for
+access takes precedence while it’s waiting for an answer.
+
+The process still gets the original value through its pipe. Revoking
+blocks future reads. Check the program’s own logs and rotate the
+credential at its source if it might have escaped.
+
+Automatty keeps a matching copy of each value a pane adds, updates
+or retrieves for the life of that pane in the current server process.
+It continues to mask old values after a rotation or a vault lock.
+The matching copies stay out of saved sessions. After a server restart
+the pane learns values again on its next successful broker operations.
+
+All panes also check for common credential formats, including AWS
+access key IDs, GitHub tokens, bearer tokens, JWTs, PEM private keys
+and passwords in database URLs. A pattern match alone offers Dismiss.
+Teach the server another format in =init.lisp= with a regular expression
+or an object implementing =automatty:secret-ranges=.
+
+#+begin_src lisp
+(add-secret-detector "parcels_[A-Za-z0-9]{24,}")
+#+end_src
+
+A =secret-ranges= method takes the detector, text and a callback.
+Call the callback with the start and exclusive end of each match.
+Detectors run on the pane thread and see raw text. Keep them fast
+and avoid logging their input.
+
+Filtering happens as the terminal processes output. The screen,
+scrollback, search, copy, attached clients and agent readers share
+the resulting cells. Detection can miss partial values, unusual
+redraws, encoded text and unfamiliar formats. It cannot clean up
+previous output, files, shell history or the text a tool sends to
+an agent directly. Keep secrets out of arguments and prompts.
+
+*** Keep a pane private
+
+Open Commands with =C-b := and choose =toggle pane privacy=. The
+process keeps running. Attached viewers can still see the live pane.
+Entering private mode clears scrollback and pane activity logs.
+Leaving clears both screens before ordinary captures resume.
+
+To start private, put =:privacy t= on a pane. For individual controls,
+list only the settings you want to change. Here is the full private
+policy written out.
+
+#+begin_src lisp
+(pane "sh" :name "production"
+      :secrets '((:request "production/*"))
+      :privacy '(:scrollback nil :agent-access nil :capture nil
+                 :clipboard nil :persist-output nil))
+#+end_src
+
+- =:scrollback nil= drops rows as they leave the screen.
+- =:agent-access nil= disables the screen reader and agent controls.
+- =:capture nil= blocks =read-pane=, agent snapshots and pane previews.
+- =:clipboard nil= disables Automatty’s copy actions.
+- =:persist-output nil= saves the pane’s place, name, dimensions and
+  privacy policy. Restoring from a saved session opens a fresh shell.
+  Launch arguments, grants, output and queued prompts stay out of that save.
+
+Use =:privacy t= when you want all five. A client already attached
+to the workspace can still record what it sees. These settings govern
+Automatty’s own features. They do not isolate programs running as the
+same user.
 
 *** Approve from a control terminal
 
@@ -402,7 +471,8 @@ Unrecognized screens no longer create diagnostic files. To share layout
 and color information, run =atty agent snapshot tests debug.sexp=.
 Snapshots omit the title and replace visible text with dots by default.
 You can still pass =--redact= explicitly. Use =--no-redact= only when
-you intend to export the title and screen text, including any secrets.
+you intend to export the title and screen text. It cannot recover
+masked cells, but it will export any sensitive text the filter missed.
 Omit the filename to print to stdout. A named file must be new and is
 written with mode 0600.
 Normal pane saves can still contain scrollback. Old diagnostics and

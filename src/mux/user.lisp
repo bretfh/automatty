@@ -27,6 +27,7 @@
 
 (defun init-places ()
   (let ((places (make-hash-table :test 'equal)))
+    #-miser (setf (gethash '(:detectors :output) places) *secret-detectors*)
     (dolist (mode (atty/mode:modes))
       (loop :for (chord . does) :in (atty/mode:mode-bindings mode)
             :do (setf (gethash (list :key mode chord) places) does)))
@@ -57,6 +58,7 @@
   (let ((absent (eq value +absent+)))
     (destructuring-bind (kind name &optional chord) place
       (ecase kind
+        #-miser (:detectors (setf *secret-detectors* value))
         (:key (atty/mode:set-binding name chord (unless absent value)))
         (:setting (unless absent (setf (setting name) value)))
         (:hook (unless absent (setf (symbol-value (hook-symbol name)) value)))

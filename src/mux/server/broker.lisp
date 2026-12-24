@@ -227,15 +227,18 @@
     (:get
      (let ((permit (read-permit vault pane name)))
        (unless permit (error "Read denied."))
-       (prog1 (retrieve-secret vault name)
+       (let ((value (retrieve-secret vault name)))
+         (guard-issued-value pane name value)
          (when (eq permit :once)
            (setf (gethash (grant-key pane name) (vault-grants vault))
-                 (make-instance 'access-grant :scope :revoked))))))
+                 (make-instance 'access-grant :scope :revoked)))
+         value)))
     ((:add :update)
      (unless (or (secret-rule-p vault pane :write name)
                  (and (ad-hoc-p vault) (eq op :add) (not (pane-secret-role pane))))
        (error "Write denied."))
      (store-secret vault name (valid-secret-line value) :update (eq op :update))
+     (guard-issued-value pane name value)
      (unless (vault-entries vault)
        (setf (gethash name (vault-references vault))
              (make-instance 'secret-reference :name name :path name
@@ -335,6 +338,43 @@
       (when (member op '(:request :add :get :remove :unlock)) (vault-notify server)))
     t))
 
+(defun mark-exposure (pane row now vault)
+  (let ((incident (pane-incident pane)))
+    (when incident
+      (destructuring-bind (ticket since name) incident
+        (setf (getf row :known) t (getf row :state) :blocked
+              (getf row :state-source) :vault (getf row :question-id) ticket
+              (getf row :can-review) t (getf row :for) (max 0 (- now since))
+              (getf row :asks)
+              (list :subject (if name (format nil "Masked secret ~A" name) "Masked possible credential")
+                    :detail '("Found in terminal output. Check the source and rotate if needed.")
+                    :options (if (and vault name (read-permit vault pane name))
+                                 '((1 "Dismiss") (2 "Revoke pane read access"))
+                                 '((1 "Dismiss")))))))))
+
+(defun decide-exposure (server pane-id ticket choice)
+  ;; Never turn a stale exposure into a keypress or a grant decision.
+  (let* ((pane (and pane-id (cdr (find pane-id (all-panes server)
+                                       :key (lambda (pair) (pane-id (cdr pair)))))))
+         (incident (and pane (pane-incident pane)))
+         (name (third incident))
+         (vault (server-vault server)))
+    (unless (and incident (equal ticket (first incident)))
+      (return-from decide-exposure :stale))
+    (case choice
+      (1 nil)
+      (2 (unless (and name vault) (return-from decide-exposure :no-such-option))
+         (sb-thread:with-mutex ((vault-lock vault))
+           (unless (and (eq incident (pane-incident pane)) (eq vault (server-vault server))
+                        (read-permit vault pane name)
+                        (ignore-errors (change-grant vault pane name :revoked) t))
+             (return-from decide-exposure :stale))))
+      (otherwise (return-from decide-exposure :no-such-option)))
+    (unless (eq incident (sb-ext:compare-and-swap (pane-incident pane) incident nil))
+      (return-from decide-exposure :stale))
+    (vault-notify server)
+    t))
+
 (defun mark-vault-requests (server rows now)
   "Use the same pending decision in Review, the board and server inventories.
 Keep the pane's program identity. Its own prompt is visible again after review."
@@ -359,6 +399,8 @@ Keep the pane's program identity. Its own prompt is visible again after review."
     (and (stringp id) (uiop:string-prefix-p "vault-" id) id)))
 
 (defun decide-vault-request (server pane-id ticket choice)
+  (when (and (stringp ticket) (uiop:string-prefix-p "vault-leak-" ticket))
+    (return-from decide-vault-request (decide-exposure server pane-id ticket choice)))
   (let ((vault (server-vault server)))
     (unless vault (return-from decide-vault-request :stale))
     (sb-thread:with-mutex ((vault-lock vault))

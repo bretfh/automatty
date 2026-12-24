@@ -11,7 +11,10 @@
     (when semi
       (let ((code (parse-integer said :end semi :junk-allowed t)))
         (when code
-          (handle-osc term code (subseq said (1+ semi))))))))
+          (let* ((filter (term-output-filter term))
+                 (payload (subseq said (1+ semi)))
+                 (safe (if filter (funcall filter term code payload) payload)))
+            (when safe (handle-osc term code safe))))))))
 
 (defmethod handle-osc ((term term) (code (eql 0)) said)
   (setf (term-title term) said)
