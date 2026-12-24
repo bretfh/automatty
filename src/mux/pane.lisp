@@ -59,7 +59,7 @@
   (command nil)
   (directory nil)
   (env nil :type list)
-  secret-role isolated launch-command
+  secret-role
   (agent nil)
   (group nil)
   (job nil)
@@ -316,10 +316,7 @@ made now takes the next."
   (let ((term (pane-term pane)))
       (handler-case
           (multiple-value-bind (fd pid)
-              (pty:spawn-pty-process (if (pane-isolated pane)
-                                         (or (pane-launch-command pane)
-                                             (error "Missing isolation policy"))
-                                         (pane-command pane))
+              (pty:spawn-pty-process (pane-command pane)
                                      :rows (term:term-height term)
                                      :cols (term:term-width term)
                                      :environment environment

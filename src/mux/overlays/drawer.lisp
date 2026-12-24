@@ -80,7 +80,9 @@
         (values nil nil nil)
         (multiple-value-bind (seen rows) (with-term (term pane) (agent:agent-explain (pane-agent pane) term))
           (values (list (agent:agent-state (pane-agent pane)) seen rows)
-                  (pane-info pane)
+                  (let ((info (pane-info pane)))
+                    #-miser (setf (getf info :access) (pane-access-lines (watcher-server watcher) pane))
+                    info)
                   (mapcar (lambda (e) (encode-log-entry e now))
                           (subseq (pane-log pane) 0 (min 8 (length (pane-log pane))))))))))
 
@@ -206,6 +208,11 @@ and its log."
                                                       (keycap "x" "close" :runs (list :confirm-close session id)))
                                              (section-head d "what it is" :what))
                                        (when (open-p :what) (identity-section info row))
+                                       (when (getf info :access)
+                                         (cons (section-head d "secret access" :access)
+                                               (when (open-p :access)
+                                                 (loop for line in (getf info :access)
+                                                       collect (atty/ui:label line)))))
                                        (list (section-head d "state" :state))
                                        (when (open-p :state) (state-section watcher key row state now log))
                                        ;; the reading only for an agent that is read; for
@@ -253,6 +260,9 @@ and its log."
             (loop for text in (seen-lines (fifth matched)) repeat 3
                   do (line (format nil "  │ ~A" (string-trim " " text))))))
         (line "")
+        (when (and (getf info :access) (section "Secret access" :access))
+          (dolist (text (getf info :access)) (line (format nil "  ~A" text) :strong))
+          (line ""))
         (when (section "Process" :what)
           (line (format nil "  ~A" (or (first (getf info :programs)) (getf row :command) "Unknown")) :strong)
           (line (format nil "  PID ~A~@[   ·   ~{~D × ~D~}~]" (or pid "—") (getf info :size)) :quiet)

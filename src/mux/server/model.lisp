@@ -392,7 +392,7 @@ since what is open may show how long ago things were.")
   (previous-readers nil)
   (generation (format nil "~32,'0X" (random (ash 1 128) (make-random-state t))))
   (pending-watchers nil)
-  vault-socket
+  vault-socket vault vault-database
   (command nil)
   (waiting nil)
   (tasks nil)
@@ -599,6 +599,7 @@ becomes, rather than letting them go.")
   "The panes a server keeps running for the build it becomes, as (id fd pid).")
 
 (defun server-close (server)
+  #-miser (retire-server-vault server)
   #-miser (close-vault-socket server)
   (setf (server-thread server) nil)
   ;; the name goes first. Whatever else takes a while, a shell that will not go
@@ -676,7 +677,6 @@ or a session renamed while the process lives, so also pass its server-wide id."
 
 (defun session-start-pane (session pane)
   (let ((server (session-server session)))
-    #-miser (when (pane-isolated pane) (prepare-isolated-pane server pane))
     (pane-start pane :environment (pane-environment session pane)
                      :woken (session-woken session pane)
                      :look (session-look session)

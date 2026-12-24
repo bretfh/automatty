@@ -28,9 +28,9 @@
      :related ("theme" "prefix" "desk" "reload-init"))
     #-miser
     (:kind :topic :name "secret" :title "Share a secret between panes"
-     :description "In a pane, list or request NAME. Add or update NAME from hidden input, a pipe or -- PROGRAM. Pipe get NAME to a consumer. Remove NAME deletes it. From a control terminal use requests, approve ID, deny ID, grant NAME PANE [once|15m|pane], revoke NAME PANE or audit."
+     :description "Panes start with temporary storage. Use add or update NAME with hidden input, a pipe or -- PROGRAM. Use list, request NAME, get NAME or remove NAME. From an outside terminal use status, unlock [DB], lock, requests, approve ID, deny ID, grant NAME PANE [once|15m|pane], revoke NAME PANE or audit."
      :example "atty secret get staging/token | docker login registry.example.org -u deploy --password-stdin"
-     :related ("workspace"))))
+     :related ("secret-access" "explain-pane" "workspace"))))
 
 (defun reference-entries (&key live)
   "Use the registry in this process. Include current setting values only for attached clients."

@@ -4,7 +4,8 @@
   :vault (let ((dir (uiop:getenv "PARCELS_VAULT_HOME")))
            (if dir
                (keepass-vault :database (format nil "~A/parcels.kdbx" dir)
-                              :key-file (format nil "~A/parcels.key" dir)
+                              :key-file (let ((path (format nil "~A/parcels.key" dir)))
+                                          (when (probe-file path) path))
                               :entries '(("staging/dispatch" "dispatch")))
                (memory-vault)))
   (session "parcels"

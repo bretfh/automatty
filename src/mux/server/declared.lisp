@@ -40,12 +40,11 @@
   (remove-duplicates (append base given) :key #'env-name :test #'string=))
 
 (defun declared-pane (server form directory env)
-  (destructuring-bind (command &key name ((:directory here)) ((:env more)) secrets isolate) (rest form)
-    (declare (ignorable secrets isolate))
+  (destructuring-bind (command &key name ((:directory here)) ((:env more)) secrets) (rest form)
+    (declare (ignorable secrets))
     (let ((pane (make-pane (or command (server-command server) (default-shell))
                            :directory (declared-directory directory here))))
-      (setf (pane-secret-role pane) (and (or secrets isolate) name)
-            (pane-isolated pane) (not (null isolate))
+      (setf (pane-secret-role pane) (and secrets name)
             (pane-name pane) name
             (pane-env pane) (declared-env env more))
       pane)))

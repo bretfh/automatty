@@ -1,9 +1,31 @@
 ;;;; A vault is owned by a server, never by the pane which asks for a value.
 (in-package #:atty)
 
+(defclass secret-reference ()
+  ((name :initarg :name :reader reference-name)
+   (path :initarg :path :reader reference-path)
+   (owner :initarg :owner :initform nil :reader reference-owner)))
+
+(defclass access-policy ()
+  ((command :initarg :command :reader policy-command)
+   (rules :initarg :rules :reader policy-rules)))
+
+(defclass access-grant ()
+  ((scope :initarg :scope :reader grant-scope)
+   (until :initarg :until :initform nil :reader grant-until)))
+
+(defclass access-request ()
+  ((ticket :initarg :ticket :reader request-ticket)
+   (pane :initarg :pane :reader request-pane-id)
+   (pid :initarg :pid :reader request-pid)
+   (name :initarg :name :reader request-name)
+   (since :initarg :since :reader request-since)))
+
 (defclass secret-vault ()
   ;; Grants, tickets and audit contain metadata only. Reload creates a new policy.
-  ((roles :initform (make-hash-table :test 'equal) :reader vault-roles)
+  ((ad-hoc :initarg :ad-hoc :initform nil :reader ad-hoc-p)
+   (references :initform (make-hash-table :test 'equal) :reader vault-references)
+   (roles :initform (make-hash-table :test 'equal) :reader vault-roles)
    (grants :initform (make-hash-table :test 'equal) :reader vault-grants)
    (pending :initform nil :accessor vault-pending)
    (history :initform nil :accessor vault-history)
@@ -14,7 +36,8 @@
 
 (defclass keepass-vault (secret-vault)
   ((database :initarg :database :reader vault-database)
-   (key-file :initarg :key-file :reader vault-key-file)))
+   (key-file :initarg :key-file :initform nil :reader vault-key-file)
+   (password :initform nil :accessor vault-password)))
 
 (defclass memory-vault (secret-vault)
   ((values :initform (make-hash-table :test 'equal) :reader vault-values)))
@@ -39,12 +62,42 @@
     (error "Expected one nonempty UTF-8 line up to 64 KiB."))
   value)
 
+(defmethod initialize-instance :after ((vault secret-vault) &key)
+  (loop for (name path) in (vault-entries vault)
+        do (setf (gethash name (vault-references vault))
+                 (make-instance 'secret-reference :name name :path path))))
+
 (defun vault-entry (vault name)
   (unless (secret-name-p name) (error "Invalid secret name."))
-  (if (vault-entries vault)
-      (or (second (assoc name (vault-entries vault) :test #'equal))
-          (error "Unknown secret."))
-      name))
+  (let ((ref (gethash name (vault-references vault))))
+    (cond (ref (reference-path ref))
+          ((vault-entries vault) (error "Unknown secret."))
+          (t name))))
+
+(defgeneric vault-locked-p (vault))
+(defmethod vault-locked-p ((vault secret-vault)) nil)
+(defmethod vault-locked-p ((vault keepass-vault))
+  (not (or (vault-key-file vault) (vault-password vault))))
+
+(defun forget-password (vault)
+  (when (and (typep vault 'keepass-vault) (vault-password vault))
+    (fill (shiftf (vault-password vault) nil) #\Null)))
+
+(defun unlock-keepass (vault password)
+  "Validate on an anonymous pipe before changing the live vault."
+  (when (vault-key-file vault) (error "This database uses a key file."))
+  (let ((process (sb-ext:run-program "keepassxc-cli"
+                                     (list "db-info" "-q" (vault-database vault))
+                                     :search t :wait nil :input :stream :output nil :error nil
+                                     :external-format :utf-8)))
+    (unwind-protect
+         (progn
+           (with-open-stream (in (sb-ext:process-input process))
+             (write-line (valid-secret-line password) in))
+           (unless (zerop (vault-status process)) (error "Could not unlock database."))
+           (forget-password vault)
+           (setf (vault-password vault) (copy-seq password)))
+      (sb-ext:process-close process))))
 
 (defmethod list-secrets ((vault memory-vault))
   (loop for name being the hash-keys of (vault-values vault) collect name))
@@ -87,19 +140,22 @@
 (defun keepass-call (vault action name &optional value)
   "Pass values on anonymous pipes. Do not spool a string to a temporary file."
   (let* ((key (vault-key-file vault))
+         (password (vault-password vault))
          (readp (equal action "show"))
-         (args (append (list action) (when key (list "-q" "--no-password" "-k" key))
+         (args (append (list action) (cond (key (list "-q" "--no-password" "-k" key))
+                                            (password '("-q")))
                        (cond (readp '("-s" "-a" "Password")) (value '("-p")))
                        (list (vault-database vault) (absolute-entry (vault-entry vault name)))))
          (p (sb-ext:run-program "keepassxc-cli" args :search t :wait nil
-                                :input (cond (value :stream) (key nil) (t t))
-                                :output (when readp :stream) :error (not key)
+                                :input (cond ((or password value) :stream) (key nil) (t t))
+                                :output (when readp :stream) :error (not (or password key))
                                 :external-format :utf-8)))
     (unwind-protect
          (progn
-           (when value
+           (when (or password value)
              (with-open-stream (input (sb-ext:process-input p))
-               (write-line (valid-secret-line value) input)))
+               (when password (write-line password input))
+               (when value (write-line (valid-secret-line value) input))))
            (cond (readp (read-vault-output p))
                  ((zerop (vault-status p)) t)
                  (t (error "KeePassXC could not complete ~A." action))))
@@ -107,7 +163,8 @@
 
 (defmethod list-secrets ((vault keepass-vault))
   ;; The catalogue is intentional. Never enumerate unrelated database entries.
-  (mapcar #'first (vault-entries vault)))
+  (loop for ref being the hash-values of (vault-references vault)
+        collect (reference-name ref)))
 
 (defmethod retrieve-secret ((vault keepass-vault) name)
   (keepass-call vault "show" name))

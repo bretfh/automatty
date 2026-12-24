@@ -238,7 +238,8 @@
     (mux::change-grant vault pane alias :15m)
     (is (null (mux::vault-question vault pane)))
     (is (equal "first" (mux::vault-operation vault pane :get alias nil)))
-    (setf (gethash (mux::grant-key pane alias) (mux::vault-grants vault)) (mux::now-ms))
+    (setf (gethash (mux::grant-key pane alias) (mux::vault-grants vault))
+          (make-instance 'mux::access-grant :scope :15m :until (mux::now-ms)))
     (signals error (mux::vault-operation vault pane :get alias nil))
     (mux::change-grant vault pane alias :pane)
     (setf (mux:pane-pid pane) 452)
@@ -269,3 +270,28 @@
   (signals error (mux::parse-vault-message "(:secret-admin :grant)"))
   (signals error (automatty:keepass-vault :database "/db" :key-file "/key"
                                           :entries '(("team" "token") ("other" "/token")))))
+
+#-miser
+(test temporary-entries-belong-to-a-running-pane
+  (let ((vault (make-instance 'mux::memory-vault :ad-hoc t))
+        (owner (mux:make-pane "sh" :id 11))
+        (other (mux:make-pane "sh" :id 12)))
+    (setf (mux:pane-pid owner) 123 (mux:pane-pid other) 124)
+    (signals error (mux::vault-operation vault other :request "missing" nil))
+    (mux::vault-operation vault owner :add "work" "sample")
+    (is (equal '("work") (mux::vault-operation vault owner :list nil nil)))
+    (is (null (mux::vault-operation vault other :list nil nil)))
+    (signals error (mux::vault-operation vault other :update "work" "replacement"))
+    (signals error (mux::vault-operation vault other :remove "work" nil))
+    (mux::change-grant vault other "work" :once)
+    (is (equal "sample" (mux::vault-operation vault other :get "work" nil)))
+    (signals error (mux::vault-operation vault other :get "work" nil))
+    (setf (mux:pane-pid owner) 125)
+    (signals error (mux::vault-operation vault owner :get "work" nil))))
+
+#-miser
+(test a-legacy-confined-command-is-never-relaunched-without-its-launcher
+  (let* ((pane (mux:make-pane "sh" :id 9)) (now (mux::now-ms))
+         (saved (mux::encode-pane pane now)))
+    (setf (getf (cddr saved) :isolated) t)
+    (signals error (mux::decode-pane saved now))))

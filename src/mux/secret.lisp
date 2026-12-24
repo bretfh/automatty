@@ -1,7 +1,7 @@
 ;;;; On-demand access. The secret goes over a private pipe or the broker socket.
 (in-package #:atty)
 
-(defun secret-input ()
+(defun secret-input (&optional (prompt "Value: "))
   "Read one value without putting it in argv or echoing it to the pane."
   (let* ((fd tty:+stdin+) (interactive (tty:terminal-p fd))
          (saved (when interactive (sb-posix:tcgetattr fd))))
@@ -11,7 +11,7 @@
                (setf (sb-posix:termios-lflag mode)
                      (logandc2 (sb-posix:termios-lflag mode) (logior sb-posix:echo sb-posix:echonl)))
                (sb-posix:tcsetattr fd sb-posix:tcsaflush mode)
-               (write-string "Value: " *error-output*)
+               (write-string prompt *error-output*)
                (finish-output *error-output*)
                (valid-secret-line (read-line *standard-input* nil nil)))
              (let ((buf (make-array 65538 :element-type '(unsigned-byte 8))))
@@ -69,17 +69,26 @@
                                                      (or (third form) "")))
                         (wire-request wire nil (constantly t) 30)))))))
     (unless reply (error "Secret broker unavailable."))
+    (when (eq (first reply) :locked)
+      (error "KeePass is locked. Ask the owner to run atty secret unlock from a control terminal."))
     (unless (eq (first reply) :ok) (error "Secret request denied or entry unavailable."))
     (second reply)))
 
 (defun secret-command (args)
-  (let* ((op (find (first args) '(:list :add :update :remove :get :request :requests
+  (let* ((op (find (first args) '(:list :add :update :remove :get :request :requests :lock :unlock :status
                                    :grant :revoke :approve :deny :audit) :test #'string-equal))
          (name (second args)) (tail (cddr args))
-         (portal (sb-ext:posix-getenv "ATTY_SECRET_SOCKET"))
-         (admin (member op '(:requests :grant :revoke :audit :approve :deny))))
+         ;; A shell handed off by an older server already has ATTY_SOCKET.
+         (inside (sb-ext:posix-getenv "ATTY_SOCKET"))
+         (portal (if (and inside (plusp (length inside))) (vault-path-for inside)
+                     (sb-ext:posix-getenv "ATTY_SECRET_SOCKET")))
+         (admin (or (and (eq op :status) (or *server-name* (zerop (length portal))))
+                    (member op '(:lock :requests :grant :revoke :audit :approve :deny)))))
     (unless (case op
-              ((:list :requests :audit) (null (rest args)))
+              ((:list :requests :audit :lock :status) (null (rest args)))
+              (:unlock (and (null tail)
+                            (or (null name) (and (uiop:absolute-pathname-p name)
+                                                 (not (find #\Newline name))))))
               ((:approve :deny :remove :request) (and (secret-name-p name) (null tail)))
               (:grant (and (secret-name-p name) (member (length tail) '(1 2))))
               (:revoke (and (secret-name-p name) (= 1 (length tail))))
@@ -90,13 +99,21 @@
     (when (and (eq op :get) (tty:terminal-p tty:+stdout+) (null tail))
       (error "Pipe the value to a consumer, or use --reveal to put it in terminal history."))
     (let ((result
-            (cond (admin (ask-vault (server-socket-path) (list :secret-admin op (rest args))))
+            (cond ((eq op :unlock)
+                   (when (and portal (plusp (length portal)))
+                     (error "Unlock from the owner's control terminal."))
+                   (let ((password (secret-input "KeePass password: ")))
+                     (unwind-protect
+                          (ask-vault (vault-path-for (server-socket-path))
+                                     (list :unlock name password))
+                       (fill password #\Null))))
+                  (admin (ask-vault (server-socket-path) (list :secret-admin op (rest args))))
                   (*server-name* (error "Make this request in the consuming pane."))
                   ((and portal (plusp (length portal)))
                    (ask-vault portal (list op name (when (member op '(:add :update))
                                                     (secret-value-from tail)))))
                   (t (standalone-secret op name tail)))))
       (case op
-        ((:get :request) (write-line result))
+        ((:get :request :status) (write-line result))
         ((:list :requests :audit) (dolist (item result) (write-line item))))
       0)))

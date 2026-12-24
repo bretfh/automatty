@@ -154,6 +154,37 @@ def test(binary, peer_binary, root, *, real_ssh=False):
                     time.sleep(.02)
                 assert (peer/"answers").read_bytes() == b"2"
                 print("SSH disconnect cleared the choice. Mouse review sent one answer after reconnect.")
+            if binary == peer_binary and b"atty secret" in run(peer, "--help"):
+                # Authorize a read through Servers. The actual value stays
+                # on the peer. Only the decision crosses the forwarded socket.
+                client = shlex.quote(peer_binary)
+                run(peer, "agent", "spawn", "tokens", "--name", "issuer", "--",
+                    f"{client} secret add dispatch -- printf 'demo-%s' value && touch issued; sleep 60")
+                for _ in range(100):
+                    if (peer/"issued").exists():
+                        break
+                    time.sleep(.05)
+                assert (peer/"issued").exists()
+                run(peer, "agent", "spawn", "tokens", "--name", "consumer", "--",
+                    f"{client} secret request dispatch; exec /bin/sh")
+                if not real_ssh:
+                    os.write(fd, b"w")
+                see(b"Read secret dispatch?", b"Allow once")
+                # Select the new, sole waiting row after the earlier agent
+                # question disappears. A changed selection cannot be staged.
+                os.write(fd, b"j1")
+                see(b"Staged on away", b"Enter Send 1")
+                os.write(fd, b"\r")
+                see(b"Answer sent")
+                run(peer, "send-keys", "consumer",
+                    f"{client} secret get dispatch >/dev/null && "
+                    f"! {client} secret get dispatch >/dev/null && touch spent", "RET")
+                for _ in range(100):
+                    if (peer/"spent").exists():
+                        break
+                    time.sleep(.05)
+                assert (peer/"spent").exists()
+                print("Forwarded Review granted one read to the requesting pane")
             os.write(fd, b"q")
             see(b"LOCAL")
             # The top-right Back button follows the same path as q.

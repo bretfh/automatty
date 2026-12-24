@@ -69,6 +69,55 @@ asked and which entry they want in Review.
 This needs the SBCL source build after v0.3.0. Try the
 [[file:guide.org::*Try the private dispatch route][Parcels exercise]] with an in-memory vault first.
 
+*** Start with two shells
+
+In the first pane, run =atty secret add dispatch= and enter a test
+value at the hidden prompt. In the second, ask for it by name.
+
+#+begin_src sh
+atty secret request dispatch
+#+end_src
+
+Open Review with =C-b N= or the desktop button, choose Allow once
+and confirm. Back in the second pane, run the following twice.
+
+#+begin_src sh
+atty secret get dispatch >/dev/null && echo received
+#+end_src
+
+The first read succeeds. The next needs another approval. The first
+pane still owns the entry and can read, update or remove it. Other
+panes don’t see it in =atty secret list= until they have access.
+
+With no vault configured, the server keeps these values in memory.
+Detaching leaves them available. Reloading init or restarting the
+server discards them. Choose KeePass before adding anything you
+want to keep.
+
+*** Unlock a database
+
+Put =keepassxc-cli= on the server’s PATH. From a terminal outside
+the server’s panes, attach a dedicated password-protected database
+to a running server with an empty temporary store.
+
+#+begin_src sh
+atty -L staging secret unlock "$HOME/vaults/staging.kdbx"
+atty -L staging secret status
+atty -L staging secret lock
+atty -L staging secret unlock
+#+end_src
+
+The owner enters the password at a hidden prompt or pipes it in.
+Automatty verifies the password with KeePassXC and holds it in the
+server process for subsequent calls. Locking drops that password,
+pending requests and temporary access. Already retrieved copies
+remain with the programs that received them.
+
+A saved workspace remembers the database path. It reopens locked
+after a restart. Unlock it again and grant access as needed. The
+creator’s rights belong to the original running pane and expire
+on server restart or reload. Use declarations for standing access.
+
 *** Give each pane a job
 
 Put the rules in =init.lisp=. The server opens KeePassXC on demand.
@@ -77,8 +126,7 @@ later, even after you detach and reattach.
 
 #+begin_src lisp
 (defserver staging
-  :vault (keepass-vault :database "/srv/build/staging.kdbx"
-                        :key-file "/srv/keys/staging.key"
+  :vault (keepass-vault :database "~/vaults/staging.kdbx"
                         :entries '(("staging/dispatch" "dispatch")))
   (session "api"
     (window "release"
@@ -88,10 +136,15 @@ later, even after you detach and reattach.
         (pane nil :name "tests")))))
 #+end_src
 
-Use a separate key-file-only database and put =keepassxc-cli= on the
-server’s PATH. Restrict both files to the owner, outside the project.
-Each pair maps a name to a KeePass entry path relative to the root.
-Use unique entry titles within a group. The group must already exist.
+Unlock this server with =atty -L staging secret unlock=. For a
+dedicated key-file-only database you can instead set =:key-file= to
+the key’s path. Anyone able to read both files can open the entire
+database. Keep them private and outside the checkout.
+
+Each =:entries= pair maps a public name to an exact KeePass entry
+path relative to the root. Only the listed names are available.
+Omit this option to use the entry paths directly. Give entries
+unique titles within each group. The group must already exist.
 Keep one writer in charge of the database. The server serializes its
 own operations. Other programs editing the file are outside that lock.
 
@@ -106,7 +159,7 @@ doesn’t change its permissions.
 | =:remove= | Delete the entry |
 | =:read= | Read whenever needed |
 | =:request= | Ask the operator for permission to read |
-| No rule | No access through the broker |
+| No rule | No standing access in a declared vault |
 
 *** Store and retrieve
 
@@ -120,8 +173,9 @@ openssl rand -hex 32 | atty secret update staging/dispatch
 #+end_src
 
 In =reviewer=, run =atty secret list= to see names within scope.
-KeePass lists the aliases in the declaration, including entries still
-to be created. Run =atty secret request staging/dispatch=. It returns
+KeePass lists allowed aliases and known names, including exact
+declarations whose values still need to be created. Automatty never
+enumerates the entire database. Run =atty secret request staging/dispatch=. It returns
 a ticket immediately. Pending requests also appear in
 =atty agent list --blocked= and =atty servers --waiting=. Open Review
 with =C-b N= or the desktop button. Allow one read, allow 15 minutes or deny. Then the reviewer can pipe
@@ -149,7 +203,17 @@ atty -L staging secret audit
 #+end_src
 
 Choose =once= (the default), =15m= or =pane= for the life of the
-pane. Grants require a matching =:request= or =:read= rule.
+pane. A pane with rules needs a matching =:request= or =:read=
+rule. An owner may explicitly grant a read to a newly opened pane
+by name or ID. Opening a pane with the same display name as an
+existing one confers no permissions.
+
+In either client, focus the pane and choose =secret access= from
+Commands. Enter the entry name and pick a duration or revoke the
+grant. Open the pane inspector to see its rules and current grants.
+The =lock vault= command locks password-protected KeePass storage.
+Use the CLI for values so they stay out of graphical entry fields.
+
 Revoking blocks subsequent reads, including standing reads. Rotation
 preserves a current grant. Running
 =atty secret remove staging/dispatch= clears pending requests and
@@ -164,23 +228,19 @@ history. Standing rules apply again. Change =init.lisp= to make a
 revocation permanent. KeePass entries survive. With =(memory-vault)=
 the values also disappear on reload or restart.
 
-*** Choose the trust boundary
+*** What pane permissions protect
 
-Ordinary panes share your OS account. Code running as you can open
-your files or control the multiplexer through its regular socket.
-For an untrusted workload use a separate account or an isolated pane.
-On Linux with Bubblewrap installed, add =:isolate t= to a named pane
-under a server with a vault. It starts with a private home, a shell,
-=atty=, system tools and the restricted broker socket. The normal
-control socket, host home and network are unavailable by default.
+Automatty checks the Unix socket peer and process ancestry on the
+server that owns the pane. It passes the requested value to the
+consumer without putting the database password in the pane’s
+environment, the command line or saved session. Forwarded Review
+carries the question and decision. The lookup happens on the server.
 
-To mount a read-only checkout and selected executables, use
-=:isolate '(:project "/srv/demo" :programs ("/opt/tools/check"))=.
-The paths inside are =/work= and =/tools/check=. Check their contents
-and dependencies first. Never mount keys or a control socket. Adding
-=:network t= shares host networking. Isolation requires a working
-=bwrap= and namespace support. The launcher has no ordinary shell
-fallback when isolation is unavailable.
+These checks govern broker requests. Ordinary panes still run as
+your OS user. A program with access to your files and control socket
+can operate other shells or change your configuration. Use separate
+accounts and separate databases for mutually untrusted workloads.
+Treat anyone with the regular server socket as an operator.
 
 *** Other stores
 

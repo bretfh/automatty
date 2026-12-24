@@ -40,6 +40,13 @@ server's notes for whoever attaches first."
                 (sessions (loop :for form :in (getf (nthcdr 2 tree) :sessions)
                                 :for session := (decode-session server form panes)
                                 :when session :collect session)))
+           #-miser
+           (let ((path (getf (cddr tree) :secret-database)))
+             (when (and (stringp path) (uiop:absolute-pathname-p path)
+                        (server-vault server) (ad-hoc-p (server-vault server)))
+               ;; A password, an access grant or an unlock never survives a restart.
+               (setf (server-vault-database server) path
+                     (server-vault server) (make-instance 'keepass-vault :database path :ad-hoc t))))
            (setf *panes-made* (max *panes-made* (or (getf (nthcdr 2 tree) :panes-made) 0)
                                   (reduce #'max (tree-pane-ids tree) :initial-value 0)))
            (dolist (session sessions)

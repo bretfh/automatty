@@ -174,7 +174,8 @@ the full image.
 port. Set =MINISTACK=/path/to/ministack= if needed and put OpenSSL on
 PATH. Studio runs the HTTP tests, issues a token in the in-memory
 vault and clicks Allow once in Review. It checks the authorized
-response, a second lookup denied and output after resizing. This
+response, a second lookup denied, grant and revocation in the
+inspector and output after resizing. This
 check needs no agent accounts.
 
 =make desktop-check= runs a copy of the executable in a private Sway

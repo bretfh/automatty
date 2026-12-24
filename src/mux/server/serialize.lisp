@@ -248,7 +248,7 @@ log, and every row it holds, oldest first, with the faces said once."
           :name (pane-name pane)
           :named (pane-title pane)
           :env (pane-env pane)
-          :secret-role (pane-secret-role pane) :isolated (pane-isolated pane)
+          :secret-role (pane-secret-role pane)
           :rows (term:term-height term)
           :cols (term:term-width term)
           :alt-screen (and in-front t)
@@ -293,6 +293,8 @@ log, and every row it holds, oldest first, with the faces said once."
 (defun adopt-pane (form now fd pid)
   "The pane FORM saved, around the program still running on FD as PID: its
 screen and its terminal's modes as they were, and nothing started."
+  (when (getf (cddr form) :isolated)
+    (error "Cannot adopt a pane that required the retired sandbox."))
   (destructuring-bind (&key id command directory here name label named env rows cols programs
                             queued told since-clock states log faces behind screen over behind-wraps screen-wraps behind-tails screen-tails over-tails
                             alt-screen modes &allow-other-keys)
@@ -314,7 +316,6 @@ screen and its terminal's modes as they were, and nothing started."
             (pane-title pane) named
             (pane-env pane) env
             (pane-secret-role pane) (getf (cddr form) :secret-role)
-            (pane-isolated pane) (getf (cddr form) :isolated)
             (pane-programs pane) programs
             (pane-pending-prompt pane) queued
             (pane-log pane) (moments log now)
@@ -545,6 +546,9 @@ What goes off the top goes behind, the way it would have."
   "A pane from what ENCODE-PANE wrote, with everything it held behind a screen
 its program starts afresh on. Answers the pane and a note when anything about
 it could not be as it was."
+  ;; Never silently relaunch a formerly confined command on the host.
+  (when (getf (cddr form) :isolated)
+    (error "Cannot restore a pane that required the retired sandbox."))
   (let ((kept (gethash (getf (nthcdr 2 form) :id) *adopted*)))
     (when kept
       (remhash (getf (nthcdr 2 form) :id) *adopted*)
@@ -601,7 +605,6 @@ it could not be as it was."
               (pane-title pane) named
               (pane-env pane) env
               (pane-secret-role pane) (getf (cddr form) :secret-role)
-              (pane-isolated pane) (getf (cddr form) :isolated)
               (pane-programs pane) programs
               (pane-pending-prompt pane) (and (or same entered) queued)
               (pane-log pane) (moments log now)
@@ -647,10 +650,12 @@ it could not be as it was."
 (defun encode-tree (server)
   "The server's sessions, windows and panes as they go to disk: without when,
 so what it was last written as can be compared to what it is now."
-  (list :atty-state +state-version+
-        :server (file-namestring (server-path server))
-        :panes-made *panes-made*
-        :sessions (mapcar #'encode-session (server-sessions server))))
+  (list* :atty-state +state-version+
+         :server (file-namestring (server-path server))
+         :panes-made *panes-made*
+         :sessions (mapcar #'encode-session (server-sessions server))
+         (when (server-vault-database server)
+           (list :secret-database (server-vault-database server)))))
 
 (defun decode-layout (said panes)
   "A layout from what ENCODE-LAYOUT wrote, with PANES the panes by id. A pane

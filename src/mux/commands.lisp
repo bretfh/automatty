@@ -362,7 +362,61 @@ windows), the window shown being WATCHER's."
 (defcommand (reload-init :group asking) ()
   "reload init.lisp on this server"
   (let ((server (here-server)))
-    (on-server server (lambda () (load-user-init) #-miser (ensure-vault-socket server) (make-declared server))))
+    (on-server server
+               (lambda ()
+                 #-miser (retire-server-vault server)
+                 (load-user-init)
+                 #-miser (install-server-vault server)
+                 (make-declared server))))
   (destructuring-bind (text face) (init-load-note)
     (show-note *client* "atty" text :face face))
   (dolist (w (all-watchers (here-server))) (draw-again w)))
+
+#-miser
+(defun choose-secret-access (watcher pane vault name)
+  "Keep the pane and vault the operator saw, even if focus or init changes."
+  (let ((choices '(("Cancel") ("Allow once" . :once) ("Allow 15 minutes" . :15m)
+                   ("Allow until pane closes" . :pane) ("Revoke read access" . :revoked))))
+    (unless (secret-name-p name)
+      (return-from choose-secret-access (show-note watcher "Secret access" "Invalid entry name.")))
+    (open-prompt
+     watcher (format nil "~A · pane :~D" name (pane-id pane)) (mapcar #'car choices)
+     :chose
+     (lambda (choice client)
+       (let ((scope (cdr (assoc choice choices :test #'equal)))
+             (server (watcher-server client)))
+         (when scope
+           (handler-case
+               (progn
+                 (unless (vault-control-client-p server client) (error "Not a control client."))
+                 (sb-thread:with-mutex ((vault-lock vault))
+                   (unless (and (eq vault (server-vault server)) (pane-running pane)
+                                (not (pane-ended pane)) (find pane (all-panes server) :key #'cdr))
+                     (error "Pane changed."))
+                   (change-grant vault pane name scope))
+                 (vault-notify server)
+                 (show-note client "Secret access" (format nil "~A · ~A" name choice)))
+             (error () (show-note client "Secret access" "Check the pane, vault and permissions.")))))))))
+
+#-miser
+(defcommand (secret-access :group agents) ()
+  "grant or revoke a named secret for the focused pane"
+  (let* ((server (here-server)) (vault (server-vault server))
+         (pane (watcher-focus *client*)))
+    (if (and vault pane (watcher-interactive *client*) (vault-control-client-p server *client*))
+        (entry *client* "Secret access" (format nil "Entry name for pane :~D" (pane-id pane)) ""
+               :keep (lambda (name watcher) (choose-secret-access watcher pane vault name)))
+        (show-note *client* "Secret access" "Use an attached control client."))))
+
+#-miser
+(defcommand (lock-vault :group agents) ()
+  "lock the password-protected KeePass database and cancel temporary access"
+  (let ((server (here-server)))
+    (handler-case
+        (progn
+          (unless (and (watcher-interactive *client*) (vault-control-client-p server *client*))
+            (error "Not a control client."))
+          (vault-administration server :lock nil)
+          (vault-notify server)
+          (show-note *client* "KeePass" "Database locked."))
+      (error () (show-note *client* "KeePass" "Use a control client and a password-protected database.")))))

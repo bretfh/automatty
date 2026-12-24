@@ -99,20 +99,24 @@ In =requests= run =make rotate= to replace the token and verifier.
 
 By default the demo stores values in memory. To use KeePassXC,
 run these commands from the checkout before first starting the
-Parcels server. Choose unused paths and keep both files private.
+Parcels server. Choose a new directory and a test password.
 
 #+begin_src sh
 umask 077
 export PARCELS_VAULT_HOME="$HOME/.local/share/parcels-demo"
 mkdir -p "$PARCELS_VAULT_HOME"
-keepassxc-cli db-create --set-key-file "$PARCELS_VAULT_HOME/parcels.key" \
-  "$PARCELS_VAULT_HOME/parcels.kdbx"
+keepassxc-cli db-create -p "$PARCELS_VAULT_HOME/parcels.kdbx"
 make demo
 #+end_src
 
+From another terminal in the checkout, run
+=./atty -L parcels secret unlock= before =make issue=. Try
+=./atty -L parcels secret lock= after approval and verify that
+=make dispatch= fails. Unlock again and request fresh access.
+
 On a fresh MiniStack deployment with an existing entry, run
 =make configure-dispatch= after =make deploy=. The demo uses trusted
-panes on your account. See [[file:agents.org::*Let a pane ask for a secret][pane permissions and isolation]] before
+panes on your account. See [[file:agents.org::*Let a pane ask for a secret][pane permissions and account access]] before
 giving an agent access to a real credential.
 
 ** Make a persistent workspace

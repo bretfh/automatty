@@ -35,8 +35,9 @@ The next task is ready to send.
 you can read it from a shell, a script or a coding agent. You can also
 step into the agent’s pane and use the same shell it’s working in.
 
-In the SBCL source build, a pane can [[file:docs/agents.org::*Let a pane ask for a secret][ask for a KeePass entry]].
-Open Review to give it one read or 15 minutes of access.
+In the SBCL source build, you can [[file:docs/agents.org::*Let a pane ask for a secret][share a token between running panes]].
+Give the reviewer one read or 15 minutes of access. Use KeePass
+for credentials you want to keep.
 
 Every pane has its own terminal emulator. Close your laptop and a
 build keeps scrolling on the server. When you reconnect, run

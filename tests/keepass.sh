@@ -1,5 +1,5 @@
 #!/bin/sh
-# A disposable KDBX, an isolated consumer and an ordinary control client.
+# A disposable KDBX, a consumer and an ordinary control client.
 set -eu
 umask 077
 exe=$1
@@ -9,7 +9,8 @@ export HOME="$lab" XDG_RUNTIME_DIR="$lab" XDG_CONFIG_HOME="$lab/config" XDG_STAT
 export SHELL=/bin/sh TERM=xterm-256color LANG=C.UTF-8
 export PATH="$(dirname "$exe"):$PATH"
 unset ATTY_SOCKET ATTY_SERVER ATTY_PANE ATTY_PANE_ID ATTY_SECRET_SOCKET
-atty_admin() { "$exe" -L vault "$@"; }
+server=vault
+atty_admin() { "$exe" -L "$server" "$@"; }
 trap 'atty_admin stop-server >/dev/null 2>&1 || true; rm -rf -- "$lab"' EXIT
 mkdir -p config/atty
 export ATTY_KEEPASS_DB="$lab/work space.kdbx" ATTY_KEEPASS_KEY_FILE="$lab/work.key"
@@ -28,8 +29,6 @@ printf 'invalid\nsecond\n' | reject "$exe" secret add registry
 test "$("$exe" secret get separate)" = --fresh
 ATTY_KEEPASS_KEY_FILE="$lab/wrong.key" reject "$exe" secret get separate
 test ! -e "$lab/atty/vault"
-isolate=t
-if test "$(uname -s)" != Linux; then isolate=nil; fi
 cat >config/atty/init.lisp <<EOF_INIT
 (configure :check-for-updates nil :desk t)
 (defserver vault
@@ -38,8 +37,8 @@ cat >config/atty/init.lisp <<EOF_INIT
   (session "app" (window "test"
     (columns (pane "/bin/sh" :name "producer"
                    :secrets '((:write "stage/*") (:read "stage/*") (:remove "stage/*")))
-             (pane "/bin/sh" :name "consumer" :isolate $isolate :secrets '((:request "stage/token")))
-             (pane "/bin/sh" :name "other" :isolate $isolate)))))
+             (pane "/bin/sh" :name "consumer" :secrets '((:request "stage/token")))
+             (pane "/bin/sh" :name "other")))))
 EOF_INIT
 
 send() { atty_admin send-keys "$1" "$2" RET; }
@@ -56,13 +55,81 @@ ticket() {
 }
 request_access() {
     send consumer 'atty secret request stage/token'
-    for i in $(seq 1 100); do
+    attempt=0
+    while test "$attempt" -lt 100; do
+        attempt=$((attempt+1))
         id=$(ticket)
         if test -n "$id"; then return; fi
         sleep .1
     done
     echo "No request" >&2; exit 1
 }
+# No defserver, no role, two ordinary shells. The creator owns the new
+# entry. The other shell must ask explicitly, even when it knows the name.
+server=adhoc
+atty_admin start
+atty_admin agent spawn live --name maker -- /bin/sh
+atty_admin agent spawn live --name consumer -- /bin/sh
+atty_admin secret status | grep -q Memory
+send maker 'unset ATTY_SECRET_SOCKET; atty secret status | grep -q Memory && echo inherited'
+expect maker inherited
+send maker 'atty secret add stage/token -- printf "in-memory-%s" "data" && echo created'
+expect maker created
+send consumer 'test -z "$(atty secret list)" && ! atty secret get stage/token >/dev/null && echo private'
+expect consumer private
+send consumer 'if ! atty secret update stage/token -- printf invalid; then echo protected; fi'
+expect consumer protected
+request_access
+atty_admin secret approve "$id"
+send consumer 'test -n "$(atty secret get stage/token)" && ! atty secret get stage/token >/dev/null && echo once'
+expect consumer once
+atty_admin stop-server
+
+# Attach a password-only KDBX to a running server from an outside terminal.
+server=password
+password() { printf 'fixture-%s\n' master; }
+{ password; password; } | keepassxc-cli db-create -q -p "$lab/locked.kdbx"
+atty_admin start
+atty_admin agent spawn live --name maker -- /bin/sh
+atty_admin agent spawn live --name consumer -- /bin/sh
+printf 'wrong\n' | reject "$exe" -L "$server" secret unlock "$lab/locked.kdbx"
+password | atty_admin secret unlock "$lab/locked.kdbx"
+atty_admin secret status | grep -q unlocked
+send maker 'atty secret add token -- printf "password-only-%s" "data" && echo stored'
+expect maker stored
+send maker 'atty secret update token -- printf "changed-%s" "data" && echo updated'
+expect maker updated
+atty_admin secret grant token consumer pane
+send consumer 'v=$(atty secret get token) && case "$v" in changed-*) echo received;; esac; unset v'
+expect consumer received
+atty_admin secret lock
+send maker 'atty secret status | grep -q "· locked" && ! atty secret get token >/dev/null && echo locked'
+expect maker locked
+# A synthetic fixture password lets us distinguish rejection by identity
+# from rejection by the database. Drop both hints for this subprocess only.
+send consumer '(unset ATTY_SECRET_SOCKET ATTY_SOCKET; if ! printf "fixture-%s\\n" master | atty -L password secret unlock; then echo rejected; fi)'
+expect consumer rejected
+atty_admin secret status | grep -q '· locked'
+password | atty_admin secret unlock
+send consumer 'if ! atty secret get token >/dev/null; then echo expired; fi'
+expect consumer expired
+send maker 'atty secret get token >/dev/null && echo reopened'
+expect maker reopened
+atty_admin secret audit >password.audit
+atty_admin restart-server
+atty_admin secret status | grep -q '· locked'
+send maker 'if ! atty secret get token >/dev/null; then echo locked-again; fi'
+expect maker locked-again
+password | atty_admin secret unlock
+# No temporary grant or creator permission survived the restart.
+send maker 'if ! atty secret get token >/dev/null; then echo needs-grant; fi'
+expect maker needs-grant
+atty_admin secret grant token maker once
+send maker 'atty secret get token >/dev/null && echo persisted'
+expect maker persisted
+atty_admin stop-server
+
+server=vault
 atty_admin start
 send producer 'test -z "$ATTY_KEEPASS_KEY_FILE" && atty secret add stage/token -- printf "sample-%s" "42-value" && echo stored'
 expect producer stored
@@ -70,10 +137,6 @@ send producer 'test "$(atty secret list)" = stage/token && echo scoped'
 expect producer scoped
 send consumer 'if ! atty secret get stage/token >/dev/null; then echo refused; fi'
 expect consumer refused
-if test "$isolate" = t; then
-    send other "test ! -e '$lab/work.key' && test ! -e '$lab/atty/vault' && test ! -e '$lab/config/atty/init.lisp' && echo isolated"
-    expect other isolated
-fi
 send other 'if ! ATTY_PANE_ID=1 ATTY_PANE=producer atty secret get stage/token >/dev/null; then echo denied; fi'
 expect other denied
 send consumer 'if ! atty secret request prod/token; then echo private; fi'
@@ -127,7 +190,9 @@ atty_admin save
 atty_admin agent list --json >inventory
 for p in producer consumer other; do atty_admin read-pane "$p" 300 >"$p.txt"; done
 atty_admin stop-server
-if grep -aFrq -e 'sample-42-value' -e 'rotated-ü!' -e 'replacement-value' state ./*.txt audit pending inventory atty/vault.log "$ATTY_KEEPASS_DB"; then
+if grep -aFrq -e 'sample-42-value' -e 'rotated-ü!' -e 'replacement-value' \
+    -e 'in-memory-data' -e 'fixture-master' -e 'password-only-data' -e 'changed-data' \
+    state password.audit atty/*.log ./*.txt audit pending inventory atty/vault.log "$ATTY_KEEPASS_DB"; then
     echo 'Found a fixture secret in the UI, logs, inventory or saved data.' >&2; exit 1
 fi
-echo 'PASS KeePass, pane identity, approval, isolation, revocation, rotation, restart, reload and non-disclosure'
+echo 'PASS ad hoc sharing, password lock/unlock, KeePass, pane identity, approval, revocation, rotation, restart, reload and non-disclosure'

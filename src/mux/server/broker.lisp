@@ -2,24 +2,41 @@
 ;;;; launcher identifies a pane. The client supplies neither a role nor a PID.
 (in-package #:atty)
 
-(defun server-vault (server)
-  (and server (server-path server) (not *init-error*) (getf (cddr (declared-for server)) :vault)))
+(defun retire-server-vault (server)
+  (loop for vault = (server-vault server) while vault do
+    (sb-thread:with-mutex ((vault-lock vault))
+      (when (eq vault (server-vault server))
+        (setf (server-vault server) nil
+              (vault-pending vault) nil)
+        (clrhash (vault-grants vault))
+        (forget-password vault)))))
+
+(defun install-server-vault (server)
+  ;; Keep one authoritative policy per server. A failed init must not silently
+  ;; replace a declared policy with a permissive default.
+  (unless *init-error*
+    (let ((declared (getf (cddr (declared-for server)) :vault)))
+      (when declared (setf (server-vault-database server) nil))
+      (setf (server-vault server)
+            (cond (declared declared)
+                  ((server-vault-database server)
+                   (make-instance 'keepass-vault :database (server-vault-database server) :ad-hoc t))
+                  (t (make-instance 'memory-vault :ad-hoc t)))))
+    (handler-case (ensure-vault-socket server)
+      (error (e)
+        (retire-server-vault server)
+        (push (list (format nil "Secret broker unavailable: ~A" e) :warning)
+              (server-notes server))))))
 
 (defun declare-vault-roles (vault sessions)
   (when (and vault (not (typep vault 'secret-vault))) (error "Invalid vault."))
   (labels ((walk (node)
              (if (eq (car node) :pane)
                  (let* ((options (cddr node)) (rules (getf options :secrets))
-                        (name (getf options :name)) (isolate (getf options :isolate)))
-                   (when (or rules isolate)
+                        (name (getf options :name)))
+                   (when rules
                      (unless (and vault (secret-name-p name) (not (gethash name (vault-roles vault))))
                        (error "A scoped pane needs a server vault and a unique, stable name."))
-                     (when (and isolate (not (eq isolate t)))
-                       (destructuring-bind (&key project network programs) isolate
-                         (declare (ignore network))
-                         (unless (and (or (not project) (uiop:absolute-pathname-p project))
-                                      (every #'uiop:absolute-pathname-p programs))
-                           (error "Use absolute paths in :isolate."))))
                      (dolist (rule rules)
                        (destructuring-bind (action pattern) rule
                          (unless (and (member action '(:read :write :remove :request))
@@ -28,16 +45,17 @@
                                           (and (uiop:string-suffix-p pattern "/*")
                                                (secret-name-p (subseq pattern 0 (- (length pattern) 2))))))
                            (error "Invalid secret rule for ~A" name))))
-                     (setf (gethash name (vault-roles vault)) (list (second node) rules isolate))))
+                     (setf (gethash name (vault-roles vault))
+                           (make-instance 'access-policy :command (second node) :rules rules))))
                  (mapc #'walk (getf (rest node) :parts)))))
     (dolist (session sessions)
       (dolist (window (getf (cddr session) :windows))
         (walk (getf (cddr window) :layout))))))
 
 (defun vault-route (vault pane)
-  (let ((role (and vault pane (gethash (pane-secret-role pane) (vault-roles vault)))))
-    (and role (or (null (first role)) (equal (first role) (pane-command pane)))
-         (eq (not (null (third role))) (pane-isolated pane)) role)))
+  (let ((role (gethash (pane-secret-role pane) (vault-roles vault))))
+    (and role (or (null (policy-command role))
+                  (equal (policy-command role) (pane-command pane))) role)))
 
 (defun peer-parent (pid)
   ;; Agent shells can run in their own session. Walk actual process parents,
@@ -74,14 +92,14 @@
         when (member (pane-pid pane) peer) return pane))
 
 (defun parse-vault-message (text)
-  ;; The isolated endpoint accepts no Lisp reader syntax, symbols or forms.
+  ;; The broker endpoint accepts no Lisp reader syntax, symbols or forms.
   (let* ((first (position #\Newline text))
          (second (and first (position #\Newline text :start (1+ first))))
          (op (and first (find (subseq text 0 first)
-                              '(:list :get :add :update :remove :request) :test #'string-equal))))
+                              '(:list :status :get :add :update :remove :request :unlock) :test #'string-equal))))
     (unless (and op second) (error "Invalid secret request."))
-    (list op (unless (eq op :list) (subseq text (1+ first) second))
-          (when (member op '(:add :update)) (subseq text (1+ second))))))
+    (list op (unless (member op '(:list :status)) (subseq text (1+ first) second))
+          (when (member op '(:add :update :unlock)) (subseq text (1+ second))))))
 
 (defun vault-path-for (path)
   (format nil "~A/.secrets/~A/socket" (directory-namestring path) (file-namestring path)))
@@ -99,82 +117,72 @@
       (setf (sb-bsd-sockets:non-blocking-mode socket) t
             (server-vault-socket server) socket))))
 
-(defun prepare-isolated-pane (server pane)
-  "Expose only the secret socket, selected programs and an optional read-only project.
-Fail closed on restore if the pane no longer has a matching declaration."
-  (let* ((rule (vault-route (server-vault server) pane)) (options (third rule)))
-    (setf (pane-launch-command pane) nil)
-    (when (and options (executable-path))
-      (destructuring-bind (&key project network programs) (unless (eq options t) options)
-        (let ((args
-                (append
-                 (list "bwrap" "--unshare-all" "--die-with-parent" "--clearenv")
-                 (when network '("--share-net"))
-                 (when (probe-file "/gnu/store/") '("--ro-bind" "/gnu/store" "/gnu/store"))
-                 (loop for dir in '("/usr" "/lib" "/lib64") when (probe-file dir)
-                       append (list "--ro-bind" dir dir))
-                 (list "--dev" "/dev" "--proc" "/proc" "--tmpfs" "/tmp"
-                       "--dir" "/home/pane" "--dir" "/work"
-                       "--ro-bind" "/bin/sh" "/bin/sh"
-                       "--ro-bind" (executable-path) "/bin/atty"
-                       "--ro-bind" (directory-namestring (vault-path-for (server-path server))) "/run/broker")
-                 (loop for program in programs
-                       append (list "--ro-bind" (namestring (truename program))
-                                    (concatenate 'string "/tools/" (file-namestring program))))
-                 (when project (list "--ro-bind" project "/work"))
-                 (list "--setenv" "HOME" "/home/pane" "--setenv" "SHELL" "/bin/sh"
-                       "--setenv" "PATH" "/bin:/tools:/usr/bin" "--setenv" "TERM" "xterm-256color"
-                       "--setenv" "COLORTERM" "truecolor" "--setenv" "LANG" "C.UTF-8"
-                       "--setenv" "ATTY_SECRET_SOCKET" "/run/broker/socket"
-                       "--chdir" "/work" "--" "/bin/sh" "-c" (pane-command pane)))))
-          (setf (pane-launch-command pane)
-                (format nil "exec ~{~A~^ ~}" (mapcar #'pty::sh-quoted args))))))))
+(defgeneric permits-p (policy action name)
+  (:documentation "Does this policy permit ACTION for the exact public NAME?"))
 
-(defun secret-rule-p (vault pane action name)
-  (loop for (verb pattern) in (second (vault-route vault pane))
+(defmethod permits-p ((policy access-policy) action name)
+  (loop for (verb pattern) in (policy-rules policy)
         thereis (and (eq action verb)
                      (if (uiop:string-suffix-p pattern "/*")
                          (uiop:string-prefix-p (subseq pattern 0 (1- (length pattern))) name)
                          (equal name pattern)))))
 
+(defun pane-identity (pane)
+  (cons (pane-id pane) (pane-pid pane)))
+
+(defun secret-rule-p (vault pane action name)
+  (let ((policy (vault-route vault pane))
+        (ref (gethash name (vault-references vault))))
+    (cond (policy (permits-p policy action name))
+          ;; A removed or changed declaration must not inherit ad hoc rights.
+          ((pane-secret-role pane) nil)
+          ((ad-hoc-p vault)
+           (or (and (eq action :request) (or ref (typep vault 'keepass-vault)))
+               (and ref (equal (reference-owner ref) (pane-identity pane)))))
+          (t nil))))
+
 (defun vault-audit (vault pane action name decision)
-  (push (list (get-universal-time) (pane-secret-role pane) (pane-id pane) action name decision)
+  (push (list (get-universal-time) (or (pane-secret-role pane) "pane") (pane-id pane) action name decision)
         (vault-history vault))
   (let ((last (nthcdr 127 (vault-history vault)))) (when last (setf (cdr last) nil))))
 
 (defun grant-key (pane name) (list (pane-id pane) (pane-pid pane) name))
 
 (defun read-permit (vault pane name)
-  (let* ((key (grant-key pane name)) (grant (gethash key (vault-grants vault))))
-    (cond ((eq grant :revoked) nil)
-          ((integerp grant) (when (> grant (now-ms)) grant))
-          (grant grant)
-          ((secret-rule-p vault pane :read name) :declared))))
+  (let ((grant (gethash (grant-key pane name) (vault-grants vault))))
+    (cond ((null grant) (when (secret-rule-p vault pane :read name) :declared))
+          ((eq (grant-scope grant) :revoked) nil)
+          ((or (not (grant-until grant)) (> (grant-until grant) (now-ms))) (grant-scope grant)))))
 
 (defun vault-question (vault pane)
-  (find (pane-id pane) (vault-pending vault) :key #'second))
+  (find (pane-id pane) (vault-pending vault) :key #'request-pane-id))
 
 (defun change-grant (vault pane name duration)
-  (unless (or (secret-rule-p vault pane :request name)
-              (secret-rule-p vault pane :read name))
+  (unless (and (member duration '(:once :pane :revoked :15m))
+               (or (secret-rule-p vault pane :request name)
+                   (secret-rule-p vault pane :read name)
+                   ;; An operator can explicitly target an undeclared pane.
+                   (and (null (pane-secret-role pane)) (not (ad-hoc-p vault)))))
     (error "Outside policy."))
+  (unless (and (pane-running pane) (not (pane-ended pane))) (error "Pane closed."))
+  (when (and (vault-locked-p vault) (not (eq duration :revoked))) (error "Vault locked."))
+  (vault-entry vault name)
   (setf (gethash (grant-key pane name) (vault-grants vault))
-        (case duration
-          (:once :once) (:pane :pane) (:revoked :revoked)
-          (:15m (+ (now-ms) 900000))
-          (t (error "Unknown duration."))))
-  (setf (vault-pending vault)
-        (remove-if (lambda (q) (and (= (second q) (pane-id pane)) (equal (third q) name)))
+        (make-instance 'access-grant :scope duration
+                       :until (when (eq duration :15m) (+ (now-ms) 900000)))
+        (vault-pending vault)
+        (remove-if (lambda (q) (and (= (request-pane-id q) (pane-id pane))
+                                    (equal (request-name q) name)))
                    (vault-pending vault)))
   (vault-audit vault pane :grant name duration)
   "ok")
 
 (defun forget-pane-access (server pane)
-  (let ((vault (and (pane-secret-role pane) (server-vault server))))
+  (let ((vault (and server (server-vault server))))
     (when vault
       (sb-thread:with-mutex ((vault-lock vault))
         (setf (vault-pending vault)
-              (remove (pane-id pane) (vault-pending vault) :key #'second))
+              (remove (pane-id pane) (vault-pending vault) :key #'request-pane-id))
         (maphash (lambda (key permit)
                    (declare (ignore permit))
                    (when (= (first key) (pane-id pane)) (remhash key (vault-grants vault))))
@@ -184,21 +192,35 @@ Fail closed on restore if the pane no longer has a matching declaration."
   (unless (secret-rule-p vault pane :request name) (error "Outside policy."))
   (let ((previous (vault-question vault pane)))
     (when previous
-      (if (equal name (third previous)) (return-from queue-vault-request (first previous))
+      (if (equal name (request-name previous)) (return-from queue-vault-request (request-ticket previous))
           (error "A request is already pending."))))
   (let ((id (format nil "vault-~A-~D" (vault-epoch vault) (incf (vault-serial vault)))))
-    (push (list id (pane-id pane) name (now-ms) (pane-pid pane)) (vault-pending vault))
+    (push (make-instance 'access-request :ticket id :pane (pane-id pane)
+                         :pid (pane-pid pane) :name name :since (now-ms))
+          (vault-pending vault))
     id))
 
+(defun visible-secrets (vault pane)
+  (let ((policy (vault-route vault pane))
+        (names (copy-list (list-secrets vault))))
+    ;; Exact rules and explicit grants are also discoverable for databases
+    ;; without a fixed alias catalogue. Never walk the database.
+    (when (and policy (typep vault 'keepass-vault) (not (vault-entries vault)))
+      (loop for (nil pattern) in (policy-rules policy)
+            when (secret-name-p pattern) do (pushnew pattern names :test #'equal)))
+    (loop for (id pid name) being the hash-keys of (vault-grants vault)
+          when (and (= id (pane-id pane)) (= pid (pane-pid pane)))
+            do (pushnew name names :test #'equal))
+    (sort (loop for name in names
+                when (or (read-permit vault pane name)
+                         (and policy (some (lambda (action) (permits-p policy action name))
+                                           '(:request :write :remove))))
+                  collect name) #'string<)))
+
 (defun vault-operation (vault pane op name value)
-  (unless (vault-route vault pane) (error "No role."))
-  (when (eq op :list)
-    (return-from vault-operation
-      (sort (loop for alias in (list-secrets vault)
-                  when (or (read-permit vault pane alias)
-                           (some (lambda (action) (secret-rule-p vault pane action alias))
-                                 '(:request :write :remove)))
-                    collect alias) #'string<)))
+  (when (and (pane-secret-role pane) (not (vault-route vault pane))) (error "Role changed."))
+  (when (eq op :list) (return-from vault-operation (visible-secrets vault pane)))
+  (when (vault-locked-p vault) (error "Vault locked."))
   (vault-entry vault name)
   (case op
     (:request (queue-vault-request vault pane name))
@@ -207,19 +229,27 @@ Fail closed on restore if the pane no longer has a matching declaration."
        (unless permit (error "Read denied."))
        (prog1 (retrieve-secret vault name)
          (when (eq permit :once)
-           ;; A one-use exception must not restore a revoked standing read.
-           (setf (gethash (grant-key pane name) (vault-grants vault)) :revoked)))))
+           (setf (gethash (grant-key pane name) (vault-grants vault))
+                 (make-instance 'access-grant :scope :revoked))))))
     ((:add :update)
-     (unless (secret-rule-p vault pane :write name) (error "Write denied."))
-     (store-secret vault name (valid-secret-line value) :update (eq op :update)) "ok")
+     (unless (or (secret-rule-p vault pane :write name)
+                 (and (ad-hoc-p vault) (eq op :add) (not (pane-secret-role pane))))
+       (error "Write denied."))
+     (store-secret vault name (valid-secret-line value) :update (eq op :update))
+     (unless (vault-entries vault)
+       (setf (gethash name (vault-references vault))
+             (make-instance 'secret-reference :name name :path name
+                            :owner (and (ad-hoc-p vault) (pane-identity pane)))))
+     "ok")
     (:remove
      (unless (secret-rule-p vault pane :remove name) (error "Remove denied."))
      (remove-secret vault name)
-     (setf (vault-pending vault) (remove name (vault-pending vault) :key #'third :test #'equal))
+     (unless (vault-entries vault) (remhash name (vault-references vault)))
+     (setf (vault-pending vault) (remove name (vault-pending vault) :key #'request-name :test #'equal))
      (maphash (lambda (key permit)
                 (declare (ignore permit))
                 (when (equal name (third key))
-                  (setf (gethash key (vault-grants vault)) :revoked)))
+                  (remhash key (vault-grants vault))))
               (vault-grants vault))
      "ok")
     (t (error "Unknown operation."))))
@@ -228,31 +258,81 @@ Fail closed on restore if the pane no longer has a matching declaration."
   (dolist (w (all-watchers server))
     (when (watcher-session w) (draw-again w))))
 
+(defun unlock-server-vault (server vault database password)
+  ;; An operator can attach a database to a fresh, undeclared server. Never
+  ;; change an init policy or silently abandon live memory entries.
+  (if (and (plusp (length database))
+           (not (and (typep vault 'keepass-vault) (equal database (vault-database vault)))))
+      (let ((new (make-instance 'keepass-vault :database database :ad-hoc t)))
+        (unless (and (uiop:absolute-pathname-p database) (ad-hoc-p vault)
+                     (typep vault 'memory-vault) (not (list-secrets vault))
+                     (not (vault-pending vault)) (zerop (hash-table-count (vault-grants vault))))
+          (error "Vault already configured."))
+        (unlock-keepass new password)
+        (setf (server-vault-database server) database
+              (server-vault server) new))
+      (progn
+        (unless (vault-locked-p vault) (error "No locked database."))
+        (unlock-keepass vault password)))
+  "ok")
+
+(defun lock-server-vault (vault)
+  (unless (and (typep vault 'keepass-vault) (not (vault-key-file vault)))
+    (error "Lock requires a password-protected database."))
+  (forget-password vault)
+  (setf (vault-pending vault) nil)
+  ;; Keep revocations effective across a lock/unlock cycle.
+  (maphash (lambda (key grant)
+             (declare (ignore grant))
+             (setf (gethash key (vault-grants vault))
+                   (make-instance 'access-grant :scope :revoked)))
+           (vault-grants vault))
+  "ok")
+
+(defun vault-description (vault)
+  (typecase vault
+    (keepass-vault (cond ((vault-key-file vault) "KeePass · key file")
+                         ((vault-locked-p vault) "KeePass · locked")
+                         (t "KeePass · unlocked")))
+    (memory-vault "Memory · temporary")
+    (t "Configured provider")))
+
 (defun vault-message (server watcher form)
-  ;; This socket never dispatches general multiplexer commands. Neither the
-  ;; submitted form nor a provider's error may reach the diagnostic log.
-  (let* ((vault (server-vault server)) (sid (watcher-secret-peer watcher))
-         (pane (and sid (peer-pane server sid))))
-    (send-message
-     watcher
-     (handler-case
-         (destructuring-bind (op name &optional value) form
-           (unless (and vault pane (pane-running pane) (not (pane-ended pane))
-                        (or (eq op :list) (secret-name-p name)))
-             (error "Denied."))
-           (sb-thread:with-mutex ((vault-lock vault))
-             (let ((result (handler-case
-                               (progn
-                                 (unless (eq vault (server-vault server)) (error "Reloaded."))
-                                 (vault-operation vault pane op name value))
-                             (error ()
-                               (vault-audit vault pane (if (member op '(:get :list :request :add :update :remove))
-                                                           op :invalid) name :denied)
-                               (error "Denied.")))))
-               (vault-audit vault pane op name :ok)
-               (list :ok result))))
-       (error () '(:denied))))
-    (when (member (car form) '(:request :remove)) (vault-notify server))
+  ;; Credentials use only the bounded broker parser, never the general command
+  ;; reader, which can echo malformed forms into diagnostic output.
+  (let* ((vault (server-vault server)) (peer (watcher-secret-peer watcher))
+         (pane (and peer (peer-pane server peer))))
+    (destructuring-bind (op name value) form
+      (unwind-protect
+           (send-message
+            watcher
+            (handler-case
+                (progn
+                  (unless (and vault peer) (error "Denied."))
+                  (sb-thread:with-mutex ((vault-lock vault))
+                    (unless (eq vault (server-vault server)) (error "Reloaded."))
+                    (cond
+                      ((eq op :unlock)
+                       (when pane (error "Denied."))
+                       (list :ok (unlock-server-vault server vault name value)))
+                      ((not (and pane (pane-running pane) (not (pane-ended pane))
+                                 (or (member op '(:list :status)) (secret-name-p name))))
+                       '(:denied))
+                      ((eq op :status) (list :ok (vault-description vault)))
+                      ((and (vault-locked-p vault) (not (eq op :list)))
+                       (vault-audit vault pane op name :locked)
+                       '(:locked))
+                      (t
+                       (handler-case
+                           (let ((result (vault-operation vault pane op name value)))
+                             (vault-audit vault pane op name :ok)
+                             (list :ok result))
+                         (error ()
+                           (vault-audit vault pane op name :denied)
+                           '(:denied)))))))
+              (error () '(:denied))))
+        (when (and value (eq op :unlock)) (fill value #\Null)))
+      (when (member op '(:request :add :get :remove :unlock)) (vault-notify server)))
     t))
 
 (defun mark-vault-requests (server rows now)
@@ -260,14 +340,14 @@ Fail closed on restore if the pane no longer has a matching declaration."
 Keep the pane's program identity. Its own prompt is visible again after review."
   (let ((vault (server-vault server)))
     (dolist (q (and vault (vault-pending vault)))
-      (let ((row (find (second q) rows :key (lambda (r) (getf r :id)))))
+      (let ((row (find (request-pane-id q) rows :key (lambda (r) (getf r :id)))))
         (when row
           (setf (getf row :known) t (getf row :state) :blocked
-                (getf row :state-source) :vault (getf row :question-id) (first q)
-                (getf row :can-review) t (getf row :for) (max 0 (- now (fourth q)))
+                (getf row :state-source) :vault (getf row :question-id) (request-ticket q)
+                (getf row :can-review) t (getf row :for) (max 0 (- now (request-since q)))
                 (getf row :asks)
-                (list :subject (format nil "Read secret ~A?" (third q))
-                      :detail (list (format nil "All processes in pane :~D share this access." (second q)))
+                (list :subject (format nil "Read secret ~A?" (request-name q))
+                      :detail (list (format nil "All processes in pane :~D share this access." (request-pane-id q)))
                       :options '((1 "Allow once") (2 "Allow 15 minutes") (3 "Deny")))))))))
 
 (defun vault-control-client-p (server watcher)
@@ -282,20 +362,49 @@ Keep the pane's program identity. Its own prompt is visible again after review."
   (let ((vault (server-vault server)))
     (unless vault (return-from decide-vault-request :stale))
     (sb-thread:with-mutex ((vault-lock vault))
-      (let* ((q (find ticket (vault-pending vault) :key #'first :test #'equal))
-             (pane (and q (cdr (find (second q) (all-panes server)
+      (let* ((q (find ticket (vault-pending vault) :key #'request-ticket :test #'equal))
+             (pane (and q (cdr (find (request-pane-id q) (all-panes server)
                                      :key (lambda (p) (pane-id (cdr p))))))))
-        (unless (and pane (or (null pane-id) (= pane-id (second q)))
-                     (= (pane-pid pane) (fifth q)) (pane-running pane) (not (pane-ended pane))
+        (unless (and pane (or (null pane-id) (= pane-id (request-pane-id q)))
+                     (= (pane-pid pane) (request-pid q)) (pane-running pane) (not (pane-ended pane))
                      (eq vault (server-vault server)))
           (return-from decide-vault-request :stale))
         (case choice
-          ((1 2) (change-grant vault pane (third q) (if (= choice 1) :once :15m)))
+          ((1 2) (change-grant vault pane (request-name q) (if (= choice 1) :once :15m)))
           (3 (setf (vault-pending vault) (remove q (vault-pending vault)))
-             (vault-audit vault pane :request (third q) :denied))
+             (vault-audit vault pane :request (request-name q) :denied))
           (t (return-from decide-vault-request :no-such-option)))))
     (vault-notify server)
     t))
+
+(defun pane-access-lines (server pane)
+  "Inspector metadata only. Don't wait for a running database operation."
+  (let ((vault (server-vault server)))
+    (when vault
+      (sb-thread:with-mutex ((vault-lock vault) :wait-p nil)
+        (let* ((policy (vault-route vault pane))
+               (lines (when policy
+                        (loop for (action pattern) in (policy-rules policy)
+                              collect (format nil "~:(~A~)  ~A" action pattern)))))
+          (when (ad-hoc-p vault)
+            (maphash (lambda (name ref)
+                       (when (equal (reference-owner ref) (pane-identity pane))
+                         (push (format nil "Owner  ~A" name) lines)))
+                     (vault-references vault)))
+          (maphash (lambda (key grant)
+                     (when (and (= (first key) (pane-id pane)) (= (second key) (pane-pid pane)))
+                       (let ((label (case (grant-scope grant)
+                                      (:once "One read")
+                                      (:pane "Until pane closes")
+                                      (:revoked "Read revoked")
+                                      (:15m (let ((ms (- (grant-until grant) (now-ms))))
+                                              (if (plusp ms)
+                                                  (format nil "~D min left" (ceiling ms 60000))
+                                                  "Read expired"))))))
+                         (push (format nil "~A  ~A" label (third key)) lines))))
+                   (vault-grants vault))
+          (when (and lines (vault-locked-p vault)) (push "KeePass locked" lines))
+          lines)))))
 
 (defun vault-administration (server op args)
   (let ((vault (server-vault server)))
@@ -305,15 +414,19 @@ Keep the pane's program identity. Its own prompt is visible again after review."
         (error "Stale request."))
       (return-from vault-administration "ok"))
     (sb-thread:with-mutex ((vault-lock vault))
+      (unless (eq vault (server-vault server)) (error "Reloaded."))
       (ecase op
-        (:requests (loop for (ticket id name) in (vault-pending vault)
-                         collect (format nil "~A :~D read ~A" ticket id name)))
+        (:status (vault-description vault))
+        (:lock (lock-server-vault vault))
+        (:requests (loop for q in (vault-pending vault)
+                         collect (format nil "~A :~D read ~A" (request-ticket q)
+                                         (request-pane-id q) (request-name q))))
         (:audit (loop for (time role id action name result) in (vault-history vault)
                       collect (format nil "~D ~A :~D ~(~A~) ~A ~(~A~)" time role id action name result)))
         ((:grant :revoke)
          (destructuring-bind (name target &optional duration) args
            (let* ((panes (loop for (nil . p) in (all-panes server)
-                               when (or (equal target (pane-secret-role p))
+                               when (or (equal target (or (pane-secret-role p) (pane-name p)))
                                         (equal target (format nil ":~D" (pane-id p))))
                                  collect p)))
              (unless (= 1 (length panes)) (error "Unknown or ambiguous pane."))

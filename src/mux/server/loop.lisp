@@ -266,7 +266,7 @@ the state is saved on the way out."
             (server-notes server)))
     (unwind-protect
         (progn
-          #-miser (ensure-vault-socket server)
+          #-miser (install-server-vault server)
           (when persist
             (when fresh (move-state-aside (file-namestring path)))
             (take-handoff)

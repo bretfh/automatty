@@ -48,10 +48,11 @@
         (list :title (or (getf panel :path) "Pane closed")
               :key (format nil "~:(~A~)  ·  ~A" (or (getf panel :state) :shell)
                            (or (getf info :reader) "No agent reader"))
-              :text (format nil "~A~%~A~%PID ~A~@[  ·  ~{~D × ~D~}~]~%~A"
+              :text (format nil "~A~%~A~%PID ~A~@[  ·  ~{~D × ~D~}~]~%~A~@[~%Secret access~%~{~A~%~}~]"
                             (or (first (getf info :programs)) (getf info :command) "")
                             (or (getf info :directory) "") (or (getf info :pid) "—")
-                            (getf info :size) (or (drawer-resources drawer (getf info :pid)) ""))
+                            (getf info :size) (or (drawer-resources drawer (getf info :pid)) "")
+                            (getf info :access))
               :example (when matched
                          (format nil "State matched by ~A  /  ~A~%~{~A~%~}"
                                  (first matched) (second matched) (seen-lines (fifth matched))))

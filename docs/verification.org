@@ -2,16 +2,18 @@
 
 ** Pane access to secrets
 
-=make test-keepass= uses a disposable KeePassXC database. The test
-starts three live panes, checks a forged pane ID, rejects a pane trying
-to approve a request and exercises one-use access, rotation, revocation,
-deletion, restart and reload. On Linux it runs the two consumers under
-Bubblewrap. It scans captured output, logs, audit, inventory and saved
-state for the test values.
+=make test-keepass= starts ordinary shells and exercises temporary
+storage, a password-protected database and a key-file-only database.
+It checks a forged pane ID, self-approval, lock and unlock, one-use
+access, rotation, revocation, deletion, restart and reload. It scans
+captures, logs, audit, inventory and saved state for the test values.
+=make test-ssh= checks a decision through a private OpenSSH tunnel.
 
 =make desktop-parcels= exercises the same approval path with the
 in-memory provider. Studio clicks through Review in SDL, verifies
 the response from MiniStack and checks that a second read fails.
+It then grants and revokes access through Commands and reads both
+states in the inspector.
 See [[file:guide.org::*Try the private dispatch route][the guide]] to try it with your own agents.
 
 We also tried the KeePassXC provider on Linux with Codex CLI 0.177.1
@@ -23,7 +25,9 @@ in SDL, fetched the same list and revoked access. After rotation, the
 old token returned HTTP 401 and the new one returned HTTP 200. Neither
 value appeared in the inspected pane captures, server log, inventory,
 audit or saved session. The agent run used local test credentials.
-The separate Bubblewrap test used shells.
+In a second run with a password-protected database, both agents
+retrieved the same list. After a lock and unlock, the author pane
+could no longer read on its previous grant.
 
 ** Under load on the v0.1.9 branch
 

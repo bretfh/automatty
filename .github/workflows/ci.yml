@@ -24,6 +24,17 @@ jobs:
       - run: make FOREIGN=1 test-portable
       - run: make FOREIGN=1 atty && ./atty version
       - run: ./atty readers verify
+      - name: Check pane identity, grants and KeePass password handling
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            brew install --cask keepassxc
+          else
+            sudo apt-get update
+            sudo apt-get install -y keepassxc
+          fi
+          make FOREIGN=1 test-keepass
       - name: Verify the native client's Unicode pasteboard write
         if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
