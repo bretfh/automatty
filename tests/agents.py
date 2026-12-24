@@ -182,13 +182,24 @@ def check(binary, root):
         print("Changing only an accent invalidated the approval before delivery")
         address = f":{changed['id']}"
         private = root / "pane.sexp"
-        run("agent", "snapshot", address, str(private))
+        run("agent", "snapshot", address, str(private), "--no-redact")
         assert private.stat().st_mode & 0o777 == 0o600
         assert "cat cafe" in private.read_text()
         rejected = subprocess.run([binary, "-L", "left", "agent", "snapshot", address, str(private),
                                    "--redact"], cwd=root, env=env, capture_output=True, timeout=5)
         assert rejected.returncode and "cat cafe" in private.read_text()
-        masked = run("agent", "snapshot", address, "--redact").decode()
+        masked = run("agent", "snapshot", address).decode()
+        assert "cat cafe" in run("agent", "snapshot", address, "--no-redact").decode()
+        for flags in (["--redact", "--no-redact"], ["--no-redact", "--unknown"]):
+            conflict = subprocess.run([binary, "-L", "left", "agent", "snapshot", address, *flags],
+                                      cwd=root, env=env, capture_output=True, timeout=5)
+            assert conflict.returncode and not conflict.stdout
+        safe = root / "safe.sexp"
+        run("agent", "snapshot", address, str(safe))
+        assert safe.stat().st_mode & 0o777 == 0o600
+        for capture in (safe.read_text(), run("agent", "snapshot", address, "--redact").decode()):
+            assert "cat cafe" not in capture and "Claude Code" not in capture and "·" in capture
+            assert "\u0301" not in capture and ":SNAPSHOT" in capture
         assert "cat cafe" not in masked and "Claude Code" not in masked and "·" in masked
         assert "\u0301" not in masked and ":SNAPSHOT" in masked
         assert not (root / "state/atty/unrecognized").exists()

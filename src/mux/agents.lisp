@@ -189,10 +189,12 @@ alone is looked for in the caller's session first."
                 state)))))
 
 (defcommand (agent-snapshot :unlisted) (address &optional flag)
-  "Export the pane screen. --redact removes the title and replaces text with dots."
-  (when (and flag (not (equal flag "--redact"))) (error "Expected --redact"))
+  "Export layout and colors. Only --no-redact includes the title and screen text."
+  (unless (member flag '(nil "--redact" "--no-redact") :test #'equal)
+    (error "Expected --redact or --no-redact"))
   (agent:write-snapshot (with-term (term (address-pane address))
-                          (agent:snapshot term :redact flag)) *standard-output*))
+                          (agent:snapshot term :redact (not (equal flag "--no-redact"))))
+                        *standard-output*))
 
 (defcommand (agent-say :unlisted) (address keys)
   "raw keys into the pane, \\r for enter"

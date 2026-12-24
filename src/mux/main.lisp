@@ -54,7 +54,7 @@
   (format s "                       exit 3 if stale, already answered or unavailable~%")
   (format s "  atty agent explain <pane>      which rule says what it is doing~%")
   (format s "  atty agent trace <pane>        every look at it: ms, moved, said, state~%")
-  (format s "  atty agent snapshot <pane> [<new-file>] [--redact]   export the screen~%")
+  (format s "  atty agent snapshot <pane> [<new-file>] [--redact | --no-redact]   redact by default~%")
   (format s "  atty agent observe <pane>      what its screen shows, and what can be done~%")
   (format s "  atty agent act <pane> <action> [--question <id>]   approve, approve-always, deny or choose <n>~%")
   (format s "  atty agent act <pane> submit <text>|interrupt   wait for a screen change~%")

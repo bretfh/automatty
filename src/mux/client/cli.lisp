@@ -406,14 +406,17 @@ Only the caller renders the results, in the original socket order."
       ((string= what "wait") (wait-for-agent args))
       ((string= what "act") (act-on-agent args))
       ((string= what "snapshot")
-       (let ((words (remove "--redact" args :test #'equal))
-             (redact (flag-p args "--redact")))
-         (unless (and (second words) (not (fourth words)))
-           (error "atty agent snapshot <pane> [<new-file>] [--redact]"))
+       (let* ((flags '("--redact" "--no-redact"))
+              (words (remove-if (lambda (arg) (member arg flags :test #'equal)) args)))
+         (unless (and (second words) (not (fourth words))
+                      (<= (- (length args) (length words)) 1)
+                      (notany (lambda (word) (uiop:string-prefix-p "--" word)) (rest words)))
+           (error "atty agent snapshot <pane> [<new-file>] [--redact | --no-redact]"))
+         ;; Send the safe default explicitly to servers that predate it.
          (flet ((capture ()
                   (ran (run-in-server "agent snapshot"
-                                      (if redact (list (second words) "--redact")
-                                          (list (second words)))))))
+                                      (list (second words) (or (find "--no-redact" args :test #'equal)
+                                                               "--redact"))))))
            (if (third words)
                (with-open-file (*standard-output* (third words) :direction :output
                                                               :if-exists :error :external-format :utf-8)

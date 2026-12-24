@@ -399,10 +399,12 @@ socket itself grants control of the server.
 *** Capture a screen for diagnosis
 
 Unrecognized screens no longer create diagnostic files. To share layout
-and color information, run =atty agent snapshot tests debug.sexp --redact=.
-The redacted export omits the title and replaces visible text with dots.
-Omitting =--redact= includes the screen text. Omit the filename to print
-to stdout. A named file must be new and is written with mode 0600.
+and color information, run =atty agent snapshot tests debug.sexp=.
+Snapshots omit the title and replace visible text with dots by default.
+You can still pass =--redact= explicitly. Use =--no-redact= only when
+you intend to export the title and screen text, including any secrets.
+Omit the filename to print to stdout. A named file must be new and is
+written with mode 0600.
 Normal pane saves can still contain scrollback. Old diagnostics and
 exports remain until you remove them.
 
