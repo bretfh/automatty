@@ -24,9 +24,12 @@ gave itself, else the program."
                                     (length +state-severity+))))))
 
 (defun blocked-count (server)
-  (loop :for s :in (server-sessions server)
-        :sum (count :blocked (session-panes s)
-                    :key (lambda (p) (agent:agent-state (pane-agent p))))))
+  (let (#-miser (vault (server-vault server)))
+    (loop :for s :in (server-sessions server)
+        :sum (count-if (lambda (p)
+                         (or (eq :blocked (agent:agent-state (pane-agent p)))
+                             #-miser (and vault (vault-question vault p))))
+                       (session-panes s)))))
 
 (defparameter +narrow-bar+ 80
   "A terminal narrower than this gets a bar without names: the glyphs and the

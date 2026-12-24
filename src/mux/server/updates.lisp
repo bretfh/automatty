@@ -89,6 +89,7 @@ it has WATCHER's keys."
                     append (loop for w in (session-windows session) for n from 1
                                  append (loop for p in (window-panes w) for at from 0
                                               collect (pane-row session p now watcher order w n at))))))
+    #-miser (mark-vault-requests server rows now)
     (when (some (lambda (row) (getf row :driven-by)) rows)
       (let ((index (make-hash-table :test 'equal)))
         (dolist (row rows)

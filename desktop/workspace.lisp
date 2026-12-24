@@ -216,7 +216,8 @@
 
 (defun toolbar ()
   (let* ((free (not (model :overlay))) (wide (>= *width* 840))
-         (waiting (count :blocked (model :agents) :key (lambda (a) (getf a :state))))
+         (waiting (or (model :waiting)
+                      (count :blocked (model :agents) :key (lambda (a) (getf a :state)))))
          (end (- *width* (if wide 282 186)))
          (width (min 414 (floor *width* 3))) (x (min (- end width 12) (floor (- *width* width) 2))))
     (box 0 0 *width* +top+ +bar+)

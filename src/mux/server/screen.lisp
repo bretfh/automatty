@@ -218,6 +218,7 @@ that changed. Answers the screen, or nil when it takes a compose."
   "Describe visible panes in server cells. Send only to an opted-in attachment."
   (let ((sessions (server-sessions (session-server session))))
     (list :server (server-name) :session (session-name session)
+          :waiting (blocked-count (session-server session))
           :layout 2 :palette +gui-palette+ :review (desktop-review watcher)
           :panel (desktop-panel watcher) :context (desktop-request-context watcher)
           :zoomed (and (watcher-zoomed watcher) t)

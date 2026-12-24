@@ -171,10 +171,11 @@ also reads back a changed GPU frame after hover and compares it with
 the full image.
 
 =make desktop-parcels= runs the [[file:../examples/parcels/][parcel service]] on a private MiniStack
-port. Set =MINISTACK=/path/to/ministack= if needed. Studio runs =curl=
-and the HTTP tests through separate terminals and checks their output
-after shrinking and growing the window. This check uses no agent
-accounts or simulated approval prompts.
+port. Set =MINISTACK=/path/to/ministack= if needed and put OpenSSL on
+PATH. Studio runs the HTTP tests, issues a token in the in-memory
+vault and clicks Allow once in Review. It checks the authorized
+response, a second lookup denied and output after resizing. This
+check needs no agent accounts.
 
 =make desktop-check= runs a copy of the executable in a private Sway
 session with Xwayland disabled. It drives Wayland input with =wtype=

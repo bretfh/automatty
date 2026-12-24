@@ -132,12 +132,14 @@ first could not be picked up from a different terminal."
                     (tty:make-run y start x)))))
 
 (defun wire-send (wire form)
-  (let* ((text (with-standard-io-syntax
+  (wire-send-text wire (with-standard-io-syntax
                  ;; SBCL prints specialized strings as #A((N) BASE-CHAR . ...)
                  ;; with readable printing. Send ordinary escaped string literals.
                  (let ((*print-readably* nil) (*package* (find-package '#:atty)))
-                   (prin1-to-string form))))
-         (bytes (sb-ext:string-to-octets text :external-format :utf-8))
+                   (prin1-to-string form)))))
+
+(defun wire-send-text (wire text)
+  (let* ((bytes (sb-ext:string-to-octets text :external-format :utf-8))
          (head (sb-ext:string-to-octets (format nil "~D~C" (length bytes) #\Newline)
                                         :external-format :latin-1))
          (need (+ (wire-end wire) (length head) (length bytes))))
@@ -230,7 +232,7 @@ else, so everything a peer makes up goes with it when it is thrown away."
       (setf (wire-names wire) (names-package))))
   (wire-names wire))
 
-(defun wire-read-message (wire)
+(defun wire-read-message (wire &optional parser)
   "The next whole message, or nil when what has come in is not yet one."
   (let* ((in (wire-in wire))
          (have (wire-have wire))
@@ -247,7 +249,7 @@ else, so everything a peer makes up goes with it when it is thrown away."
               do (unless (<= 48 b 57)
                    (error "a message said its length was not a number"))
                  (setf size (+ (* 10 size) (- b 48))))
-        (when (> size +max-message-size+)
+        (when (> size (if parser 65700 +max-message-size+))
           (error "a message said it was ~D bytes" size))
         (let ((from (1+ eol)))
           (when (< (- have from) size)
@@ -262,6 +264,7 @@ else, so everything a peer makes up goes with it when it is thrown away."
                   (replace in in :start2 (wire-read wire) :end2 have)
                   (setf (wire-have wire) (- have (wire-read wire))
                         (wire-read wire) 0)))
+            (when parser (return-from wire-read-message (funcall parser text)))
             (with-standard-io-syntax
               (let ((*read-eval* nil)
                     (*package* (message-package wire)))

@@ -76,6 +76,7 @@ command line."
 (defstruct (watcher (:constructor %make-watcher))
   (wire nil)
   (socket nil)
+  secret-peer portal
   (session nil)
   (wanted-session nil)
   desktop desktop-sent desktop-ticket (desktop-serial 0)
@@ -391,6 +392,7 @@ since what is open may show how long ago things were.")
   (previous-readers nil)
   (generation (format nil "~32,'0X" (random (ash 1 128) (make-random-state t))))
   (pending-watchers nil)
+  vault-socket
   (command nil)
   (waiting nil)
   (tasks nil)
@@ -564,7 +566,7 @@ Anybody who can open it can type into the shells behind it, so the permissions
 on it are the whole of who may."
   (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream)))
     (ignore-errors (delete-file path))
-    (sb-bsd-sockets:socket-bind socket path)
+    (sb-bsd-sockets:socket-bind socket (namestring path))
     (ignore-errors (sb-posix:chmod path #o600))
     (sb-bsd-sockets:socket-listen socket 8)
     socket))
@@ -597,6 +599,7 @@ becomes, rather than letting them go.")
   "The panes a server keeps running for the build it becomes, as (id fd pid).")
 
 (defun server-close (server)
+  #-miser (close-vault-socket server)
   (setf (server-thread server) nil)
   ;; the name goes first. Whatever else takes a while, a shell that will not go
   ;; or a client that will not read, nobody new must be able to reach a server
@@ -653,7 +656,12 @@ or a session renamed while the process lives, so also pass its server-wide id."
   (list* (format nil "ATTY_PANE=~A" (pane-address-of session pane))
          (format nil "ATTY_PANE_ID=~D" (pane-id pane))
          (format nil "ATTY_SOCKET=~A" (or (session-socket session) ""))
-         (pane-env pane)))
+         #-miser
+         (if (and (session-server session) (server-vault-socket (session-server session)))
+             (list* (format nil "ATTY_SECRET_SOCKET=~A" (vault-path-for (session-socket session)))
+                    "ATTY_KEEPASS_DB=" "ATTY_KEEPASS_KEY_FILE=" (pane-env pane))
+             (cons "ATTY_SECRET_SOCKET=" (pane-env pane)))
+         #+miser (pane-env pane)))
 
 (defun watcher-sees-p (watcher pane)
   (and (watcher-interactive watcher)
@@ -668,6 +676,7 @@ or a session renamed while the process lives, so also pass its server-wide id."
 
 (defun session-start-pane (session pane)
   (let ((server (session-server session)))
+    #-miser (when (pane-isolated pane) (prepare-isolated-pane server pane))
     (pane-start pane :environment (pane-environment session pane)
                      :woken (session-woken session pane)
                      :look (session-look session)

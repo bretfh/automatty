@@ -211,3 +211,61 @@
          (is-true (gethash "worktree" mux:*commands*))
          (is-true (gethash "stop suite" mux:*commands*)))
     (init-forgotten)))
+
+#-miser
+(test a-vault-checks-the-declared-pane-and-each-request
+  (let* ((vault (automatty:memory-vault))
+         (pane (mux:make-pane "sh" :id 17))
+         (alias "jobs/release"))
+    (mux::declare-vault-roles
+     vault (list (automatty:session "app"
+                   (automatty:window "build"
+                     (automatty:pane "sh" :name "builder"
+                       :secrets '((:request "jobs/*") (:read "jobs/public")))))))
+    (setf (mux::pane-secret-role pane) "builder" (mux:pane-pid pane) 451)
+    (is (mux:store-secret vault alias "first"))
+    (signals error (mux:store-secret vault alias "duplicate"))
+    (signals error (mux:store-secret vault "missing" "second" :update t))
+    (is (mux:store-secret vault "private" "other"))
+    (is (equal (list alias) (mux::vault-operation vault pane :list nil nil)))
+    (signals error (mux::vault-operation vault pane :get alias nil))
+    (signals error (mux::vault-operation vault pane :request "jobs2/release" nil))
+    (signals error (mux::change-grant vault pane "private" :pane))
+    (let ((id (mux::vault-operation vault pane :request alias nil)))
+      (is (equal id (mux::vault-operation vault pane :request alias nil)))
+      (signals error (mux::vault-operation vault pane :request "jobs/another" nil))
+      (is (equal id (mux::vault-question-id id))))
+    (mux::change-grant vault pane alias :15m)
+    (is (null (mux::vault-question vault pane)))
+    (is (equal "first" (mux::vault-operation vault pane :get alias nil)))
+    (setf (gethash (mux::grant-key pane alias) (mux::vault-grants vault)) (mux::now-ms))
+    (signals error (mux::vault-operation vault pane :get alias nil))
+    (mux::change-grant vault pane alias :pane)
+    (setf (mux:pane-pid pane) 452)
+    (signals error (mux::vault-operation vault pane :get alias nil))
+    (let ((name "jobs/public"))
+      (mux:store-secret vault name "one")
+      (is (equal "one" (mux::vault-operation vault pane :get name nil)))
+      (mux::change-grant vault pane name :revoked)
+      (signals error (mux::vault-operation vault pane :get name nil))
+      (mux::change-grant vault pane name :once)
+      (is (equal "one" (mux::vault-operation vault pane :get name nil)))
+      (signals error (mux::vault-operation vault pane :get name nil)))
+    (setf (mux:pane-command pane) "different")
+    (signals error (mux::vault-operation vault pane :list nil nil))))
+
+#-miser
+(test invalid-secret-declarations-and-control-messages-are-refused
+  (flet ((declare-pane (rules)
+           (automatty::server-form "team"
+            (list :vault (automatty:memory-vault)
+                  (automatty:session "app"
+                    (automatty:window "api"
+                      (automatty:pane "sh" :name "api" :secrets rules)))))))
+    (signals error (declare-pane '((:request "*"))))
+    (signals error (declare-pane '((:write "jobs/../admin"))))
+    (signals error (declare-pane '((:grant "jobs/*")))))
+  (signals error (mux::parse-vault-message (format nil "approve~%vault-1~%")))
+  (signals error (mux::parse-vault-message "(:secret-admin :grant)"))
+  (signals error (automatty:keepass-vault :database "/db" :key-file "/key"
+                                          :entries '(("team" "token") ("other" "/token")))))

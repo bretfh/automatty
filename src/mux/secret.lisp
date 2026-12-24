@@ -1,84 +1,102 @@
-;;;; -*- Mode: Lisp; indent-tabs-mode: nil -*-
-;;;; Only the local client talks to KeePassXC. The server has no vault protocol.
+;;;; On-demand access. The secret goes over a private pipe or the broker socket.
 (in-package #:atty)
 
-(defun vault-path (name)
-  (let ((value (sb-ext:posix-getenv name)))
-    (unless (and (plusp (length value)) (char= #\/ (char value 0)))
-      (error "Set ~A to an absolute path." name))
-    value))
-
-(defun vault-status (process)
-  (sb-ext:process-wait process)
-  (case (sb-ext:process-status process)
-    (:exited (sb-ext:process-exit-code process))
-    (:signaled (+ 128 (sb-ext:process-exit-code process)))
-    (t 1)))
-
-(defun send-vault-line (bytes n command)
-  "Give the child a pipe. Passing a string as RUN-PROGRAM input can spool it to disk."
-  (let ((child (sb-ext:run-program (first command) (rest command) :search t
-                                   :input :stream :output t :error t :wait nil)))
+(defun secret-input ()
+  "Read one value without putting it in argv or echoing it to the pane."
+  (let* ((fd tty:+stdin+) (interactive (tty:terminal-p fd))
+         (saved (when interactive (sb-posix:tcgetattr fd))))
     (unwind-protect
-         (progn
-           (with-open-stream (in (sb-ext:process-input child))
-             (write-sequence bytes in :end n))
-           (fill bytes 0)
-           (vault-status child))
-      (sb-ext:process-close child))))
+         (if saved
+             (let ((mode (sb-posix:tcgetattr fd)))
+               (setf (sb-posix:termios-lflag mode)
+                     (logandc2 (sb-posix:termios-lflag mode) (logior sb-posix:echo sb-posix:echonl)))
+               (sb-posix:tcsetattr fd sb-posix:tcsaflush mode)
+               (write-string "Value: " *error-output*)
+               (finish-output *error-output*)
+               (valid-secret-line (read-line *standard-input* nil nil)))
+             (let ((buf (make-array 65538 :element-type '(unsigned-byte 8))))
+               (unwind-protect
+                    (with-open-stream (input (sb-sys:make-fd-stream (sb-posix:dup fd)
+                                                                    :input t :element-type '(unsigned-byte 8)))
+                      (let ((n (read-sequence buf input)))
+                        (when (and (plusp n) (= 10 (aref buf (1- n)))) (decf n))
+                        (valid-secret-line (sb-ext:octets-to-string buf :end n :external-format :utf-8))))
+                 (fill buf 0))))
+      (when saved
+        (sb-posix:tcsetattr fd sb-posix:tcsaflush saved)
+        (terpri *error-output*)))))
 
-(defun pipe-vault-line (input command &optional lookup)
-  "Check the complete result before starting a consumer or changing an entry."
-  (let ((bytes (make-array 65538 :element-type '(unsigned-byte 8))))
-    (unwind-protect
-         (handler-case
-             (let ((n (read-sequence bytes input)))
-               (when (= n (length bytes))
-                 (error "KeePass entry exceeds 64 KiB."))
-               (when (and lookup (not (zerop (vault-status lookup))))
-                 (error "KeePass lookup failed. The command did not run."))
-               (when (and (plusp n) (= 10 (aref bytes (1- n)))) (decf n))
-               (unless (and (plusp n) (<= n 65536)
-                            (not (find 10 bytes :end n))
-                            (not (find 13 bytes :end n))
-                            (not (find 0 bytes :end n)))
-                 (error "Expected a nonempty, single-line password."))
-               (setf (aref bytes n) 10)
-               (send-vault-line bytes (1+ n) command))
-           (stream-error () (error "Could not transfer the KeePass entry.")))
-      (fill bytes 0))))
+(defun secret-value-from (tail)
+  (if (not tail) (secret-input)
+      (let ((p (sb-ext:run-program (second tail) (cddr tail) :search t :wait nil
+                                   :input nil :output :stream :error t)))
+        (unwind-protect (read-vault-output p) (sb-ext:process-close p)))))
 
-(defun vault-run (lookup command)
-  (let ((source (sb-ext:run-program "keepassxc-cli" lookup :search t
-                                    :input t :output :stream :error t :wait nil)))
-    (unwind-protect
-         (pipe-vault-line (sb-ext:process-output source) command source)
-      (sb-ext:process-close source))))
+(defun standalone-secret (op name tail)
+  "Outside a pane, the local user can operate on a KDBX directly."
+  (let* ((db (sb-ext:posix-getenv "ATTY_KEEPASS_DB"))
+         (key (sb-ext:posix-getenv "ATTY_KEEPASS_KEY_FILE")))
+    (unless (and db (uiop:absolute-pathname-p db) (or (null key) (uiop:absolute-pathname-p key)))
+      (error "Use a declared pane or set an absolute ATTY_KEEPASS_DB path."))
+    (unless (or key (tty:terminal-p tty:+stdin+))
+      (error "Use an interactive terminal to unlock this database."))
+    (let ((vault (make-instance 'keepass-vault :database db :key-file key :entries nil)))
+      (case op
+        (:get (retrieve-secret vault name))
+        (:remove (remove-secret vault name))
+        ((:add :update)
+         (if key
+             (store-secret vault name (secret-value-from tail) :update (eq op :update))
+             (progn
+               (when tail (error "A producer needs a broker or key-file vault."))
+               (let ((p (sb-ext:run-program "keepassxc-cli"
+                                           (list (if (eq op :add) "add" "edit") "-p" db (absolute-entry name))
+                                           :search t :input t :output t :error t :wait nil)))
+                 (unwind-protect
+                      (unless (zerop (vault-status p)) (error "KeePassXC could not save this entry."))
+                   (sb-ext:process-close p))))))
+        (t (error "This action needs a configured server."))))))
+
+(defun ask-vault (path form)
+  (let ((reply
+          (first (if (eq (first form) :secret-admin)
+                     (request path (list form) :patience 30)
+                     (call-with-wire
+                      path
+                      (lambda (wire)
+                        (wire-send-text wire (format nil "~A~%~A~%~A"
+                                                     (first form) (or (second form) "")
+                                                     (or (third form) "")))
+                        (wire-request wire nil (constantly t) 30)))))))
+    (unless reply (error "Secret broker unavailable."))
+    (unless (eq (first reply) :ok) (error "Secret request denied or entry unavailable."))
+    (second reply)))
 
 (defun secret-command (args)
-  (let* ((op (first args)) (name (second args)) (run (equal op "run"))
-         (key (when (sb-ext:posix-getenv "ATTY_KEEPASS_KEY_FILE")
-                (vault-path "ATTY_KEEPASS_KEY_FILE"))))
-    (unless (and (plusp (length name))
-                 (not (char= #\- (char name 0)))
-                 (every #'graphic-char-p name)
-                 (if run (and (equal (third args) "--") (fourth args))
-                     (and (member op '("add" "edit") :test #'equal) (null (cddr args)))))
-      (error "Use atty secret add NAME, edit NAME or run NAME -- PROGRAM [ARG ...]."))
-    (let* ((db (vault-path "ATTY_KEEPASS_DB"))
-           (options (when key (list "--no-password" "-k" key)))
-           (entry (list db name)))
-      (unless (or key (tty:terminal-p tty:+stdin+))
-        (error "Unlock the database in a terminal, or configure a dedicated key-file database."))
-      (cond
-        (run (vault-run (append '("show" "-s" "-a" "Password") options entry) (cdddr args)))
-        ((tty:terminal-p tty:+stdin+)
-         ;; Let KeePassXC manage terminal echo for both of its prompts.
-         (let ((process (sb-ext:run-program
-                         "keepassxc-cli" (append (list op "-p") options entry)
-                         :search t :input t :output t :error t :wait nil)))
-           (unwind-protect (vault-status process) (sb-ext:process-close process))))
-        (t
-         (with-open-stream (input (sb-sys:make-fd-stream (sb-posix:dup tty:+stdin+)
-                                                         :input t :element-type '(unsigned-byte 8)))
-           (pipe-vault-line input (append (list "keepassxc-cli" op "-p") options entry))))))))
+  (let* ((op (find (first args) '(:list :add :update :remove :get :request :requests
+                                   :grant :revoke :approve :deny :audit) :test #'string-equal))
+         (name (second args)) (tail (cddr args))
+         (portal (sb-ext:posix-getenv "ATTY_SECRET_SOCKET"))
+         (admin (member op '(:requests :grant :revoke :audit :approve :deny))))
+    (unless (case op
+              ((:list :requests :audit) (null (rest args)))
+              ((:approve :deny :remove :request) (and (secret-name-p name) (null tail)))
+              (:grant (and (secret-name-p name) (member (length tail) '(1 2))))
+              (:revoke (and (secret-name-p name) (= 1 (length tail))))
+              (:get (and (secret-name-p name) (or (null tail) (equal tail '("--reveal")))))
+              ((:add :update) (and (secret-name-p name)
+                                   (or (null tail) (and (equal (first tail) "--") (second tail))))))
+      (error "See atty help secret for usage."))
+    (when (and (eq op :get) (tty:terminal-p tty:+stdout+) (null tail))
+      (error "Pipe the value to a consumer, or use --reveal to put it in terminal history."))
+    (let ((result
+            (cond (admin (ask-vault (server-socket-path) (list :secret-admin op (rest args))))
+                  (*server-name* (error "Make this request in the consuming pane."))
+                  ((and portal (plusp (length portal)))
+                   (ask-vault portal (list op name (when (member op '(:add :update))
+                                                    (secret-value-from tail)))))
+                  (t (standalone-secret op name tail)))))
+      (case op
+        ((:get :request) (write-line result))
+        ((:list :requests :audit) (dolist (item result) (write-line item))))
+      0)))

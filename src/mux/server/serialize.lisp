@@ -248,6 +248,7 @@ log, and every row it holds, oldest first, with the faces said once."
           :name (pane-name pane)
           :named (pane-title pane)
           :env (pane-env pane)
+          :secret-role (pane-secret-role pane) :isolated (pane-isolated pane)
           :rows (term:term-height term)
           :cols (term:term-width term)
           :alt-screen (and in-front t)
@@ -312,6 +313,8 @@ screen and its terminal's modes as they were, and nothing started."
             (pane-name pane) (or name label)
             (pane-title pane) named
             (pane-env pane) env
+            (pane-secret-role pane) (getf (cddr form) :secret-role)
+            (pane-isolated pane) (getf (cddr form) :isolated)
             (pane-programs pane) programs
             (pane-pending-prompt pane) queued
             (pane-log pane) (moments log now)
@@ -597,6 +600,8 @@ it could not be as it was."
               (pane-name pane) (or name label)
               (pane-title pane) named
               (pane-env pane) env
+              (pane-secret-role pane) (getf (cddr form) :secret-role)
+              (pane-isolated pane) (getf (cddr form) :isolated)
               (pane-programs pane) programs
               (pane-pending-prompt pane) (and (or same entered) queued)
               (pane-log pane) (moments log now)

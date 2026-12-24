@@ -118,6 +118,11 @@ a title update or moving the highlight is insufficient."
 (defun answer-pane (server watcher name id n &optional caller-pane expected)
   "Answer only the question that is still on screen. Returns t, :stale,
 :gone, :not-blocked or :no-such-option."
+  #-miser
+  (when (vault-question-id expected)
+    (return-from answer-pane
+      (if (and watcher (watcher-interactive watcher) (vault-control-client-p server watcher))
+          (decide-vault-request server id (vault-question-id expected) n) :stale)))
   (let* ((pane (find-pane server name id))
          (agent (and pane (pane-agent pane)))
          (asks nil)

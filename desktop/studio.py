@@ -24,7 +24,8 @@ def parcels():
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        env = dict(PATH=os.environ["PATH"], HOME=home, XDG_CONFIG_HOME=str(root),
+        env = dict(PATH=str(repo / "dist/desktop") + os.pathsep + os.environ["PATH"],
+                   HOME=home, XDG_CONFIG_HOME=str(root),
                    XDG_RUNTIME_DIR=home, XDG_STATE_HOME=home + "/state", SHELL="/bin/sh",
                    TERM="xterm-256color", LANG="C.UTF-8", PARCELS_PORT=str(port),
                    ATTY_CHECK_PARCELS="1", MINISTACK=os.getenv("MINISTACK", "ministack"))

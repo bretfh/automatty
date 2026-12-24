@@ -14,6 +14,7 @@
                 #:define-key #:undefine-key #:global-set-key #:global-unset-key #:define-mode)
   (:export
    #:defserver #:session #:window #:columns #:rows #:pane
+   #-miser #:keepass-vault #-miser #:memory-vault
    #:defcommand #:run-command #:*client*
    #:define-key #:undefine-key #:global-set-key #:global-unset-key #:define-mode
    #:pane-mode #:scroll-mode #:switchboard-mode #:note-mode

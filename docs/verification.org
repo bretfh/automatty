@@ -1,5 +1,30 @@
 #+TITLE: Verifying Automatty
 
+** Pane access to secrets
+
+=make test-keepass= uses a disposable KeePassXC database. The test
+starts three live panes, checks a forged pane ID, rejects a pane trying
+to approve a request and exercises one-use access, rotation, revocation,
+deletion, restart and reload. On Linux it runs the two consumers under
+Bubblewrap. It scans captured output, logs, audit, inventory and saved
+state for the test values.
+
+=make desktop-parcels= exercises the same approval path with the
+in-memory provider. Studio clicks through Review in SDL, verifies
+the response from MiniStack and checks that a second read fails.
+See [[file:guide.org::*Try the private dispatch route][the guide]] to try it with your own agents.
+
+We also tried the KeePassXC provider on Linux with Codex CLI 0.177.1
+and Claude Code 2.1.346 in separate trusted Parcels panes. Claude
+Code requested a read in the reviewer pane. After a one-use approval
+from a control terminal, it fetched the dispatch list. A second read
+in the same pane failed. We approved the Codex request for 15 minutes
+in SDL, fetched the same list and revoked access. After rotation, the
+old token returned HTTP 401 and the new one returned HTTP 200. Neither
+value appeared in the inspected pane captures, server log, inventory,
+audit or saved session. The agent run used local test credentials.
+The separate Bubblewrap test used shells.
+
 ** Under load on the v0.1.9 branch
 
 We compared the v0.1.8 tag, the initial Review build and the tuned

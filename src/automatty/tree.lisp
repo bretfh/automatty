@@ -36,7 +36,7 @@
 
 (defun pane (command &rest options)
   (multiple-value-bind (options rest)
-      (options-and-children "pane" options '(:name :directory :env))
+      (options-and-children "pane" options '(:name :directory :env #-miser :secrets #-miser :isolate))
     (when rest (error "pane holds nothing, not ~S" rest))
     (unless (or (null command) (stringp command))
       (error "pane wants a command, a string, not ~S" command))
@@ -80,14 +80,38 @@
 
 (defun server-form (name options-and-sessions)
   (multiple-value-bind (options sessions)
-      (options-and-children "defserver" options-and-sessions '(:directory :env))
+      (options-and-children "defserver" options-and-sessions '(:directory :env #-miser :vault))
     (dolist (s sessions) (check-node "defserver" s '(:session)))
     (let ((names (mapcar #'second sessions)))
       (when (/= (length names) (length (remove-duplicates names :test #'string=)))
         (error "server ~S has two sessions with one name" name)))
+    #-miser (atty::declare-vault-roles (getf options :vault) sessions)
     (list* :server name :sessions sessions (check-place "defserver" options))))
 
 (defmacro defserver (name &body options-and-sessions)
   `(atty:declare-server
     (server-form ,(if (stringp name) name (string-downcase (symbol-name name)))
                  (list ,@options-and-sessions))))
+
+#-miser
+(defun memory-vault ()
+  "A new empty store. Its contents end with this configuration or server."
+  (make-instance 'atty::memory-vault :entries nil))
+
+#-miser
+(defun keepass-vault (&key database key-file entries)
+  "Map public aliases to exact entries in a dedicated key-file-only KDBX."
+  (unless (and (every (lambda (p) (and (stringp p) (plusp (length p)) (char= #\/ (char p 0))))
+                      (list database key-file))
+               (consp entries)
+               (every (lambda (pair)
+                        (and (listp pair) (= 2 (length pair))
+                             (atty::secret-name-p (first pair))
+                             (stringp (second pair)) (plusp (length (second pair)))
+                             (not (member (char (second pair) 0) '(#\- #\/)))
+                             (not (search "//" (second pair)))
+                             (not (find #\Newline (second pair))))) entries)
+               (= (length entries) (length (remove-duplicates entries :key #'first :test #'equal)))
+               (= (length entries) (length (remove-duplicates entries :key #'second :test #'equal))))
+    (error "A KeePass vault needs absolute database and key paths and unique (alias entry) pairs."))
+  (make-instance 'atty::keepass-vault :entries entries :database database :key-file key-file))

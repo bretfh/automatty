@@ -23,3 +23,8 @@ class Parcels(TestCase):
         with self.assertRaises(HTTPError) as error:
             urlopen(self.url + "/parcels/9999", timeout=5)
         self.assertEqual(error.exception.code, 404)
+
+    def test_private_dispatch(self):
+        with self.assertRaises(HTTPError) as error:
+            urlopen(self.url + "/dispatch", timeout=5)
+        self.assertEqual(error.exception.code, 401)

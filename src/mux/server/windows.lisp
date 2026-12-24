@@ -123,6 +123,7 @@ session that is over."
                                      (lambda ()
                                        (when (eq pane (second (watcher-held w)))
                                          (setf (watcher-held w) nil))))))
+                   #-miser (forget-pane-access (session-server session) pane)
                    (pane-close pane)
                    (record-agent-change (session-server session) session pane t)
                    (run-hook 'pane-ended session pane)

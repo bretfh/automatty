@@ -21,6 +21,9 @@ SESSION is non-nil in it."
 (defun handle-message (server watcher form)
   "Dispatch FORM from WATCHER to its handler. Answers nil for a type nothing
 here handles, or one that needs a session the watcher has not joined."
+  #-miser
+  (when (watcher-portal watcher)
+    (return-from handle-message (vault-message server watcher form)))
   (let ((entry (assoc (first form) *message-handlers*))
         (session (watcher-session watcher)))
     (when (and entry (or (not (second entry)) session))
@@ -264,11 +267,19 @@ here handles, or one that needs a session the watcher has not joined."
   ;; This is a one-shot request from the directory. Never fall back to
   ;; typing a number into an unknown program or a replacement daemon.
   (let ((pane (find-pane server name id)))
-    (if (and pane (equal generation (server-generation server))
-             (stringp question) (plusp (length question)) (integerp n)
-             (agent:agent-reader (pane-agent pane)))
-        (answer-pane server watcher name id n nil question)
-        (send-message watcher (list :answered name id n :stale)))))
+    (cond
+      ((not (and pane (equal generation (server-generation server))
+                 (stringp question) (plusp (length question)) (integerp n)))
+       (send-message watcher (list :answered name id n :stale)))
+      #-miser
+      ((vault-question-id question)
+       (send-message watcher
+                     (list :answered name id n
+                           (if (vault-control-client-p server watcher)
+                               (decide-vault-request server id question n) :stale))))
+      ((agent:agent-reader (pane-agent pane))
+       (answer-pane server watcher name id n nil question))
+      (t (send-message watcher (list :answered name id n :stale))))))
 
 (define-message-handler :agent-events (generation after)
   (when (and (or (null generation) (stringp generation)) (integerp after) (>= after 0))
@@ -374,7 +385,11 @@ looking at."
   (let ((wire (watcher-wire watcher)))
     (if (null (wire-receive wire))
         (drop-watcher server watcher)
-        (loop for form = (handler-case (wire-read-message wire)
+        (loop for form = (handler-case
+                             (if (watcher-portal watcher)
+                                 #-miser (wire-read-message wire #'parse-vault-message)
+                                 #+miser nil
+                                 (wire-read-message wire))
                            (error () (drop-watcher server watcher) nil))
               while form
               do (handler-case (handle-message server watcher form)
@@ -384,17 +399,30 @@ looking at."
                      (finish-output *error-output*)))
               while (wire-open wire)))))
 
-(defun accept-watcher (server)
+(defun accept-watcher (server &optional portal)
   "Somebody has opened the socket. Which session they want is something they
 have yet to say, so until they do they are the server's rather than any
 session's."
-  (let ((socket (handler-case (sb-bsd-sockets:socket-accept (server-socket server))
+  (let ((socket (handler-case (sb-bsd-sockets:socket-accept (or portal (server-socket server)))
                   (error () nil))))
     (when socket
       (let ((watcher (%make-watcher
-                      :socket socket
+                      :socket socket :portal portal
+                      #-miser :secret-peer #-miser (when portal (peer-session socket))
                       :wire (make-wire (sb-bsd-sockets:socket-file-descriptor
                                         socket)
                                        socket))))
         (sb-ext:atomic-push watcher (server-pending-watchers server))
         (watcher-start server watcher)))))
+
+#-miser
+(define-message-handler :secret-admin (op args)
+  ;; Only a trusted control client may approve requests.
+  (send-message watcher
+                (handler-case
+                    (progn
+                      (unless (vault-control-client-p server watcher)
+                        (error "Use an external control terminal."))
+                      (list :ok (vault-administration server op args)))
+                  (error () '(:denied))))
+  (vault-notify server))

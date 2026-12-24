@@ -59,62 +59,142 @@ A prompt acknowledges text accepted by the PTY or its write queue. Enter
 follows after a short delay. A concurrent submission during that delay is
 refused. Observe the subsequent turn before depending on completion.
 
-** Share a KeePass entry between panes
+** Let a pane ask for a secret
 
-Give a build and a deploy job the name of the same entry. Rotate its
-password once and the next run in either pane picks up the change.
-This feature is in the SBCL source build after v0.3.0. It requires
-[[https://keepassxc.org/docs/][KeePassXC]] with =keepassxc-cli= on PATH. On Guix you can use
-=guix shell keepassxc=.
+A build creates a token. The reviewer needs it once to check the
+deployment. Give them a shared name like =staging/dispatch=. The
+reviewer can ask from the shell it already has open. You’ll see who
+asked and which entry they want in Review.
 
-Create a dedicated database in KeePassXC. In each trusted pane set
-=ATTY_KEEPASS_DB= to its absolute path. Add the entry once.
+This needs the SBCL source build after v0.3.0. Try the
+[[file:guide.org::*Try the private dispatch route][Parcels exercise]] with an in-memory vault first.
 
-#+begin_src sh
-export ATTY_KEEPASS_DB="$HOME/vaults/staging.kdbx"
-atty secret add registry
+*** Give each pane a job
+
+Put the rules in =init.lisp=. The server opens KeePassXC on demand.
+The panes receive a socket address at startup. They can ask for values
+later, even after you detach and reattach.
+
+#+begin_src lisp
+(defserver staging
+  :vault (keepass-vault :database "/srv/build/staging.kdbx"
+                        :key-file "/srv/keys/staging.key"
+                        :entries '(("staging/dispatch" "dispatch")))
+  (session "api"
+    (window "release"
+      (columns
+        (pane nil :name "build" :secrets '((:write "staging/*")))
+        (pane nil :name "reviewer" :secrets '((:request "staging/dispatch")))
+        (pane nil :name "tests")))))
 #+end_src
 
-KeePassXC prompts for the database password and the entry value.
-Use =atty secret edit registry= to change the value later. In the
-other pane, run a command that reads its password from standard input.
+Use a separate key-file-only database and put =keepassxc-cli= on the
+server’s PATH. Restrict both files to the owner, outside the project.
+Each pair maps a name to a KeePass entry path relative to the root.
+Use unique entry titles within a group. The group must already exist.
+Keep one writer in charge of the database. The server serializes its
+own operations. Other programs editing the file are outside that lock.
+
+A rule matches an exact name or a prefix ending in =/*=. Each scoped
+pane needs a unique name. The server checks the connecting process
+against the running pane. Changing a title or setting =ATTY_PANE_ID=
+doesn’t change its permissions.
+
+| Rule | What the pane can do |
+|------+----------------------|
+| =:write= | Create or update a value |
+| =:remove= | Delete the entry |
+| =:read= | Read whenever needed |
+| =:request= | Ask the operator for permission to read |
+| No rule | No access through the broker |
+
+*** Store and retrieve
+
+In =build=, run =atty secret add staging/dispatch= for a hidden
+prompt. You can also pipe in one line, or give a command whose
+successful output becomes the value. Use =update= to replace it.
 
 #+begin_src sh
-export ATTY_KEEPASS_DB="$HOME/vaults/staging.kdbx"
-atty secret run registry -- docker login registry.example.org -u deploy --password-stdin
+atty secret add staging/dispatch -- openssl rand -hex 32
+openssl rand -hex 32 | atty secret update staging/dispatch
 #+end_src
 
-The local client looks up the Password field and starts the program
-only after a successful lookup. It passes one nonempty line of up to
-64 KiB through a pipe, followed by a newline. The program receives
-its arguments directly and its exit code becomes the command’s exit
-code. No server, clipboard or simulated keystrokes are involved in
-the handoff. Run it on the machine that needs the value. A server
-selector (=-L=) cannot forward a secret over SSH.
+In =reviewer=, run =atty secret list= to see names within scope.
+KeePass lists the aliases in the declaration, including entries still
+to be created. Run =atty secret request staging/dispatch=. It returns
+a ticket immediately. Pending requests also appear in
+=atty agent list --blocked= and =atty servers --waiting=. Open Review
+with =C-b N= or the desktop button. Allow one read, allow 15 minutes or deny. Then the reviewer can pipe
+=atty secret get staging/dispatch= to a program that reads a token
+from standard input. The first successful lookup spends a one-use
+grant. Every process in that pane shares the grant.
 
-*** Unattended use
+Values are one nonempty UTF-8 line up to 64 KiB. The client adds a
+newline on output. A direct terminal read requires =--reveal= and
+will appear in scrollback and potentially saved sessions. Redirection
+can also expose a value. Keep values out of agent prompts, shell
+traces and arguments. Any program allowed to read can retain a copy.
 
-For trusted automation, create a separate database protected by a key
-file alone. Set =ATTY_KEEPASS_DB= and =ATTY_KEEPASS_KEY_FILE= to the
-absolute paths of the database and key in each participating process.
-With this setting, =add= and =edit= also accept one line on standard
-input, so a generator can feed a new value straight into the database.
+*** Approve from a control terminal
+
+From outside that server’s panes, use the ticket printed by
+=atty -L staging secret requests= with =atty -L staging secret approve ID=
+or =atty -L staging secret deny ID=. To give or withdraw read access
+directly, use the declared name or a pane ID such as =:3=.
 
 #+begin_src sh
-openssl rand -hex 32 | atty secret add signing-token
+atty -L staging secret grant staging/dispatch reviewer 15m
+atty -L staging secret revoke staging/dispatch reviewer
+atty -L staging secret audit
 #+end_src
 
-Keep the key outside the checkout and separate from the database.
-Anyone who can read both files can open every entry. Give each trust
-group its own restricted credentials and OS account. A pane name
-provides no access control. An agent that can run arbitrary commands
-with the key can print the value. A consumer can log it or store its
-own copy, which Docker may do after login. Use trusted programs and
-serialize edits to a shared database. Keep secrets out of prompts,
-shell arguments, command tracing and init files.
+Choose =once= (the default), =15m= or =pane= for the life of the
+pane. Grants require a matching =:request= or =:read= rule.
+Revoking blocks subsequent reads, including standing reads. Rotation
+preserves a current grant. Running
+=atty secret remove staging/dispatch= clears pending requests and
+temporary grants for that name.
+For a remote server run the control command there, for example
+=ssh buildhost atty -L staging secret requests=. Retrieve the value
+in the consuming pane on that machine.
 
-Run =make test-keepass= to exercise two live panes against a disposable
-database and check their captured output and saved state.
+Audit keeps the last 128 decisions in memory. Reloading the declaration
+or restarting the server drops grants, revocations, requests and audit
+history. Standing rules apply again. Change =init.lisp= to make a
+revocation permanent. KeePass entries survive. With =(memory-vault)=
+the values also disappear on reload or restart.
+
+*** Choose the trust boundary
+
+Ordinary panes share your OS account. Code running as you can open
+your files or control the multiplexer through its regular socket.
+For an untrusted workload use a separate account or an isolated pane.
+On Linux with Bubblewrap installed, add =:isolate t= to a named pane
+under a server with a vault. It starts with a private home, a shell,
+=atty=, system tools and the restricted broker socket. The normal
+control socket, host home and network are unavailable by default.
+
+To mount a read-only checkout and selected executables, use
+=:isolate '(:project "/srv/demo" :programs ("/opt/tools/check"))=.
+The paths inside are =/work= and =/tools/check=. Check their contents
+and dependencies first. Never mount keys or a control socket. Adding
+=:network t= shares host networking. Isolation requires a working
+=bwrap= and namespace support. The launcher has no ordinary shell
+fallback when isolation is unavailable.
+
+*** Other stores
+
+Outside a managed workspace, set =ATTY_KEEPASS_DB= to an absolute
+database path for direct local =add=, =update=, =get= and =remove=.
+KeePassXC asks for the password interactively. Set
+=ATTY_KEEPASS_KEY_FILE= for a key-file-only database and piped input.
+These are owner operations with direct database access.
+
+To supply another provider, subclass =atty:secret-vault= and implement
+=atty:store-secret= (including the =:update= keyword),
+=atty:retrieve-secret=, =atty:remove-secret= and =atty:list-secrets=.
+Pass an instance to =:vault=. The server handles the pane policy,
+approval queue and audit for every provider.
 
 ** Scope across machines
 

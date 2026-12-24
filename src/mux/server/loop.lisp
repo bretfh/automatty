@@ -129,7 +129,7 @@ end of a first session's patience. -1 when nothing is."
         (at (+ (server-born server) +first-session-timeout+))))
     (if due (max 0 (ceiling (- due now) 1000000)) -1)))
 
-(declaim (ftype (function (server list integer (or null integer)) (values t fixnum fixnum))
+(declaim (ftype (function (server list integer (or null integer)) (values t fixnum fixnum t))
                 poll-descriptors))
 (defun poll-descriptors (server sessions interval most)
   "Wait until something needs the server: a client at the socket, a pane or a
@@ -137,6 +137,9 @@ client calling on it, or something due, or MOST milliseconds when that is
 sooner. Answers the poll set, where the socket is in it, and how many came back."
   (let ((w (tty:waiting-clear (server-waiting server))))
     (let* ((listening (tty:waiting-add w (server-fd server)))
+           (portal (and (server-vault-socket server)
+                        (tty:waiting-add w (sb-bsd-sockets:socket-file-descriptor
+                                            (server-vault-socket server)))))
            (woken (tty:waiting-add w (or (tty:wake-fd) -1)))
            (poked (tty:waiting-add w (if (server-wake server) (car (server-wake server)) -1))))
       (let* ((due (wake-in server sessions (monotonic-ns) (* interval 1000000)))
@@ -145,7 +148,7 @@ sooner. Answers the poll set, where the socket is in it, and how many came back.
           (tty:drain-wake))
         (when (and (server-wake server) (tty:readable-p (tty:waiting-back w poked)))
           (drain-wake-pipe (server-wake server)))
-        (values w listening (or ready 0))))))
+        (values w listening (or ready 0) portal)))))
 
 (defun close-ended-panes (server)
   (dolist (session (server-sessions server))
@@ -172,11 +175,13 @@ sooner. Answers the poll set, where the socket is in it, and how many came back.
   (setf (server-interval server) interval
         (server-thread server) sb-thread:*current-thread*)
   (let ((sessions (server-sessions server)))
-    (multiple-value-bind (w listening ready) (poll-descriptors server sessions interval most)
+    (multiple-value-bind (w listening ready portal) (poll-descriptors server sessions interval most)
       (when (plusp ready) (stir server))
       (run-due-tasks server (monotonic-ns))
       (when (tty:readable-p (tty:waiting-back w listening))
         (accept-watcher server))
+      (when (and portal (tty:readable-p (tty:waiting-back w portal)))
+        (accept-watcher server (server-vault-socket server)))
       (close-ended-panes server)
       (step-sessions server sessions)
       server)))
@@ -261,6 +266,7 @@ the state is saved on the way out."
             (server-notes server)))
     (unwind-protect
         (progn
+          #-miser (ensure-vault-socket server)
           (when persist
             (when fresh (move-state-aside (file-namestring path)))
             (take-handoff)

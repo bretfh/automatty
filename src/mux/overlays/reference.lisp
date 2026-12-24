@@ -6,11 +6,6 @@
      :description "A hidden job needs an answer. Review lists the oldest first. Use / to filter or r to read. In Desk, choose an answer and press Enter or click Send."
      :example "atty agent list --blocked --json"
      :related ("show-queue" "explain-pane" "server-attention"))
-    #-miser
-    (:kind :topic :name "secret" :title "Use a KeePass entry"
-     :description "Set ATTY_KEEPASS_DB to a dedicated database path. Use atty secret add NAME or edit NAME. Run a trusted program with one password line on standard input. The program can disclose it. Share the entry name with other panes."
-     :example "atty secret run staging -- docker login registry.example.org -u deploy --password-stdin"
-     :related ("workspace"))
     (:kind :topic :name "workspace" :title "Organize your work"
      :description "A session holds windows. Split a window to see two panes at once. Sidebar jumps directly to a session or window. Preview lets you look at a pane before opening it. All windows shows the layout of the whole server. Reopening a named workspace returns to the existing session."
      :example "atty workspace ops deploy"
@@ -30,7 +25,12 @@
     (:kind :topic :name "settings" :title "Customize Automatty"
      :description "Run atty setup to create your first init file. Edit init.lisp to change settings, then reload it on the server. Select a setting in this guide to compare its value with the default."
      :example "atty help init"
-     :related ("theme" "prefix" "desk" "reload-init"))))
+     :related ("theme" "prefix" "desk" "reload-init"))
+    #-miser
+    (:kind :topic :name "secret" :title "Share a secret between panes"
+     :description "In a pane, list or request NAME. Add or update NAME from hidden input, a pipe or -- PROGRAM. Pipe get NAME to a consumer. Remove NAME deletes it. From a control terminal use requests, approve ID, deny ID, grant NAME PANE [once|15m|pane], revoke NAME PANE or audit."
+     :example "atty secret get staging/token | docker login registry.example.org -u deploy --password-stdin"
+     :related ("workspace"))))
 
 (defun reference-entries (&key live)
   "Use the registry in this process. Include current setting values only for attached clients."

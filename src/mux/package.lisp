@@ -4,6 +4,12 @@
   (:use #:cl)
   (:local-nicknames (#:pty #:atty/pty) (#:tty #:atty/tty) (#:agent #:atty/agent))
   (:export
+   #-miser #:secret-vault
+   #-miser #:store-secret
+   #-miser #:retrieve-secret
+   #-miser #:remove-secret
+   #-miser #:list-secrets
+
    #:wire
    #:make-wire
    #:wire-fd
