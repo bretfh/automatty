@@ -166,7 +166,9 @@ expect consumer received
 send consumer 'if ! atty secret get stage/token >/dev/null; then echo spent; fi'
 expect consumer spent
 atty_admin secret grant stage/token consumer 15m
-send producer 'printf "rotated-%s" "ü!" | atty secret update stage/token && echo rotated'
+# macOS sh 3.2 can interpret a trailing ! in double quotes as history
+# syntax. Have printf produce the UTF-8 bytes and ! after shell parsing.
+send producer 'printf "rotated-\303\274\041" | atty secret update stage/token && echo rotated'
 expect producer rotated
 # A process can consume the real value. Printing it through a PTY must
 # leave only masks, even in an explicitly unredacted screen capture.
@@ -177,7 +179,7 @@ atty_admin agent snapshot producer --no-redact >capture.txt
 atty_admin agent list --blocked --json >incident.txt
 grep -Fq 'Masked secret stage/token' incident.txt
 grep -Fq 'Revoke pane read access' incident.txt
-send consumer 'v=$(atty secret get stage/token) && case "$v" in rotated-*) echo latest;; esac; unset v'
+send consumer 'v=$(atty secret get stage/token) && test "$v" = "$(printf "rotated-\303\274\041")" && echo latest; unset v'
 expect consumer latest
 atty_admin secret revoke stage/token consumer
 send consumer 'if ! atty secret get stage/token >/dev/null; then echo revoked; fi'
