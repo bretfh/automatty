@@ -54,9 +54,14 @@
                                                 (cons (subseq first-line from)
                                                       (mapcar (lambda (l) (string-trim +blank+ l))
                                                               (rest (member first-line body))))))))
-            (list :widget :prompt-input
-                  :text text
-                  :ghost (and (plusp (length text)) (ghost-row-p term y from)))))))))
+            (let ((ghost (and (plusp (length text)) (ghost-row-p term y from)))
+                  (cursor (term:term-cursor-y term)))
+              (list :widget :prompt-input :text text :ghost ghost
+                    :draft (and (plusp (length text)) (not ghost)
+                                (term:term-cursor-visible term)
+                                (not (term:term-synchronized-output term))
+                                (<= y cursor (1- bottom))
+                                (or (> cursor y) (> (term:term-cursor-x term) (1+ from))))))))))))
 
 (defun compact-prompt (lines hint)
   "A bare prompt followed by a reader-specific status footer. Only inspect
@@ -70,13 +75,15 @@ the bottom of the screen, where a quoted transcript cannot match by itself."
                        (or (= 1 (length line)) (member (char line 1) +blank+)))
               :return (list :widget :prompt-input :text (string-trim +blank+ (subseq line 1)))))))
 
-(defun compact-draft (term lines hint)
+(defun compact-draft (term lines hint count)
   "Recognize a live editor above its status line without retaining the draft."
   (let ((end (position-if-not #'blank-p lines :from-end t))
         (cursor (term:term-cursor-y term)))
     (when (and end (< cursor end) (term:term-cursor-visible term)
                (not (term:term-synchronized-output term))
-               (matches hint (nth end lines)))
+               (loop for start from end downto (max (1+ cursor) (1+ (- end count)))
+                     thereis (matches hint (if (= start end) (nth end lines)
+                                              (format nil "~{~A~^~%~}" (subseq lines start (1+ end)))))))
       (loop for y downfrom cursor to (max 0 (- end 12))
             for line = (nth y lines)
             when (and (uiop:string-prefix-p "› " line)

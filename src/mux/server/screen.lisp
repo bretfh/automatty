@@ -210,8 +210,10 @@ that changed. Answers the screen, or nil when it takes a compose."
 
 (defun desktop-agent-state (pane)
   ;; The desktop can identify an editor without declaring it ready for input.
-  (let* ((agent (pane-agent pane)) (state (agent:agent-state agent)))
-    (if (and (eq state :unknown) (eq :draft (getf (agent:agent-observation agent) :widget)))
+  (let* ((agent (pane-agent pane)) (state (agent:agent-state agent))
+         (seen (agent:agent-observation agent)))
+    (if (or (and (eq state :unknown) (eq :draft (getf seen :widget)))
+            (and (eq state :idle) (getf seen :draft)))
         :draft state)))
 
 (defun desktop-workspace (session watcher)

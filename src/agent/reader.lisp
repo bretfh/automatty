@@ -85,7 +85,7 @@
                     :means (one-of means (if (eq widget :draft) '(:unknown) +meanings+) "means")
                     :match (regex-of match "match")
                     :question (regex-of question "question")
-                    :lines (or lines 3)
+                    :lines (or lines (if (eq widget :draft) 1 3))
                     :choose (one-of (or choose :arrows) '(:arrows :digits) "choose")
                     :input (and input t)
                     :actions (loop :for (name spec) :on actions :by #'cddr
@@ -274,7 +274,7 @@ The index ties version evidence to the matched process in a pipeline."
     (ecase (entry-widget entry)
       (:prompt-input (or (prompt-input term lines)
                          (and match (compact-prompt lines match))))
-      (:draft (compact-draft term lines match))
+      (:draft (compact-draft term lines match (entry-lines entry)))
       (:spinner (spinner lines))
       (:footer (footer lines :match match :count (entry-lines entry)
                        :progress-term (and (eq :working (entry-means entry)) term)))

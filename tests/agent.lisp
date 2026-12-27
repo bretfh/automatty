@@ -109,7 +109,15 @@
 
 (test a-prompt-box-is-what-sits-between-the-last-two-rules
   (let ((term (screen-of '("top" "────" "❯ hello" "────" "foot"))))
-    (is (equal "hello" (getf (agent:prompt-input term (agent:screen-lines term)) :text))))
+    (flet ((prompt () (agent:prompt-input term (agent:screen-lines term))))
+      (is (equal "hello" (getf (prompt) :text)))
+      (is-false (getf (prompt) :draft))
+      (say term (csi "3;3H"))
+      (is-false (getf (prompt) :draft))
+      (say term (csi "3;8H"))
+      (is (getf (prompt) :draft))
+      (say term (csi "?25l"))
+      (is-false (getf (prompt) :draft))))
   (let ((term (screen-of '("top" "────" "just text" "────" "foot"))))
     (is (null (agent:prompt-input term (agent:screen-lines term))))))
 
@@ -494,6 +502,9 @@
       (is (eq :idle (seen "› Ask Codex to do anything" "" "  GPT high · /tmp" "  ← for agents · ? for shortcuts")))
       (is (eq :working (seen "• Working (1s • esc to interrupt)" "› " "? for shortcuts")))
       (is (eq :idle (seen "› Ask Codex to do anything" "  ← for agents · ? for shortcuts    ⚠ 1 warning · f2 to view")))
+      (is (eq :idle (seen "› Ask Codex to do anything" "" "  GPT-6.3-Astra high · /tmp ·"
+                          "  Write parcel GET smoke checklist" "  ← for agents    ⚠ 1 warning · f2 to view")))
+      (is-false (seen "› quoted prompt" "  ← for agents and more"))
       (is (eq :working
               (seen "• Starting MCP servers (2/4): docs, builds (0s • esc to interrupt)"
                     "› Ask Codex to do anything" "  ← for agents · ? for shortcuts")))
@@ -524,6 +535,32 @@
       (is (null (agent::offered reader seen))))
     (say term (csi "?25l"))
     (is-false (agent:observe reader term))))
+
+(test codex-folder-access-needs-a-person-at-the-pane
+  (let* ((reader (agent:reader-named "codex"))
+         (term (screen-of '("Folder access" "Trust this folder?"
+                            "› 1. Trust and continue" "  2. Back to Agent Command Center"
+                            "  enter continue · esc back · ^c quit")))
+         (seen (agent:observe reader term)))
+    (is (eq :blocked (getf seen :means)))
+    (is-false (agent:offered reader seen))
+    (is-false (agent:asks-of seen))))
+
+(test codex-draft-with-thread-title-and-warning
+  (let ((reader (agent:reader-named "codex")))
+    (dolist (tail '(("  GPT-6.3-Astra high · /tmp" "    ⚠ 1 warning · f2 to view")
+                    ("  gpt-6.3-astra high · /tmp · Write GET /" "  parcels/1042 checklist"
+                     "    ⚠ 1 warning · f2 to view")
+                    ("  GPT-6.3-Astra high · /tmp ·" "  Write parcel GET smoke checklist"
+                     "    ⚠ 1 warning · f2 to view")))
+      (let ((term (screen-of (list* "› Draft" "  second line" "" tail))))
+        (say term (csi "2;14H"))
+        (let ((seen (agent:observe reader term)))
+          (is (eq :draft (getf seen :widget)))
+          (is-false (getf seen :text))
+          (is-false (agent:offered reader seen)))
+        (say term (csi "7;1H") "transcript continues" (csi "2;14H"))
+        (is-false (agent:observe reader term))))))
 
 (test codex-can-finish-before-a-working-spinner-appears
   (let* ((agent (agent:make-agent :programs '("codex")))
