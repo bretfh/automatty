@@ -1,0 +1,46 @@
+#!/bin/sh
+# Only these two installed files participate in the test.
+set -eu
+bin=$(cd "$1" && pwd)
+home=$(mktemp -d "$PWD/dist/desktop/standalone-XXXXXXXX")
+export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_STATE_HOME="$home/state"
+export XDG_RUNTIME_DIR="$home" SHELL=/bin/sh SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy
+unset ATTY_SERVER ATTY_SOCKET ATTY_PANE ASDF_OUTPUT_TRANSLATIONS CL_SOURCE_REGISTRY LD_LIBRARY_PATH
+cd "$home"
+atty() { "$bin/atty" -L standalone "$@"; }
+check_executable() {
+    case $(uname -s) in
+        Linux) exe=$(readlink "/proc/$pid/exe") ;;
+        Darwin) exe=$(ps -p "$pid" -o comm=) ;;
+        *) return ;;
+    esac
+    if [ "${exe##*/}" != automatty-desktop ]; then
+        echo "Expected automatty-desktop, got $exe" >&2
+        exit 1
+    fi
+}
+attached() {
+    for i in $(seq 1 120); do
+        if atty clients 2>/dev/null | grep 'work .*attached'; then
+            check_executable
+            return
+        fi
+        kill -0 "$pid" || break
+        sleep .05
+    done
+    echo "automatty-desktop failed to attach" >&2
+    exit 1
+}
+test -x "$bin/automatty-desktop"
+atty gui --check
+atty desktop --check
+"$bin/atty" -L standalone gui work &
+pid=$!
+trap 'atty stop-server || :' EXIT
+attached
+atty restart-server
+attached
+atty stop-server
+trap - EXIT
+wait "$pid"
+echo "PASS exported client attached, resumed after restart and exited on shutdown"

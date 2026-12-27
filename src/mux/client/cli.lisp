@@ -324,14 +324,6 @@ Only the caller renders the results, in the original socket order."
           (mapc #'sb-thread:join-thread threads))))
     replies))
 
-(defun inventory-paths ()
-  (sort (remove-if-not
-         (lambda (path)
-           (ignore-errors
-             (sb-posix:s-issock (sb-posix:stat-mode (sb-posix:lstat (namestring path))))))
-         (directory (merge-pathnames "*" (socket-directory)) :resolve-symlinks nil))
-        #'string< :key #'file-namestring))
-
 (defun list-server-panes (args)
   "Query existing sockets only. A failed server must not look empty."
   (let* ((paths (inventory-paths))
@@ -439,9 +431,6 @@ Only the caller renders the results, in the original socket order."
         ((eq :unrecognized (first reason))
          (format nil "unrecognized ~A~@[ ~A~]" (getf (rest reason) :program)
                  (getf (rest reason) :version)))))
-
-(defun cwd ()
-  (ignore-errors (sb-posix:getcwd)))
 
 (defun attach-through-restarts (path &rest args)
   "ATTACH, and when the server says it is restarting, wait for it and attach

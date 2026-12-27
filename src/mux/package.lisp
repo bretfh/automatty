@@ -1,7 +1,7 @@
 ;;;; -*- Mode: Lisp; indent-tabs-mode: nil -*-
 
 (defpackage #:atty
-  (:use #:cl)
+  (:use #:cl #:atty/protocol)
   (:local-nicknames (#:pty #:atty/pty) (#:tty #:atty/tty) (#:agent #:atty/agent))
   (:export
    #-miser #:add-secret-detector #-miser #:secret-ranges

@@ -613,4 +613,4 @@
 
 (defun gui-from-app ()
   (take-login-environment)
-  (gui-or-create))
+  (desktop "0"))

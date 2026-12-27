@@ -2,7 +2,6 @@
 
 (defpackage #:atty/tty
   (:use #:cl)
-  (:local-nicknames (#:pty #:atty/pty))
   (:export
    #:make-waiting
    #:free-waiting

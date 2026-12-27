@@ -123,7 +123,7 @@
 (test what-a-peer-names-is-not-named-in-this-image
   (let ((form (with-wires (sender reader)
                 (let ((*read-eval* nil)
-                      (*package* (mux::message-package reader)))
+                      (*package* (atty/protocol::message-package reader)))
                   (read-from-string "(:keys a-name-nobody-here-uses nil t)")))))
     (is (eq :keys (first form)))
     (is (null (find-symbol "A-NAME-NOBODY-HERE-USES" '#:atty))
@@ -133,19 +133,19 @@
 
 (test the-package-a-peer-names-things-in-is-thrown-away-when-it-fills
   (with-wires (sender wire)
-    (let ((was (mux::message-package wire)))
-      (dotimes (i (1+ mux::+max-interned-names+))
+    (let ((was (atty/protocol::message-package wire)))
+      (dotimes (i (1+ atty/protocol::+max-interned-names+))
         (intern (format nil "MADE-UP-~D" i) was))
-      (is-true (mux::too-many-names-p was))
-      (setf (mux::wire-reads wire) 1023)
-      (is (not (eq was (mux::message-package wire)))
+      (is-true (atty/protocol::too-many-names-p was))
+      (setf (atty/protocol::wire-reads wire) 1023)
+      (is (not (eq was (atty/protocol::message-package wire)))
           "a package full of made-up names was kept"))))
 
 (test each-wire-reads-in-a-package-of-its-own
   (with-wires (one two)
-    (is (not (eq (mux::message-package one) (mux::message-package two)))
+    (is (not (eq (atty/protocol::message-package one) (atty/protocol::message-package two)))
         "two wires read what their peers name in one package")
-    (let ((had (mux::message-package one)))
+    (let ((had (atty/protocol::message-package one)))
       (mux:wire-close one)
       (is (null (package-name had)) "a closed wire's package was kept"))))
 
@@ -154,10 +154,10 @@
   ;; a full 64 KiB in one write. Use one 4 KiB read (four digits, LF,
   ;; two quotes and the payload). The growth test covers larger frames.
   (with-wires (sender reader)
-    (let* ((mux::+read-chunk-size+ 4096)
-           (said (make-string (- mux::+read-chunk-size+ 7) :initial-element #\a)))
+    (let* ((atty/protocol::+read-chunk-size+ 4096)
+           (said (make-string (- atty/protocol::+read-chunk-size+ 7) :initial-element #\a)))
       (mux:wire-send sender said)
-      (is (= mux::+read-chunk-size+ (mux::wire-pending sender)))
+      (is (= atty/protocol::+read-chunk-size+ (atty/protocol::wire-pending sender)))
       (is-true (mux:wire-flush sender))
       (mux:wire-close sender)
       (is-true (mux:wire-receive reader) "what came with the end was thrown away")
@@ -177,7 +177,7 @@
       (is (mux:wire-flush sender))
       (mux:wire-receive reader)
       (is (search "(:VISIT \"g1\")"
-                  (sb-ext:octets-to-string (mux::wire-in reader) :end (mux::wire-have reader))))
+                  (sb-ext:octets-to-string (atty/protocol::wire-in reader) :end (atty/protocol::wire-have reader))))
       (is (equal (list :visit value) (mux:wire-read-message reader))))))
 
 (test a-change-to-only-a-combining-mark-crosses-the-wire

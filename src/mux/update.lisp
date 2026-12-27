@@ -132,6 +132,30 @@ owner and what they run to update it."
         (format nil "atty ~A is out; atty update brings it here" tag)
         (format nil "atty ~A is out; ~A, then atty restart-server" tag how))))
 
+#-miser
+(defun install-programs (dir me)
+  "Stage both executables beside the installation. Commit the CLI last.
+Keep the previous client linked until the CLI rename succeeds."
+  (let* ((cli (merge-pathnames "atty" dir))
+         (client (merge-pathnames "automatty-desktop" dir))
+         (target (merge-pathnames "automatty-desktop" (uiop:pathname-directory-pathname me)))
+         (backup (merge-pathnames "previous-client" dir))
+         (have-client (probe-file target)))
+    (unless (probe-file cli) (error "The release has no atty executable."))
+    (sb-posix:chmod (namestring cli) #o755)
+    (cond
+      ((probe-file client)
+       (sb-posix:chmod (namestring client) #o755)
+       (when have-client (sb-posix:link (namestring target) (namestring backup)))
+       (sb-posix:rename (namestring client) (namestring target))
+       (handler-case (sb-posix:rename (namestring cli) (namestring me))
+         (error (e)
+           (sb-posix:rename (namestring target) (namestring client))
+           (when have-client (sb-posix:rename (namestring backup) (namestring target)))
+           (error e))))
+      (have-client (error "The release has no matching graphical client."))
+      (t (sb-posix:rename (namestring cli) (namestring me))))))
+
 (defun install-release (tag me)
   "Fetch the tarball for TAG, check it against SHA256SUMS, and put its atty
 where ME is, in one rename, so ME is at every moment a whole program. The
@@ -152,6 +176,8 @@ work happens beside ME, on the same filesystem, and is gone afterwards."
                                               :search t :output nil :error nil)))
              (unless (eql 0 (sb-ext:process-exit-code process))
                (error "could not unpack ~A" asset)))
+           #-miser (install-programs dir me)
+           #+miser
            (let ((new (merge-pathnames "atty" dir)))
              (unless (probe-file new) (error "~A holds no atty" asset))
              (sb-posix:chmod (namestring new) #o755)

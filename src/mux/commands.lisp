@@ -14,11 +14,15 @@
 
 (defcommand (browse-servers :group sessions) ()
   "browse servers and panes, then press q to return here"
-  (drop-watcher (here-server) *client* :servers))
+  (if (watcher-desktop *client*)
+      (send-message *client* '(:desktop-browse :servers))
+      (drop-watcher (here-server) *client* :servers)))
 
 (defcommand (server-attention :group agents) ()
   "review waiting panes across connected servers"
-  (drop-watcher (here-server) *client* :attention))
+  (if (watcher-desktop *client*)
+      (send-message *client* '(:desktop-browse :attention))
+      (drop-watcher (here-server) *client* :attention)))
 
 (defcommand (redraw :group asking) ()
   "draw the whole screen again"

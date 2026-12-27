@@ -1,24 +1,18 @@
-;;;; Only the optional atty/desktop system installs a graphical attachment.
 (in-package #:atty)
 
-(defvar *desktop-driver* nil)
-(defvar *desktop-check* nil)
-
 (defun desktop (name)
-  (unless *desktop-driver*
-    (error "Build with make desktop and run dist/desktop/atty desktop."))
-  (funcall *desktop-check*)
-  (when (string= name "--check")
-    (format t "SDL3, Cairo, Pango and built-in shaders ready.~%")
-    (return-from desktop))
-  ;; Codex launches commands under a synthetic non-interactive terminal.
-  ;; Its automatic NO_COLOR must not outlive the launcher in a new desktop
-  ;; server. Preserve the user's setting on ordinary launches.
-  (when (and (equal "1" (sb-ext:posix-getenv "CODEX_CI"))
-             (equal "dumb" (sb-ext:posix-getenv "TERM"))
-             (equal "1" (sb-ext:posix-getenv "NO_COLOR")))
-    (sb-posix:unsetenv "NO_COLOR"))
-  (let* ((path (if *fresh-start* (start-fresh-server) (ensure-server)))
-         (why (funcall *desktop-driver* path name)))
-    (when (and (eq why :restarting) (server-back-p path)) (exec-successor))
-    (report-exit-reason name why)))
+  "Use the Studio export beside this executable. Check it before starting a server."
+  (let* ((me (or (executable-path) (error "Run the installed atty executable.")))
+         (client (namestring (merge-pathnames "automatty-desktop" me))))
+    (unless (executable-p client)
+      (error "No graphical client at ~A. Install the desktop pair or run make desktop." client))
+    (when (string= name "--check")
+      (sb-posix:setenv "SDL_VIDEO_DRIVER" "offscreen" 1)
+      (sb-posix:setenv "SDL_AUDIO_DRIVER" "dummy" 1)
+      (pty:become client '("--self-test")))
+    (when (and (equal "1" (sb-ext:posix-getenv "CODEX_CI"))
+               (equal "dumb" (sb-ext:posix-getenv "TERM"))
+               (equal "1" (sb-ext:posix-getenv "NO_COLOR")))
+      (sb-posix:unsetenv "NO_COLOR"))
+    (let ((path (if *fresh-start* (start-fresh-server) (ensure-server))))
+      (pty:become client (list "--attach" path name)))))

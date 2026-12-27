@@ -67,8 +67,11 @@
 (defpackage #:atty/miser-files (:nicknames #:uiop) (:use #:cl)
   (:import-from #:miser-sys #:getenv)
   (:export #:getenv #:ensure-directory-pathname #:pathname-directory-pathname
-           #:read-file-string #:split-string #:delete-directory-tree #:run-program))
+           #:read-file-string #:split-string #:string-prefix-p #:delete-directory-tree #:run-program))
 (in-package #:atty/miser-files)
+(defun string-prefix-p (prefix text)
+  (and (<= (length prefix) (length text))
+       (string= prefix text :end2 (length prefix))))
 (defun ensure-directory-pathname (path)
   (let ((s (namestring path)))
     (pathname (if (or (zerop (length s)) (char= #\/ (char s (1- (length s)))))

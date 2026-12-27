@@ -49,6 +49,13 @@ here handles, or one that needs a session the watcher has not joined."
         (:commands (commands))
         (:review (open-review watcher))
         (:find (find-in-pane))
+        (:close-pane
+         (let ((pane (watcher-focus watcher)))
+           (confirm watcher (format nil "Close ~A and stop its program?" (pane-display-name pane))
+                    :yes (lambda (w)
+                           (declare (ignore w))
+                           (when (member pane (session-panes session))
+                             (session-close-pane session pane))))))
         (:window (watcher-add-window watcher (default-shell)))
         (:split (watcher-split watcher :across (default-shell)))))))
 
@@ -317,7 +324,10 @@ here handles, or one that needs a session the watcher has not joined."
   (let ((does (gethash name *commands*))
         (out (make-string-output-stream))
         (status t)
-        (terminal (and (not (gethash name *unlisted*)) (caller-terminal server here))))
+        ;; A desktop is already attached. Only a separate CLI invocation
+        ;; needs us to infer which view the caller intended.
+        (terminal (and (not (watcher-desktop watcher))
+                       (not (gethash name *unlisted*)) (caller-terminal server here))))
     (unless (or terminal (watcher-session watcher))
       (multiple-value-bind (pane there) (and here (pane-by-address server here))
         (let ((session (or there (first (server-sessions server)))))
@@ -332,7 +342,7 @@ here handles, or one that needs a session the watcher has not joined."
                  (let ((*standard-output* out)
                        (*caller* here)
                        (*caller-directory* directory)
-                       (*command-line* t))
+                       (*command-line* (not (watcher-desktop watcher))))
                    (handler-case (apply does arguments)
                      (refused (e)
                        (setf status (refused-code e))

@@ -45,7 +45,7 @@ tar xzf "$asset"
 ./atty version
 #+end_src
 
-Each tarball contains one executable with the SBCL runtime embedded. Put
+Each v0.3.0 tarball contains one executable with the SBCL runtime embedded. Put
 =atty= on PATH. On Apple silicon =atty gui= opens its own window. The app
 zip contains =Atty.app= with the same executable in =Contents/MacOS/atty=.
 On Guix, use the source build below when a generic Linux binary cannot
@@ -53,10 +53,13 @@ find its dynamic loader.
 
 *** Open the graphical client
 
-The same executable runs in a terminal or opens an SDL window.
+In v0.3.0 the same executable runs in a terminal or opens an SDL window.
+On this branch the window is a separate program. Keep =atty= and
+=automatty-desktop= in the same directory. The terminal works on its own.
 On macOS run =brew install sdl3 cairo pango=. On Linux install SDL 3.2
 or newer, Cairo, Pango and a Vulkan driver. Check the installation with
-=atty desktop --check=, then run =atty desktop work=. See the
+=atty gui --check=, then run =atty gui work=. The =atty desktop= alias
+opens the same client. The macOS app launches it in session =0=. See the
 [[file:../desktop/README.org][desktop guide]] for controls and server compatibility.
 
 *** Build from source
@@ -72,15 +75,22 @@ make FOREIGN=1 deps
 make FOREIGN=1 install PREFIX="$HOME/.local"
 #+end_src
 
-These commands build the terminal client. For both clients, install
-glslang and, on macOS, SPIRV-Cross. After fetching dependencies above,
-build with the [[https://github.com/bretfh/lge/tree/4e8e452273ef8279956f7899549116a5c9f3648e][LGE runtime]] pinned by the release workflow.
+These commands build the terminal client. For both clients, use an LGE
+checkout with =lge build= alongside this repository. Set =LGE_ROOT= if
+you keep it elsewhere. A build outside Guix also needs glslang and, on
+macOS, SPIRV-Cross. Run the following from Automatty, omitting =FOREIGN=1=
+on Guix.
 
 #+begin_src sh
-git clone --branch automatty-v0.3.0 --single-branch https://github.com/bretfh/lge.git dist/lge
-make FOREIGN=1 desktop LGE_ROOT=dist/lge
-./atty desktop --check
+make FOREIGN=1 install-desktop PREFIX="$HOME/.local"
+"$HOME/.local/bin/atty" gui --check
+"$HOME/.local/bin/atty" gui work
 #+end_src
+
+The desktop archive and =install-desktop= carry the same pair.
+=atty update= verifies the archive and installs its matching graphical
+client alongside the command. The updater in v0.3.0 only installs =atty=.
+When moving from that version, unpack both files together.
 
 *** Experimental Miser multiplexer on Linux x86-64
 

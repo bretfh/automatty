@@ -219,6 +219,10 @@ that changed. Answers the screen, or nil when it takes a compose."
   (let ((sessions (server-sessions (session-server session))))
     (list :server (server-name) :session (session-name session)
           :waiting (blocked-count (session-server session))
+          :programs (remove-duplicates
+                     (loop for reader in agent:*readers*
+                           for name = (first (agent::reader-programs reader))
+                           when name collect name) :test #'equal)
           :layout 2 :palette +gui-palette+ :review (desktop-review watcher)
           :panel (desktop-panel watcher) :context (desktop-request-context watcher)
           :zoomed (and (watcher-zoomed watcher) t)
@@ -236,6 +240,7 @@ that changed. Answers the screen, or nil when it takes a compose."
                                      :directory (let ((path (or (pane-here p) (pane-directory p))))
                                                   (and path (abbreviate-directory path)))
                                      :state (and (pane-known-p p) (desktop-agent-state p))
+                                     :private #-miser (equal (pane-privacy p) +private-pane+) #+miser nil
                                      :focus (eq p (watcher-focus watcher))))
           :agents (loop for s in sessions append
                         (loop for p in (session-panes s) when (pane-known-p p)

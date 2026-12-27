@@ -31,6 +31,7 @@ class Atty < Formula
 
   def install
     bin.install "atty"
+    bin.install "automatty-desktop" if File.exist?("automatty-desktop")
   end
 
   test do

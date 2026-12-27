@@ -12,7 +12,7 @@ SSH. Your shells, builds and agents keep running when you disconnect.
 
 ** One workspace, two ways in
 
-Run =atty desktop work= for a window with tabs, a live list of agents
+Run =atty gui work= for a window with tabs, a live list of agents
 and a place to review requests beside the pane that raised them.
 Close the window and run =atty attach work= in your terminal.
 The same processes are still there, right down to the half-written
@@ -23,6 +23,10 @@ command at your prompt.
 Start with a single shell, split it as you go or give each project its
 own [[file:examples/parcels/atty/init.lisp][layout and startup commands]]. Both clients use the same server,
 so you can switch between them whenever it suits you.
+
+Building from this branch? =make desktop= puts =atty= and the standalone
+[[file:desktop/README.org][Studio client]] together in =dist/desktop/=. Run =dist/desktop/atty gui work=
+to start or join a session. The v0.3.0 release calls this command =atty desktop work=.
 
 ** Give your agent the same terminal you’re looking at
 
@@ -93,7 +97,7 @@ Run whichever tools you like. Press =Ctrl-b= then =d= to detach.
 Run =atty workspace agents= again to rejoin the same session.
 
 To open that workspace in the [[file:desktop/README.org][graphical client]], run
-=atty desktop agents=. On macOS, install its libraries once with
+=atty gui agents=. On macOS, install its libraries once with
 =brew install sdl3 cairo pango=. On Linux, you’ll need SDL3, Cairo,
 Pango and a Vulkan driver. The terminal client needs none of these.
 

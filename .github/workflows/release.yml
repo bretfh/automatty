@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: bretfh/lge
-          ref: 4e8e452273ef8279956f7899549116a5c9f3648e
+          ref: ${{ vars.LGE_REVISION || 'main' }}
           path: dist/lge
           persist-credentials: false
       # Homebrew builds its dependencies from source on Intel Macs.
@@ -55,14 +55,23 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y glslang-tools
       - run: make FOREIGN=1 sbcl && make -s sbcl-bin >> "$GITHUB_PATH"
+      - name: Check Studio export support
+        run: |
+          test -x dist/lge/lge
+          git -C dist/lge rev-parse HEAD
+          if ! command -v glslang >/dev/null; then
+            mkdir -p dist/shaders
+            ln -s "$(command -v glslangValidator)" dist/shaders/glslang
+            echo "$PWD/dist/shaders" >> "$GITHUB_PATH"
+          fi
       - run: make FOREIGN=1 deps release LGE_ROOT=dist/lge RELEASE_DIR=dist/packages
-      - name: Load SDL3, paint text and check the embedded Metal shaders
+      - name: Launch the exported client offscreen
         if: runner.os == 'macOS'
         run: |
           if [[ "$RUNNER_ARCH" == X64 ]]; then
             export DYLD_FALLBACK_LIBRARY_PATH="${{ steps.intel.outputs.environment-path }}/lib:/usr/local/lib:/usr/lib"
           fi
-          ./atty desktop --check
+          dist/desktop/atty gui --check
       - name: Verify the embedded tag and recorded readers
         env:
           REBUILD_TAG: ${{ inputs.tag }}
@@ -70,8 +79,8 @@ jobs:
           version=$(git describe --tags --always --dirty)
           if [[ -n "$REBUILD_TAG" ]]; then test "$version" = "$REBUILD_TAG"; fi
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then test "$version" = "$GITHUB_REF_NAME"; fi
-          ./atty version | grep -F "atty $version ("
-          ./atty readers verify
+          dist/desktop/atty version | grep -F "atty $version ("
+          dist/desktop/atty readers verify
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
@@ -103,6 +112,7 @@ jobs:
           merge-multiple: true
       - run: |
           cd dist && tar xzf atty-*-linux-${{ matrix.arch }}.tar.gz
+          test -x automatty-desktop
           docker run --rm -v "$PWD:/x" centos:7 /x/atty version
 
       - name: Check upgrade and rollback against published v0.1.8

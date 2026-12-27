@@ -129,27 +129,30 @@ $(ATTY_OUT): build.lisp atty.asd libatty.asd automatty.asd $(wildcard src/*/*.li
 # the binary as a release carries it: one tarball named for the version and
 # the platform, and the sum to check it by. A tag workflow uploads these.
 RELEASE_DIR ?= dist/release/$(VERSION)/$(OS)-$(ARCH)
+DESKTOP_DIR := $(CURDIR)/dist/desktop
 ARCHIVE := atty-$(VERSION)-$(OS)-$(ARCH).tar.gz
 APP_ZIP := atty-$(VERSION)-darwin-arm64-app.zip
 
 .PHONY: archive test-upgrade
 release: $(PINNED_SBCL)
-	$(MAKE) desktop FOREIGN=1 ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)"
-	$(MAKE) archive ATTY_OUT=atty SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
+	$(MAKE) archive FOREIGN=1 SBCL_BIN="$(PINNED_SBCL)" FASL_DIR="$(CURDIR)/sbcl/fasl/"
 
-archive: $(ATTY_OUT)
-	test "$(notdir $(ATTY_OUT))" = atty
+archive: desktop
 	mkdir -p "$(RELEASE_DIR)"
-	tar czf "$(RELEASE_DIR)/$(ARCHIVE)" -C "$(dir $(ATTY_OUT))" atty
+	tar czf "$(RELEASE_DIR)/$(ARCHIVE)" -C "$(DESKTOP_DIR)" atty automatty-desktop
 	cd "$(RELEASE_DIR)" && $(SHA256) $(ARCHIVE) > SHA256SUMS
 	@echo "$(RELEASE_DIR)/$(ARCHIVE)"
-	$(if $(filter darwin-arm64,$(OS)-$(ARCH)),$(MAKE) app)
+	$(if $(filter darwin-arm64,$(OS)-$(ARCH)),$(MAKE) bundle-desktop)
 
-app: $(ATTY_OUT)
+.PHONY: bundle-desktop
+app: desktop
+	$(MAKE) bundle-desktop
+
+bundle-desktop:
 	mkdir -p "$(RELEASE_DIR)"
 	stage=$$(mktemp -d "$(RELEASE_DIR)/bundle.XXXXXXXX") && \
 	  mkdir -p "$$stage/Atty.app/Contents/MacOS" && \
-	  cp "$(ATTY_OUT)" "$$stage/Atty.app/Contents/MacOS/atty" && \
+	  cp "$(DESKTOP_DIR)/atty" "$(DESKTOP_DIR)/automatty-desktop" "$$stage/Atty.app/Contents/MacOS/" && \
 	  sed 's/VERSION/$(patsubst v%,%,$(VERSION))/' macos/Info.plist > "$$stage/Atty.app/Contents/Info.plist" && \
 	  ditto -c -k --norsrc --noextattr --keepParent "$$stage/Atty.app" "$(RELEASE_DIR)/$(APP_ZIP)"
 	cd "$(RELEASE_DIR)" && $(SHA256) $(APP_ZIP) >> SHA256SUMS
@@ -312,31 +315,35 @@ test-amazon-linux:
 	  "$(AMAZON_LINUX_IMAGE)" /bin/sh /recovery.sh /atty
 
 LGE_ROOT ?= ../lisp-game-engine-v2
-DESKTOP_STACK = $(or $(ATTY_STACK),--control-stack-size 16)
-.PHONY: desktop desktop-check desktop-replay desktop-studio desktop-parcels desktop-codex desktop-package
+.PHONY: desktop desktop-check desktop-replay desktop-studio desktop-run desktop-test desktop-parcels desktop-codex desktop-package install-desktop
 desktop:
-ifeq ($(FOREIGN),)
-	ATTY_STACK="$(DESKTOP_STACK)" ATTY_VERSION="$(VERSION)" LGE_ROOT="$(LGE_ROOT)" sh desktop/build
-else
-	ATTY_DESKTOP_DEPS=1 $(SBCL_BIN) --no-userinit --non-interactive --load deps.lisp
-	ATTY_STACK="$(DESKTOP_STACK)" ATTY_VERSION="$(VERSION)" ATTY_OUT="$(abspath $(ATTY_OUT))" SBCL_BIN="$(SBCL_BIN)" LGE_ROOT="$(LGE_ROOT)" sh desktop/foreign
+	mkdir -p "$(DESKTOP_DIR)"
+	$(MAKE) ATTY_OUT="$(DESKTOP_DIR)/atty" "$(DESKTOP_DIR)/atty"
+ifneq ($(FOREIGN),)
+	ATTY_DESKTOP_DEPS="$(LGE_ROOT)/ocicl.csv" $(SBCL_BIN) --no-userinit --non-interactive --load deps.lisp
 endif
+	LGE_LOCAL="$(if $(FOREIGN),1,)" LGE_ROOT="$(LGE_ROOT)" sh desktop/build build
+
+desktop-studio desktop-run desktop-test:
+	LGE_LOCAL="$(if $(FOREIGN),1,)" LGE_ROOT="$(LGE_ROOT)" sh desktop/build $(@:desktop-%=%)
+
+install-desktop: desktop
+	install -d "$(DESTDIR)$(PREFIX)/bin"
+	install -m 755 "$(DESKTOP_DIR)/atty" "$(DESKTOP_DIR)/automatty-desktop" "$(DESTDIR)$(PREFIX)/bin/"
 
 desktop-package: desktop
 	ATTY_VERSION="$(VERSION)" guix build --no-grafts -f desktop/package.scm
 
-desktop-codex: export ATTY_CHECK_CODEX=1
-desktop-codex: desktop-check
+desktop-codex: desktop
+	LGE_ROOT="$(LGE_ROOT)" sh desktop/build codex
 
 desktop-check: desktop
-	LGE_ROOT="$(abspath $(LGE_ROOT))" guix shell --no-grafts sway wtype wlrctl grim wl-clipboard ripgrep -- python3 -B desktop/check.py dist/desktop/atty
+	sh desktop/standalone "$(DESKTOP_DIR)"
+	LGE_ROOT="$(LGE_ROOT)" sh desktop/build check
 
-desktop-parcels: export ATTY_CHECK_PARCELS=1
-desktop-parcels: desktop-studio
+desktop-parcels: desktop
+	LGE_ROOT="$(LGE_ROOT)" sh desktop/build parcels
 
-desktop-studio: desktop
-	LGE_ROOT="$(LGE_ROOT)" sh desktop/build studio
-
+desktop-replay: export ATTY_REPLAY=$(CURDIR)/dist/desktop/studio-steps.json
 desktop-replay: desktop-check
-	cd "$(LGE_ROOT)" && ATTY_REPLAY="$(CURDIR)/dist/desktop/captures/steps.json" \
-	  python3 native/test-run sh -ec 'native/studio/session "$$LGE_TEST_DIR/project.json" Sample' <"$(CURDIR)/desktop/replay.lisp"
+	LGE_ROOT="$(LGE_ROOT)" sh desktop/build replay

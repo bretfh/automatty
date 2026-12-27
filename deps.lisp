@@ -76,5 +76,5 @@ answers, and what one manifest says of its layer, is one string each."
           (sb-ext:delete-directory there :recursive t))))))
 
 (if (sb-ext:posix-getenv "ATTY_DESKTOP_DEPS")
-    (deps :csv "desktop/ocicl.csv" :into "dist/desktop/deps/")
+    (deps :csv (sb-ext:posix-getenv "ATTY_DESKTOP_DEPS") :into "dist/desktop/libraries/")
     (deps))

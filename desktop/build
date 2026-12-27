@@ -1,15 +1,48 @@
 #!/bin/sh
+# LGE owns the project, compiler and executable. Keep the exported program
+# beside its matching CLI so the pair also works outside this checkout.
 set -eu
-root=$(realpath "${LGE_ROOT:-../lisp-game-engine-v2}")
-mkdir -p dist/desktop
-exec guix shell --no-grafts -m "$root/manifest.scm" -m manifest.scm sdl3 pango cairo glslang spirv-cross vulkan-loader font-dejavu -- sh -ec '
-    export CL_SOURCE_REGISTRY="$PWD/:$1/:$GUIX_ENVIRONMENT/share/common-lisp//"
+root=$(cd "${LGE_ROOT:-../lisp-game-engine-v2}" && pwd)
+project=$PWD/automatty-desktop
+out=$PWD/dist/desktop
+export CL_SOURCE_REGISTRY="$PWD/:$project/"
+mkdir -p "$out"
+if [ "${LGE_LOCAL:-}" = 1 ]; then
+    export CL_SOURCE_REGISTRY="$CL_SOURCE_REGISTRY:$out/libraries//"
+fi
+case ${1:-build} in
+    studio|run|test) exec "$root/lge" "$1" "$project" ;;
+    build)
+        dir=$(mktemp -d "$out/export-XXXXXXXX")
+        "$root/lge" build "$project" "$dir"
+        mv -f "$dir/automatty-desktop" "$out/automatty-desktop"
+        exit ;;
+    replay) export SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy; exec "$root/lge" lisp --script desktop/replay.lisp ;;
+    check|codex|parcels) ;;
+    *) echo "Unknown desktop task $1" >&2; exit 2 ;;
+esac
+
+# Start Guix before isolating HOME so the test never uses a personal profile.
+exec guix shell --no-grafts -m "$root/manifest.scm" -m manifest.scm -- sh -ec '
+    export CL_SOURCE_REGISTRY="$PWD/:$PWD/automatty-desktop/:$1/:$GUIX_ENVIRONMENT/share/common-lisp//"
     export ASDF_OUTPUT_TRANSLATIONS="/:$PWD/dist/desktop/fasl/"
     export ATTY_OUT="$PWD/dist/desktop/atty"
-    if [ "$2" = studio ]; then
-        export LD_LIBRARY_PATH="$GUIX_ENVIRONMENT/lib" LGE_ROOT="$1"
-        exec python3 -B desktop/studio.py
+    export LD_LIBRARY_PATH="$GUIX_ENVIRONMENT/lib" SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy
+    HOME=$(mktemp -d "$PWD/dist/desktop/check-XXXXXXXX")
+    export HOME
+    export XDG_RUNTIME_DIR="$HOME" XDG_STATE_HOME="$HOME/state" XDG_CONFIG_HOME="$HOME/work"
+    export CODEX_HOME="$HOME/codex" SHELL=/bin/sh PATH="$PWD/dist/desktop:$PATH"
+    unset ATTY_SOCKET ATTY_PANE ATTY_SERVER PARCELS_VAULT_HOME MAKELEVEL MAKEFLAGS MFLAGS OPENAI_API_KEY CODEX_API_KEY
+    mkdir "$HOME/work"
+    case "$2" in
+        parcels)
+            export ATTY_SERVER=parcels
+            cp -R examples/parcels/atty examples/parcels/*.py examples/parcels/Makefile "$HOME/work/"
+            ;;
+    esac
+    if [ "$2" = codex ] || { [ "$2" = parcels ] && [ -n "${ATTY_PARCELS_CODEX:-}" ]; }; then
+        mkdir "$CODEX_HOME"
+        printf "[projects.\"%s\"]\ntrust_level = \"trusted\"\n" "$HOME/work" > "$CODEX_HOME/config.toml"
     fi
-    exec sbcl --dynamic-space-size 8GB $ATTY_STACK --noinform --no-userinit \
-      --no-sysinit --non-interactive --load desktop/image.lisp
-' desktop "$root" "${1:-build}"
+    exec sbcl --noinform --no-userinit --no-sysinit --script desktop/verify.lisp "$2"
+' desktop "$root" "$1"

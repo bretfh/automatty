@@ -2,13 +2,6 @@
 
 (in-package #:atty)
 
-(defun config-dir ()
-  "Where somebody's own files are: $XDG_CONFIG_HOME/atty/, or ~/.config/atty/."
-  (let ((config (sb-ext:posix-getenv "XDG_CONFIG_HOME")))
-    (merge-pathnames "atty/"
-                     (if (and config (plusp (length config)))
-                         (concatenate 'string (string-right-trim "/" config) "/")
-                         (merge-pathnames ".config/" (user-homedir-pathname))))))
 
 (defun user-init-file ()
   (merge-pathnames "init.lisp" (config-dir)))

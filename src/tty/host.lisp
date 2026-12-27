@@ -145,7 +145,7 @@ stop or a resize, so a wait with nothing else to wake it still ends."
   (or *wake*
       (multiple-value-bind (in out) (sb-posix:pipe)
         (dolist (fd (list in out))
-          (pty:nonblocking (pty:close-on-exec fd)))
+          (atty/pty:nonblocking (atty/pty:close-on-exec fd)))
         (setf *wake* (cons in out)))))
 
 (defun hear-the-end (&optional interrupt-too)
@@ -178,11 +178,11 @@ mode with no cursor is the worst thing this program can do to somebody."
             (,w ,to)
             (,was (when ,raw (host-raw ,f))))
        (unwind-protect
-            (progn (pty:pty-write-string ,w +took-over+)
+            (progn (atty/pty:pty-write-string ,w +took-over+)
                    (hear-resizes)
                    (hear-the-end)
                    ,@body)
          (stop-hearing-the-end)
          (stop-hearing-resizes)
-         (ignore-errors (pty:pty-write-string ,w +gave-back+))
+         (ignore-errors (atty/pty:pty-write-string ,w +gave-back+))
          (host-put-back ,f ,was)))))

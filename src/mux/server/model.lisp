@@ -16,9 +16,6 @@ more than the terminal it is sitting inside costs in the first place.")
 
 (defvar *watcher-count* 0)
 
-(declaim (ftype (function () integer) now-ms))
-(defun now-ms () (floor (monotonic-ns) 1000000))
-
 (defun actor-of (watcher &optional caller-pane)
   "Who is doing what WATCHER asked: the pane CALLER names when an agent verb was
 run inside one, the client when it is somebody attached, and otherwise the
@@ -552,12 +549,6 @@ a client that may still be on its way."
                 :when (and (server-here-p server) (run)) :return nil))
         (when broke (error broke))
         (values-list said))))
-
-(defun monotonic-ns ()
-  ;; the internal real time is monotonic on every platform sbcl runs on, and
-  ;; sb-unix names its clocks differently on each: this asks nothing of them
-  (* (get-internal-real-time)
-     #.(floor 1000000000 internal-time-units-per-second)))
 
 (defun listen-on (path)
   "Take PATH as the name to answer on, and let nobody but its owner open it.

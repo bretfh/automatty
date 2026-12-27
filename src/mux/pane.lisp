@@ -785,6 +785,3 @@ entry that grows."
     (if (> (length one-line) most)
         (concatenate 'string (subseq one-line 0 (1- most)) "…")
         one-line)))
-
-(defun default-shell ()
-  (or (sb-ext:posix-getenv "SHELL") "/bin/sh"))

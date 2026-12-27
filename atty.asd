@@ -7,16 +7,27 @@
                              (:file "pty" :if-feature :sbcl)
                              (:file "elsewhere" :if-feature (:not :sbcl))))
 
-(asdf:defsystem #:atty/tty
-                :description "Controlling the host terminal"
-                :depends-on (#:libatty #:atty/pty (:require #:sb-posix))
+(asdf:defsystem #:atty/screen
+                :description "Terminal cells, row differences and descriptor polling"
+                :depends-on (#:libatty)
                 :serial t
                 :pathname "src/tty/"
-                :components ((:file "package")
-                             (:file "poll")
-                             (:file "host")
+                :components ((:file "package") (:file "poll") (:file "screen")))
+
+(asdf:defsystem #:atty/protocol
+                :description "The connection shared by Automatty clients and server"
+                :depends-on (#:atty/screen (:require #:sb-posix) (:require #:sb-bsd-sockets))
+                :serial t
+                :pathname "src/mux/"
+                :components ((:file "protocol") (:file "wire") (:file "endpoints")))
+
+(asdf:defsystem #:atty/tty
+                :description "Controlling the host terminal"
+                :depends-on (#:atty/screen #:atty/pty (:require #:sb-posix))
+                :serial t
+                :pathname "src/tty/"
+                :components ((:file "host")
                              (:file "keys")
-                             (:file "screen")
                              (:file "encode")))
 
 (asdf:defsystem #:atty/mode
@@ -70,7 +81,7 @@
                 :author "Bret Horne"
                 :license "GPL-3.0-or-later"
                 :version "0.3.0"
-                :depends-on (#:libatty #:atty/pty #:atty/tty #:atty/mode #:atty/ui #:atty/cells
+                :depends-on (#:libatty #:atty/protocol #:atty/pty #:atty/tty #:atty/mode #:atty/ui #:atty/cells
                                   #:atty/agent
                                   (:feature (:and :darwin :arm64) #:atty/objc)
                                   (:require #:sb-posix)
@@ -82,7 +93,6 @@
                              (:file "command")
                              (:file "settings")
                              (:file "format")
-                             (:file "wire")
                              (:file "socket")
                              (:file "vault" :if-feature (:not :miser))
                              (:file "update")
@@ -200,11 +210,3 @@
                              (:file "release"))
                 :perform (asdf:test-op (o c)
                                        (uiop:symbol-call :atty/test :run-them)))
-
-(asdf:defsystem #:atty/desktop
-                :description "Graphical attachment using the LGE SDL application runtime"
-                :depends-on (#:automatty #:lge2/application)
-                :serial t
-                :pathname "desktop/"
-                :components ((:file "widgets") (:file "workspace") (:file "sidebar")
-                             (:file "panels") (:file "menus") (:file "client")))

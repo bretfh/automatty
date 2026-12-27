@@ -52,7 +52,7 @@
            (is (equal "atty update" how)))
       (delete-file mine))))
 
-(defun fake-release (dir tag text)
+(defun fake-release (dir tag text &optional client)
   "A release at DIR, as ATTY_RELEASES_URL=file://DIR serves it: latest says
 TAG, and the tarball for this platform holds an atty that is TEXT."
   (let* ((asset (mux::release-asset tag))
@@ -64,7 +64,12 @@ TAG, and the tarball for this platform holds an atty that is TEXT."
       (format s "{\"tag_name\": ~S}" tag))
     (with-open-file (s (format nil "~Aatty" unpacked) :direction :output :if-exists :supersede)
       (write-string text s))
-    (sb-ext:run-program "tar" (list "czf" (format nil "~A~A" down asset) "-C" unpacked "atty")
+    (when client
+      (with-open-file (s (merge-pathnames "automatty-desktop" unpacked)
+                         :direction :output :if-exists :supersede)
+        (write-string client s)))
+    (sb-ext:run-program "tar" (append (list "czf" (format nil "~A~A" down asset) "-C" unpacked "atty")
+                                     (when client '("automatty-desktop")))
                         :search t :output nil)
     (with-open-file (s (format nil "~ASHA256SUMS" down) :direction :output :if-exists :supersede)
       (format s "~A  ~A~%" (mux::sha256-of (format nil "~A~A" down asset)) asset))
@@ -88,6 +93,32 @@ TAG, and the tarball for this platform holds an atty that is TEXT."
            (signals error (mux::install-release "v9.9.9" me))
            (is (equal "the new one" (uiop:read-file-string me)))
            (is (null (directory (format nil "~Ame.update-*" dir)))))
+      (sb-posix:unsetenv "ATTY_RELEASES_URL")
+      (uiop:delete-directory-tree (pathname dir) :validate t))))
+
+(test graphical-updates-keep-the-pair-together
+  (let* ((dir (format nil "~Aatty-pair-~D/" (uiop:temporary-directory) (sb-posix:getpid)))
+         (me (namestring (merge-pathnames "atty" dir)))
+         (desktop (merge-pathnames "automatty-desktop" dir)))
+    (fake-release dir "v9.0.0" "first" "first client")
+    (sb-posix:setenv "ATTY_RELEASES_URL" (format nil "file://~A" (string-right-trim "/" dir)) 1)
+    (unwind-protect
+         (progn
+           (mux::install-release "v9.0.0" me)
+           (is (equal "first client" (uiop:read-file-string desktop)))
+           (is-true (mux::executable-p (namestring desktop)))
+           (fake-release dir "v9.1.0" "second" "second client")
+           ;; A directory cannot be replaced by an executable.
+           (signals error (mux::install-programs (merge-pathnames "unpacked/" dir)
+                                                (merge-pathnames "download" dir)))
+           (is (equal "first client" (uiop:read-file-string desktop)))
+           (mux::install-release "v9.1.0" me)
+           (is (equal "second" (uiop:read-file-string me)))
+           (is (equal "second client" (uiop:read-file-string desktop)))
+           (fake-release dir "v9.2.0" "missing client")
+           (signals error (mux::install-release "v9.2.0" me))
+           (is (equal "second" (uiop:read-file-string me)))
+           (is (equal "second client" (uiop:read-file-string desktop))))
       (sb-posix:unsetenv "ATTY_RELEASES_URL")
       (uiop:delete-directory-tree (pathname dir) :validate t))))
 

@@ -1,6 +1,6 @@
 ;;;; -*- Mode: Lisp; indent-tabs-mode: nil -*-
 
-(in-package #:atty)
+(in-package #:atty/protocol)
 
 ;;; One message is a decimal byte count, a newline, and that many bytes of one
 ;;; s-expression in utf-8. The count is there because a poll loop may not block:
@@ -35,7 +35,7 @@
                vec)))
 
 (defun make-wire (fd &optional owner)
-  (pty:close-on-exec fd)
+  (sb-posix:fcntl fd sb-posix:f-setfd 1)
   (let ((flags (sb-posix:fcntl fd sb-posix:f-getfl)))
     (sb-posix:fcntl fd sb-posix:f-setfl (logior flags sb-posix:o-nonblock)))
   (%make-wire :fd fd :owner owner))
@@ -135,7 +135,7 @@ first could not be picked up from a different terminal."
   (wire-send-text wire (with-standard-io-syntax
                  ;; SBCL prints specialized strings as #A((N) BASE-CHAR . ...)
                  ;; with readable printing. Send ordinary escaped string literals.
-                 (let ((*print-readably* nil) (*package* (find-package '#:atty)))
+                 (let ((*print-readably* nil) (*package* (find-package '#:atty/protocol)))
                    (prin1-to-string form)))))
 
 (defun wire-send-text (wire text)

@@ -1,7 +1,7 @@
 (defpackage #:atty/desktop
   (:use #:cl)
-  (:local-nicknames (#:a #:lge2/ui) (#:core #:lge2/core)
-                    (#:w #:lge2/ui/widget) (#:l #:lge2/ui/layout) (#:p #:lge2/paint) (#:sdl #:lge2/sdl)
+  (:local-nicknames (#:ui #:lisp-graphics/ui) (#:a #:lisp-graphics/ui/runtime) (#:win #:lisp-graphics/window/host) (#:core #:lisp-graphics/core)
+                    (#:w #:lisp-graphics/ui/widget) (#:l #:lisp-graphics/ui/layout) (#:p #:lisp-graphics/paint) (#:sdl #:lisp-graphics/sdl)
                     (#:tty #:atty/tty) (#:term #:libatty)))
 (in-package #:atty/desktop)
 

@@ -16,7 +16,8 @@
 (defun load-serial (base parts)
   (loop for (kind name . options) in parts
         for path = (concatenate 'string base name)
-        unless (member name '("elsewhere" "gui" "desktop") :test #'string=)
+        unless (or (member name '("elsewhere" "gui") :test #'string=)
+                   (equal (getf options :if-feature) '(:not :miser)))
         do (ecase kind
              (:module (load-serial (concatenate 'string path "/") (getf options :components)))
              (:file (format t "~&Loading ~A~%" path)

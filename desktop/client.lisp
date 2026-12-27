@@ -334,7 +334,7 @@
         (put (a:embed part :w *width* :h *height*) 0 0)))))
 
 (defun control-role (entry)
-  (when entry (or (a::control-style (a:entry-node entry)) (a:role entry))))
+  (when entry (or (getf (ui:control-info entry) :style) (a:role entry))))
 
 (defun trace-frame (app)
   (let ((data (copy-list (desk-model *desk*))))
@@ -345,14 +345,14 @@
                    :cursor (desk-cursor *desk*)
                    :preview (getf (desk-preview *desk*) :name)
                    :preview-bounds (desk-preview-bounds *desk*)
-                   :uploaded (lge2/gpu:device-uploaded (a:app-device app))
+                   :uploaded (lisp-graphics/gpu:device-uploaded (a:app-device app))
                    :scroll (desk-scroll *desk*) :agent-scroll (desk-agent-scroll *desk*)
                    :article-offset (desk-article-offset *desk*) :keyboard (a:app-focus app)
                    :controls
                    (loop for entry in (a:app-controls app)
                          for (x y w h) = (a:bounds entry)
                          collect (list :id (a:id entry) :role (control-role entry)
-                                       :name (or (a::control-title (a:entry-node entry)) "")
+                                       :name (or (getf (ui:control-info entry) :title) "")
                                        :bounds (list x y (+ x w) (+ y h))
                                        :enabled (if (a:enabled entry) t :json-false)))) data)
      *standard-output*)
@@ -477,7 +477,7 @@
               (and (member (control-role entry)
                            '(:split-right :split-below :close-tab :zoom :new :new-session :rename :keys
                              :search :board :divider :resize :section-height :collapse :expand))
-                   (a::control-title (a:entry-node entry))))))
+                   (getf (ui:control-info entry) :title)))))
     t))
 
 (defmethod core:next-wakeup ((scene workspace))
@@ -536,7 +536,7 @@
          (ignore-errors (atty::wire-send wire '(:detach)) (atty::wire-flush wire)))))))
 
 (defun run (path name)
-  (call-with-client path name #'a:run))
+  (call-with-client path name #'win:run))
 
 (defun check-desktop ()
   "Exercise the installed libraries without opening a window or starting a server."
@@ -544,8 +544,7 @@
   ;; same native arithmetic environment here as LGE uses in WITH-APP.
   (handler-case
       (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :underflow :inexact)
-        (unless (cffi:foreign-library-loaded-p 'sdl::sdl3)
-          (cffi:load-foreign-library 'sdl::sdl3))
+        (sdl:ensure-loaded)
         (assert (>= (cffi:foreign-funcall "SDL_GetVersion" :int) 3002000))
         (let ((surface (p:make 160 48)))
           (unwind-protect
@@ -553,10 +552,10 @@
                  (p:text surface "Automatty" 0 0 #xffffff)
                  (assert (plusp (p:extent surface "Automatty"))))
             (p:dispose surface)))
-        (loop for source in (list lge2/gpu::*quad-vertex* lge2/gpu::*quad-fragment*)
+        (loop for source in (list lisp-graphics/gpu::*quad-vertex* lisp-graphics/gpu::*quad-fragment*)
               for stage from 0
               for key = (list source stage #+darwin t #-darwin nil)
-              unless (plusp (length (gethash key lge2/gpu::*builtins*)))
+              unless (plusp (length (gethash key lisp-graphics/gpu::*builtins*)))
                 do (error "Missing desktop shader for stage ~D" stage)))
     (cffi:load-foreign-library-error (e)
       (error "~A~%~A" e #+darwin "Run brew install sdl3 cairo pango."

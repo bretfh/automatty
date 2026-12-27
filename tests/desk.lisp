@@ -504,6 +504,22 @@
                              (list :desktop-panel (getf (mux::desktop-panel client) :serial) :commands nil))
         (is (eq :commands (getf (mux::desktop-panel client) :kind)))))))
 
+(test desktop-edit-is-literal-and-bound-to-the-shown-panel
+  (with-world (client server '((:session "todo" :id 1)))
+    (let ((mux:*client* client))
+      (setf (mux::watcher-desktop client) t)
+      (mux::browse-help)
+      (flet ((current () (getf (mux::desktop-panel client) :serial))
+             (query () (getf (mux::desktop-panel client) :query)))
+        (let ((serial (current)))
+          (mux::handle-message server client (list :desktop-panel serial :edit "split"))
+          (is (equal "split" (query)))
+          (mux::handle-message server client (list :desktop-panel serial :edit "stale"))
+          (is (equal "split" (query)))
+          (mux::handle-message server client (list :desktop-panel (current) :edit
+                                                  (format nil "split~C" #\Return)))
+          (is (equal "split" (query))))))))
+
 (test desktop-switchboard-selects-the-presented-pane
   (with-world (client server '((:session "todo" :window 1 :name "build" :id 1)
                               (:session "todo" :window 1 :name "run" :id 2)))

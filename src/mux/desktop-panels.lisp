@@ -125,12 +125,19 @@
      (when (eq action :accept) (switchboard-typed)))
     ((eq action :filter) (switchboard-filter))
     ((eq action :sort) (switchboard-sort))
-    ((and item (member action '(:choose :open :pick :review :compose)))
+    ((eq action :waiting) (switchboard-next-blocked))
+    ((and item (member action '(:choose :open :pick :review :compose :explain :name
+                                :rename :new-window :close-pane)))
      (when (board-filtering b) (switchboard-typed))
      (board-goto b watcher (getf item :session) (getf item :window) (getf item :id))
      (case action
        (:open (switchboard-goto))
        (:pick (switchboard-select))
+       (:explain (switchboard-explain))
+       (:name (switchboard-name))
+       (:rename (switchboard-rename))
+       (:new-window (switchboard-new-window))
+       (:close-pane (switchboard-close-pane))
        (:review (when (eq (getf item :state) :blocked) (open-review watcher (row-key item))))
        (:compose (switchboard-prompt))))))
 
@@ -154,8 +161,8 @@
   "The requesting pane may be in a different session from the attached shell."
   (let ((top (first (watcher-overlays watcher))))
     (when (drawer-p top) (return-from desktop-request-context (inspector-content watcher top)))
-    (when (navigator-p top)
-      (let* ((row (navigator-row top watcher))
+    (when (or (navigator-p top) (typep top 'board))
+      (let* ((row (if (navigator-p top) (navigator-row top watcher) (board-row top watcher)))
              (screen (and row (pane-screen-of watcher (row-key row) 96))))
         (return-from desktop-request-context
           (list :path (and row (row-path row))
@@ -200,9 +207,12 @@
     ((typep top 'guide) (desktop-guide top))
     ((typep top 'prompt) (desktop-prompt top))
     ((typep top 'scroll-view)
-     (let ((found (watcher-found watcher)))
-       (list :kind :history :query (watcher-find-text watcher)
-             :total (getf found :n 0) :selected (+ (getf found :from 0) (or (getf found :current) 0)))))
+     ;; The prompt remembers its last query across panes. Scrollback
+     ;; belongs to the pane we are reading now.
+     (let* ((pane (watcher-focus watcher))
+            (find (and pane (look-find (watcher-look watcher pane)))))
+       (list :kind :history :query (getf find :query)
+             :total (length (getf find :hits)) :selected (or (getf find :at) 0))))
     ((typep top 'note) (list :kind :note :title (note-title top) :lines (note-lines top)))
     ((typep top 'entry)
      (list :kind :entry :title (entry-of-what top) :query (entry-of-text top)
@@ -244,6 +254,18 @@ the same search also invalidates outstanding clicks."
       (setf (watcher-desktop-panel-key watcher) key))
     (when data (list* :serial (watcher-desktop-panel-version watcher) data))))
 
+(defun desktop-edit (top watcher text)
+  "Replace the active field as text. Never interpret a paste as commands or answers."
+  (when (and (stringp text) (every (lambda (ch) (>= (char-code ch) 32)) text))
+    (typecase top
+      (guide (guide-query-set top text))
+      (prompt (setf (prompt-query top) text) (prompt-typed top watcher))
+      (entry (setf (entry-of-text top) text))
+      (board (cond ((board-composing top) (setf (board-composing top) text))
+                   ((board-filtering top) (setf (board-query top) text))))
+      (review (when (queue-filtering top)
+                (setf (queue-query top) text (queue-index top) 0))))))
+
 (defun desktop-panel-action (watcher serial action index)
   (let* ((*client* watcher)
          (top (first (watcher-overlays watcher)))
@@ -257,6 +279,7 @@ the same search also invalidates outstanding clicks."
          (when (or (eq action :close) (and item (eq action :choose)))
            (close-menu watcher)
            (when item (run-command (getf item :name) watcher))))
+        ((eq action :edit) (desktop-edit top watcher index))
         ((eq action :close)
          (if (typep top 'scroll-view) (exit-scroll-mode) (close-overlay top watcher)))
         ((and (eq action :focus) (member (getf panel :kind) '(:help :commands :find)))
@@ -295,6 +318,12 @@ the same search also invalidates outstanding clicks."
            (:link (when (typep index '(integer 0 99))
                     (let ((link (nth index (getf (getf panel :detail) :links))))
                       (when link (guide-open top link)))))))
+        ((and (typep top 'scroll-view) (member action '(:page-up :page-down :mark :copy)))
+         (case action
+           (:page-up (scroll-page-up))
+           (:page-down (scroll-page-down))
+           (:mark (start-selection))
+           (:copy (copy-lines))))
         ((and (member (getf panel :kind) '(:find :history)) (member action '(:older :newer)))
          (loop repeat (if (typep index '(integer 1 16)) index 1)
                do (search-pane (here-server) watcher nil nil nil (if (eq action :older) :next :back))))
