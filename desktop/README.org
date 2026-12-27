@@ -62,8 +62,10 @@ The two executables in =dist/desktop/= have separate entry points.
 
 Use =make desktop-run= to run the source project through LGE. Use
 =make install-desktop PREFIX="$HOME/.local"= to install both programs.
-To check the exported window alone, run =dist/desktop/automatty-desktop --self-test=
-with =SDL_VIDEO_DRIVER=offscreen= and =SDL_AUDIO_DRIVER=dummy=.
+Run =dist/desktop/atty gui --check= to check the installed pair. Linux
+draws two frames with SDL's offscreen driver. macOS loads SDL3, paints
+text and mounts the session chooser without opening a video device.
+Run =dist/desktop/atty gui work= to exercise the Metal window on a Mac.
 
 The command-line launcher starts a server if needed. Use the same
 build for client and server to get live editing in the desktop tools.

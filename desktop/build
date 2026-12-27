@@ -14,6 +14,7 @@ case ${1:-build} in
     studio|run|test) exec "$root/lge" "$1" "$project" ;;
     build)
         dir=$(mktemp -d "$out/export-XXXXXXXX")
+        if [ "$(uname -s)" = Darwin ]; then export ATTY_BUILD_METAL=1; fi
         "$root/lge" build "$project" "$dir"
         mv -f "$dir/automatty-desktop" "$out/automatty-desktop"
         exit ;;

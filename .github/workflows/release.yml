@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: bretfh/lge
-          ref: ${{ vars.LGE_REVISION || 'main' }}
+          ref: ${{ vars.LGE_REVISION || 'ef08636cf124d0cb241253427e359ec0d5b47c88' }}
           path: dist/lge
           persist-credentials: false
       # Homebrew builds its dependencies from source on Intel Macs.
@@ -65,7 +65,7 @@ jobs:
             echo "$PWD/dist/shaders" >> "$GITHUB_PATH"
           fi
       - run: make FOREIGN=1 deps release LGE_ROOT=dist/lge RELEASE_DIR=dist/packages
-      - name: Launch the exported client offscreen
+      - name: Check the exported Mac client, SDL and text rendering
         if: runner.os == 'macOS'
         run: |
           if [[ "$RUNNER_ARCH" == X64 ]]; then

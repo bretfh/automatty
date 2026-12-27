@@ -1,9 +1,32 @@
 (in-package #:automatty-desktop)
 
+;; Studio embeds SPIR-V. Include the Metal stages in Mac exports so users
+;; don't need the shader toolchain when the first window opens.
+(when (equal "1" (uiop:getenv "ATTY_BUILD_METAL"))
+  (lisp-graphics/gpu:cache-overlay-shaders :metal t))
+
+(defun check-chooser ()
+  "Check the installed client without requiring a display or a GPU."
+  (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :underflow :inexact)
+    (lisp-graphics/sdl:ensure-loaded)
+    (assert (>= (cffi:foreign-funcall "SDL_GetVersion" :int) 3002000))
+    (let ((surface (paint:make 160 48)))
+      (unwind-protect
+           (progn
+             (paint:text surface "Automatty" 0 0 #xffffff)
+             (assert (plusp (paint:extent surface "Automatty"))))
+        (paint:dispose surface)))
+    (ui:with-view (host (make-instance 'main) :width 900 :height 520)
+      (assert (ui:bounds host "session-name"))
+      (assert (ui:bounds host "attach"))))
+  (write-line "PASS standalone session chooser, SDL3, Cairo and Pango"))
+
 (defun start ()
   "Studio and direct launches show the chooser. The CLI supplies a live socket."
   (let* ((args (uiop:command-line-arguments))
          (attach (and (equal (first args) "--attach") (= 3 (length args)))))
+    (when (equal args '("--check-chooser"))
+      (return-from start (check-chooser)))
     (app:run (lambda ()
                (if attach
                    (make-instance 'main :path (second args) :session (third args))
