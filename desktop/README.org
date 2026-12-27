@@ -53,8 +53,8 @@ dist/desktop/atty gui work
 The two executables in =dist/desktop/= have separate entry points.
 
 - =atty= starts the server or attaches a terminal. This build has no
-  graphics dependency. Both =atty gui= and its alias =atty desktop=
-  launch the same client. Opening =Atty.app= starts it in session =0=.
+  graphics dependency. Run =atty gui work= to open the graphical client
+  in session =work=. Opening =Atty.app= starts it in session =0=.
 - =automatty-desktop= opens the session chooser. Studio exports the
   [[file:../automatty-desktop/automatty-desktop.asd][application]] with =lge build= using SBCL and LGE's SDL backend.
   It shares =atty/protocol=, =atty/screen= and =libatty= with the server.

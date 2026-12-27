@@ -33,7 +33,6 @@ attached() {
 }
 test -x "$bin/automatty-desktop"
 atty gui --check
-atty desktop --check
 "$bin/atty" -L standalone gui work &
 pid=$!
 trap 'atty stop-server || :' EXIT

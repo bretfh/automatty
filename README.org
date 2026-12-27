@@ -26,7 +26,7 @@ so you can switch between them whenever it suits you.
 
 Building from this branch? =make desktop= puts =atty= and the standalone
 [[file:desktop/README.org][Studio client]] together in =dist/desktop/=. Run =dist/desktop/atty gui work=
-to start or join a session. The v0.3.0 release calls this command =atty desktop work=.
+to start or join a session.
 
 ** Give your agent the same terminal you’re looking at
 

@@ -526,7 +526,7 @@
    (lambda (wire)
      (unless (member '(:desktop-ready 3)
                      (atty::wire-request wire '((:desktop)) #'identity 2) :test #'equal)
-       (error "Server ~A did not confirm desktop support. Use a new server name, e.g. atty -L desktop-v3 desktop work."
+       (error "Server ~A did not confirm desktop support. Use a new server name, e.g. atty -L desktop-v3 gui work."
               (atty::server-name)))
      (let* ((desk (make-desk :wire wire :session name :trace (equal (uiop:getenv "ATTY_DESKTOP_TRACE") "1")))
             (app (make-workspace desk)))

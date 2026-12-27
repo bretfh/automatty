@@ -58,8 +58,8 @@ On this branch the window is a separate program. Keep =atty= and
 =automatty-desktop= in the same directory. The terminal works on its own.
 On macOS run =brew install sdl3 cairo pango=. On Linux install SDL 3.2
 or newer, Cairo, Pango and a Vulkan driver. Check the installation with
-=atty gui --check=, then run =atty gui work=. The =atty desktop= alias
-opens the same client. The macOS app launches it in session =0=. See the
+=atty gui --check=, then run =atty gui work=. The macOS app opens
+session =0=. See the
 [[file:../desktop/README.org][desktop guide]] for controls and server compatibility.
 
 *** Build from source
