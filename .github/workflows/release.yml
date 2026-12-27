@@ -38,9 +38,7 @@ jobs:
           path: dist/lge
           persist-credentials: false
       - if: runner.os == 'macOS'
-        run: |
-          test "$RUNNER_ARCH" = ARM64
-          brew install sdl3 cairo pango glslang spirv-cross
+        run: brew install sdl3 cairo pango glslang spirv-cross
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
       - if: runner.os == 'Linux'
