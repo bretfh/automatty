@@ -8,14 +8,9 @@ class Atty < Formula
   license "GPL-3.0-or-later"
 
   on_macos do
-    on_arm do
-      url "https://github.com/bretfh/automatty/releases/download/v#{version}/atty-v#{version}-darwin-arm64.tar.gz"
-      sha256 "a83b85d7f5191ddd00313a18e6375c3056950d1d749057b1e4b20c47e52eff25"
-    end
-    on_intel do
-      url "https://github.com/bretfh/automatty/releases/download/v#{version}/atty-v#{version}-darwin-x86_64.tar.gz"
-      sha256 "5db8b0b441efaea40144ae26ef9539edda65bc059ed62c3c5144819983904910"
-    end
+    depends_on arch: :arm64
+    url "https://github.com/bretfh/automatty/releases/download/v#{version}/atty-v#{version}-darwin-arm64.tar.gz"
+    sha256 "a83b85d7f5191ddd00313a18e6375c3056950d1d749057b1e4b20c47e52eff25"
   end
 
   on_linux do

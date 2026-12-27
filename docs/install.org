@@ -20,7 +20,6 @@ the [[file:releases/v0.1.7.md][v0.1.7 configuration changes]] first.
 | Linux x86-64, glibc | =linux-x86_64.tar.gz= |
 | Linux ARM64, glibc | =linux-aarch64.tar.gz= |
 | macOS Apple silicon | =darwin-arm64.tar.gz= |
-| macOS Intel | =darwin-x86_64.tar.gz= |
 | macOS Apple silicon app, macOS 14+ | =darwin-arm64-app.zip= |
 
 In an empty directory, set =platform= to the matching CLI suffix without
@@ -225,7 +224,7 @@ make FOREIGN=1 deps release LGE_ROOT=dist/lge  # local platform, dist/release/
 
 [[file:../.github/workflows/ci.yml][CI]] tests Linux and macOS on pushes and pull requests. Successful
 =main= builds have downloadable CLI archives in the workflow run.
-Pushes to =v0.3.0-dev= also build all four archives for testing. Only
+Pushes to =v0.3.0-dev= also build all three archives for testing. Only
 a =v*= tag runs the publishing step of [[file:../.github/workflows/release.yml][Release]] for the archives,
 Apple silicon app and =SHA256SUMS=. The Linux Miser preview builds separately from source. See [[file:verification.org][verification]] for test
 requirements and the exact host coverage.

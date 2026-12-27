@@ -23,7 +23,7 @@
 
 (test the-platform-is-said-the-way-uname-says-it
   (let ((said (mux::platform-name)))
-    (is (member said '("darwin-arm64" "darwin-x86_64" "linux-x86_64" "linux-aarch64")
+    (is (member said '("darwin-arm64" "linux-x86_64" "linux-aarch64")
                 :test #'string=)
         "~S" said)))
 

@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -37,19 +37,10 @@ jobs:
           ref: ${{ vars.LGE_REVISION || 'ef08636cf124d0cb241253427e359ec0d5b47c88' }}
           path: dist/lge
           persist-credentials: false
-      # Homebrew builds its dependencies from source on Intel Macs.
-      - name: Install prebuilt Intel Mac graphics libraries and shader tools
-        if: runner.os == 'macOS' && runner.arch == 'X64'
-        id: intel
-        uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462
-        with:
-          environment-name: graphics
-          create-args: -c conda-forge sdl3 cairo pango glslang spirv-cross
-          init-shell: none
-      - if: steps.intel.outcome == 'success'
-        run: echo "${{ steps.intel.outputs.environment-path }}/bin" >> "$GITHUB_PATH"
-      - if: runner.os == 'macOS' && runner.arch == 'ARM64'
-        run: brew install sdl3 cairo pango glslang spirv-cross
+      - if: runner.os == 'macOS'
+        run: |
+          test "$RUNNER_ARCH" = ARM64
+          brew install sdl3 cairo pango glslang spirv-cross
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
       - if: runner.os == 'Linux'
@@ -67,11 +58,7 @@ jobs:
       - run: make FOREIGN=1 deps release LGE_ROOT=dist/lge RELEASE_DIR=dist/packages
       - name: Check the exported Mac client, SDL and text rendering
         if: runner.os == 'macOS'
-        run: |
-          if [[ "$RUNNER_ARCH" == X64 ]]; then
-            export DYLD_FALLBACK_LIBRARY_PATH="${{ steps.intel.outputs.environment-path }}/lib:/usr/local/lib:/usr/lib"
-          fi
-          dist/desktop/atty gui --check
+        run: dist/desktop/atty gui --check
       - name: Verify the embedded tag and recorded readers
         env:
           REBUILD_TAG: ${{ inputs.tag }}
@@ -167,7 +154,7 @@ jobs:
       - name: one SHA256SUMS for every platform
         run: |
           cd dist
-          for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-arm64; do
+          for platform in linux-x86_64 linux-aarch64 darwin-arm64; do
             test -s "atty-$GITHUB_REF_NAME-$platform.tar.gz"
           done
           test -s "atty-$GITHUB_REF_NAME-darwin-arm64-app.zip"

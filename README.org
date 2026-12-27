@@ -2,7 +2,7 @@
 #+OPTIONS: toc:nil num:nil
 
 Automatty is a programmable terminal multiplexer and agent harness for
-Linux and macOS. Start a build in your terminal, open the same session
+Linux and Apple silicon Macs. Start a build in your terminal, open the same session
 in a graphical window to review an agent’s work, then check back over
 SSH. Your shells, builds and agents keep running when you disconnect.
 

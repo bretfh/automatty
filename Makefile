@@ -40,13 +40,18 @@ ENV := CL_SOURCE_REGISTRY="$(REGISTRY)" ASDF_OUTPUT_TRANSLATIONS="/:$(FASL_DIR)"
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
 OS      := $(shell uname -s | tr A-Z a-z)
 ARCH    := $(shell uname -m)
+ifeq ($(OS),darwin)
+ifneq ($(ARCH),arm64)
+$(error Automatty requires Apple silicon on macOS)
+endif
+endif
 SHA256  := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo "shasum -a 256")
 
 # The sbcl a release is built with: roswell's build of it for this platform,
 # pinned. save-lisp-and-die puts the runtime of the sbcl that runs it into
 # atty, with whatever that runtime needs; brew's needs brew's zstd and the
 # macOS it was built on. roswell's link nothing but the system and run on old
-# systems: glibc 2.17 on linux, macOS 14 on arm and 10.9 on intel.
+# systems: glibc 2.17 on Linux and macOS 14 on Apple silicon.
 SBCL_VERSION  := 2.6.8
 SBCL_ARCH     := $(if $(filter arm64 aarch64,$(ARCH)),arm64,x86-64)
 SBCL_PLATFORM := $(SBCL_ARCH)-$(if $(filter darwin,$(OS)),darwin,linux-glibc2.19)
