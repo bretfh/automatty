@@ -66,7 +66,7 @@ deployment. Give them a shared name like =staging/dispatch=. The
 reviewer can ask from the shell it already has open. You’ll see who
 asked and which entry they want in Review.
 
-This needs the SBCL source build after v0.3.0. Try the
+The v0.4.0 release includes vault support. Try the
 [[file:guide.org::*Try the private dispatch route][Parcels exercise]] with an in-memory vault first.
 
 *** Start with two shells

@@ -14,7 +14,7 @@
 (define-public atty
   (package
     (name "atty")
-    (version "0.3.0")
+    (version "0.4.0")
     (source (local-file "../../.." "atty-source"
                         #:recursive? #t
                         #:select? atty-source-select?))

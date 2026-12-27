@@ -79,7 +79,7 @@ from the app directory. The workspace runs without Docker.
 
 *** Try the private dispatch route
 
-Use the SBCL source build and install OpenSSL. The same workspace
+Use Automatty v0.4.0 or later and install OpenSSL. The same workspace
 has a private =/dispatch= endpoint. In =requests=, run =make issue=.
 It generates a random token in the vault and sends only its SHA-256
 digest to the local Lambda. Run =make dispatch= in =tests=. Automatty

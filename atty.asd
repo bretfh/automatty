@@ -80,7 +80,7 @@
                 :description "A terminal emulator and multiplexer"
                 :author "Bret Horne"
                 :license "GPL-3.0-or-later"
-                :version "0.3.0"
+                :version "0.4.0"
                 :depends-on (#:libatty #:atty/protocol #:atty/pty #:atty/tty #:atty/mode #:atty/ui #:atty/cells
                                   #:atty/agent
                                   (:feature (:and :darwin :arm64) #:atty/objc)

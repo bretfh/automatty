@@ -24,7 +24,7 @@ Start with a single shell, split it as you go or give each project its
 own [[file:examples/parcels/atty/init.lisp][layout and startup commands]]. Both clients use the same server,
 so you can switch between them whenever it suits you.
 
-Building from this branch? =make desktop= puts =atty= and the standalone
+Building from source? =make desktop= puts =atty= and the standalone
 [[file:desktop/README.org][Studio client]] together in =dist/desktop/=. Run =dist/desktop/atty gui work=
 to start or join a session.
 
@@ -39,7 +39,7 @@ The next task is ready to send.
 you can read it from a shell, a script or a coding agent. You can also
 step into the agent’s pane and use the same shell it’s working in.
 
-In the SBCL source build, you can [[file:docs/agents.org::*Let a pane ask for a secret][share a token between running panes]].
+You can [[file:docs/agents.org::*Let a pane ask for a secret][share a token between running panes]].
 Give the reviewer one read or 15 minutes of access. Use KeePass
 for credentials you want to keep. If a pane prints a token it fetched,
 Automatty masks it and lets you revoke the pane’s read access in Review.
