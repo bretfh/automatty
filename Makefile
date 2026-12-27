@@ -40,11 +40,6 @@ ENV := CL_SOURCE_REGISTRY="$(REGISTRY)" ASDF_OUTPUT_TRANSLATIONS="/:$(FASL_DIR)"
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
 OS      := $(shell uname -s | tr A-Z a-z)
 ARCH    := $(shell uname -m)
-ifeq ($(OS),darwin)
-ifneq ($(ARCH),arm64)
-$(error Automatty requires Apple silicon on macOS)
-endif
-endif
 SHA256  := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo "shasum -a 256")
 
 # The sbcl a release is built with: roswell's build of it for this platform,
